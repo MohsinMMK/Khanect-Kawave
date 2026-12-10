@@ -1,3 +1,4 @@
+import { shopHome } from "@/features/auth/shop-choices"
 import { createFileRoute, Link, redirect } from "@tanstack/react-router"
 
 import { AccountPage } from "@/components/account-page"
@@ -36,7 +37,7 @@ export const Route = createFileRoute("/login")({
       staleTime: 0,
     })
     if (user) {
-      throw redirect({ to: "/" })
+      throw redirect(shopHome(user))
     }
   },
   component: LoginPage,

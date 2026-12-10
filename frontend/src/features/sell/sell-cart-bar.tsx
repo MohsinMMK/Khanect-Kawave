@@ -26,6 +26,7 @@ export function SellCartBar({
   checkoutPending,
   tableService,
   canPost,
+  canComplete,
   reviewBlockedReason,
   postedSale,
   onHold,
@@ -44,6 +45,8 @@ export function SellCartBar({
   checkoutPending: boolean
   tableService: boolean
   canPost: boolean
+  /** Whether this person may take payment and complete the sale. */
+  canComplete: boolean
   reviewBlockedReason: string | null
   postedSale: DocumentView | null
   onHold: () => void
@@ -135,14 +138,16 @@ export function SellCartBar({
         >
           Discard
         </Button>
-        <Button
-          type="button"
-          className="grow"
-          disabled={!cartReady || checkoutPending}
-          onClick={() => onStep(1)}
-        >
-          Continue to payment
-        </Button>
+        {canComplete ? (
+          <Button
+            type="button"
+            className="grow"
+            disabled={!cartReady || checkoutPending}
+            onClick={() => onStep(1)}
+          >
+            Continue to payment
+          </Button>
+        ) : null}
       </div>
     </div>
   ) : (

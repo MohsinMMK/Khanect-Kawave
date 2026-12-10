@@ -1,3 +1,5 @@
+import { useT } from "@/lib/i18n/i18n"
+import { jobLabel, jobOf } from "@/lib/jobs"
 import {
   useEffect,
   useRef,
@@ -93,6 +95,7 @@ export function CredentialForm({
   /** Setup confirmation that also signed this browser in. */
   onSignedIn?: () => Promise<void>
 }) {
+  const t = useT()
   const [token, setToken] = useState(() => captureFragmentToken(purpose))
   const [inspection, setInspection] = useState<CapabilityInspection | null>(
     null
@@ -358,7 +361,9 @@ export function CredentialForm({
     </GoogleButton>
   ) : null
   const who = `${inspection.email_masked}${
-    purpose === "invite" ? ` · ${inspection.role ?? "Assigned access"}` : ""
+    purpose === "invite"
+      ? ` · ${inspection.role ? t(jobLabel(jobOf({ role: inspection.role, job: inspection.job }))) : "Assigned access"}`
+      : ""
   }.`
   const googleAlert = googleError ? (
     <AccountAlert title={googleError.title}>{googleError.message}</AccountAlert>

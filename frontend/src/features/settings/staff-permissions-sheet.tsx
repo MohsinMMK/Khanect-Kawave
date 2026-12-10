@@ -70,16 +70,15 @@ import {
   PERMISSION_GROUPS,
   PERMISSIONS,
   isPermissionKey,
-  roleDefault,
+  jobDefault,
   type PermissionKey,
 } from "@/lib/permissions"
 import { sessionRuntime } from "@/lib/session-runtime"
-import type { Role } from "@/lib/types"
+import { jobDescription, jobLabel } from "@/lib/jobs"
+import type { Job } from "@/lib/types"
 import { isRecord } from "@/lib/utils"
 import { SectionTitle } from "@/components/workspace-heading"
 import {
-  ROLE_DESCRIPTIONS,
-  ROLE_LABELS,
   personInitials,
   permissionOverrides,
   readStaffPermissions,
@@ -99,8 +98,6 @@ import { PersonAvatar as MemberPhotoAvatar } from "./profile-photo"
  * permissions sheet. The server enforces every permission; these screens
  * only propose changes.
  */
-
-const ROLE_ORDER: readonly Role[] = ["owner", "accountant", "cashier"]
 
 /** A person's initials, or their photo when `userId` names a shop member. */
 export function PersonAvatar({
@@ -126,7 +123,7 @@ export function PersonSummary({
 }: {
   name: string
   email?: string
-  role?: Role
+  role?: Job
 }) {
   const t = useT()
   return (
@@ -144,7 +141,7 @@ export function PersonSummary({
       </div>
       {role ? (
         <Badge variant="outline" className="ms-auto shrink-0">
-          {t(ROLE_LABELS[role])}
+          {t(jobLabel(role))}
         </Badge>
       ) : null}
     </div>
@@ -265,14 +262,11 @@ export function TeamTaskSheet({
   )
 }
 
-/** One option of `RoleChoice`. */
-export type RoleOption<T extends string> = { value: T; role: Role }
-
 /**
  * Role as a RadioGroup: each option says in one line what the role does,
  * and a disclosure lists the selected role's default permissions.
  */
-export function RoleChoice<T extends string>({
+export function RoleChoice({
   id,
   value,
   options,
@@ -281,15 +275,14 @@ export function RoleChoice<T extends string>({
   description,
 }: {
   id: string
-  value: T
-  options: readonly RoleOption<T>[]
-  onChange: (value: T) => void
+  value: Job
+  options: readonly Job[]
+  onChange: (value: Job) => void
   disabled?: boolean
   description?: ReactNode
 }) {
   const t = useT()
   const labelId = `${id}-label`
-  const selected = options.find((option) => option.value === value)
   return (
     <Field>
       <FieldTitle id={labelId}>{t("settings.team.members.role")}</FieldTitle>
@@ -298,25 +291,25 @@ export function RoleChoice<T extends string>({
         value={value}
         disabled={disabled}
         onValueChange={(next) => {
-          const match = options.find((option) => option.value === next)
-          if (match) onChange(match.value)
+          const match = options.find((option) => option === next)
+          if (match) onChange(match)
         }}
       >
         {options.map((option) => {
-          const optionId = `${id}-${option.value}`
+          const optionId = `${id}-${option}`
           return (
-            <Field key={option.value} orientation="horizontal">
+            <Field key={option} orientation="horizontal">
               <RadioGroupItem
                 id={optionId}
-                value={option.value}
+                value={option}
                 aria-describedby={`${optionId}-description`}
               />
               <FieldContent>
                 <FieldLabel htmlFor={optionId}>
-                  {t(ROLE_LABELS[option.role])}
+                  {t(jobLabel(option))}
                 </FieldLabel>
                 <FieldDescription id={`${optionId}-description`}>
-                  {t(ROLE_DESCRIPTIONS[option.role])}
+                  {t(jobDescription(option))}
                 </FieldDescription>
               </FieldContent>
             </Field>
@@ -324,13 +317,13 @@ export function RoleChoice<T extends string>({
         })}
       </RadioGroup>
       {description ? <FieldDescription>{description}</FieldDescription> : null}
-      {selected ? <RoleDefaultsDisclosure role={selected.role} /> : null}
+      <RoleDefaultsDisclosure role={value} />
     </Field>
   )
 }
 
 /** “See what this role can do”: the role's defaults, read-only. */
-export function RoleDefaultsDisclosure({ role }: { role: Role }) {
+export function RoleDefaultsDisclosure({ role }: { role: Job }) {
   const t = useT()
   return (
     <Collapsible>
@@ -350,17 +343,17 @@ export function RoleDefaultsDisclosure({ role }: { role: Role }) {
 }
 
 /** The listed permissions with what `role` allows before any change. */
-export function RoleDefaultsList({ role }: { role: Role }) {
+export function RoleDefaultsList({ role }: { role: Job }) {
   const t = useT()
   return (
     <ul
       className="flex flex-col gap-2 text-sm"
       aria-label={t("settings.team.roles.defaultsFor", {
-        role: t(ROLE_LABELS[role]),
+        role: t(jobLabel(role)),
       })}
     >
       {PERMISSIONS.map((definition) => {
-        const allowed = roleDefault(role, definition.key)
+        const allowed = jobDefault(role, definition.key)
         return (
           <li key={definition.key} className="flex items-start gap-2">
             <AllowedMark allowed={allowed} />
@@ -395,13 +388,16 @@ function AllowedMark({ allowed }: { allowed: boolean }) {
 }
 
 /**
- * What each role can do, read-only: the three role summaries and the
+ * What each role can do, read-only: the role summaries and the
  * permission table. Opened from Team › More › Compare roles.
  */
 export function RolesSheet({
   open,
   onOpenChange,
+  jobs,
 }: {
+  /** The roles this shop uses. */
+  jobs: readonly Job[]
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -425,11 +421,11 @@ export function RolesSheet({
     >
       <div className="flex flex-col gap-6">
         <SettingsList aria-label={t("settings.team.roles.list")}>
-          {ROLE_ORDER.map((role) => (
+          {jobs.map((role) => (
             <SettingsListItem
               key={role}
-              title={t(ROLE_LABELS[role])}
-              description={t(ROLE_DESCRIPTIONS[role])}
+              title={t(jobLabel(role))}
+              description={t(jobDescription(role))}
             />
           ))}
         </SettingsList>
@@ -443,9 +439,9 @@ export function RolesSheet({
                 <TableHead scope="col">
                   {t("settings.team.roles.permission")}
                 </TableHead>
-                {ROLE_ORDER.map((role) => (
+                {jobs.map((role) => (
                   <TableHead key={role} scope="col" className="text-center">
-                    {t(ROLE_LABELS[role])}
+                    {t(jobLabel(role))}
                   </TableHead>
                 ))}
               </TableRow>
@@ -456,11 +452,11 @@ export function RolesSheet({
                   <TableCell wrap className="min-w-40">
                     {t(definition.label)}
                   </TableCell>
-                  {ROLE_ORDER.map((role) => (
+                  {jobs.map((role) => (
                     <TableCell key={role} className="text-center">
                       <span className="inline-flex justify-center">
                         <AllowedMark
-                          allowed={roleDefault(role, definition.key)}
+                          allowed={jobDefault(role, definition.key)}
                         />
                       </span>
                     </TableCell>
@@ -492,7 +488,7 @@ function allowedOf(
 function confirmedSnapshot(
   value: unknown,
   target: PermissionTarget,
-  role: Role,
+  role: Job,
   command: PermissionsCommand
 ): PermissionSnapshot | null {
   if (!isRecord(value) || value.user_id !== target.id) return null
@@ -542,7 +538,7 @@ function permissionFieldErrors(
 
 function reasonFor(
   t: Translate,
-  role: Role,
+  role: Job,
   entry: PermissionEntry
 ): string | null {
   if (entry.adjustable) return null
@@ -814,7 +810,7 @@ export function StaffPermissionsSheet({
   }
 
   const name = target.name
-  const roleLabel = t(ROLE_LABELS[role])
+  const roleLabel = t(jobLabel(role))
   const title = t("settings.team.permissions.title")
   const formLabel = t("settings.team.permissions.formLabel", { name })
 

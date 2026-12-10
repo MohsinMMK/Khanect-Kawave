@@ -1,3 +1,4 @@
+import { shopHome } from "@/features/auth/shop-choices"
 import { createFileRoute, redirect } from "@tanstack/react-router"
 
 import { AccountPage } from "@/components/account-page"
@@ -23,7 +24,7 @@ export const Route = createFileRoute("/create-password")({
       staleTime: 0,
     })
     if (!user) throw redirect({ to: "/login" })
-    if (!needsFirstPassword(user)) throw redirect({ to: "/" })
+    if (!needsFirstPassword(user)) throw redirect(shopHome(user))
   },
   component: CreatePasswordPage,
 })

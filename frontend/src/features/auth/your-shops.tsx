@@ -10,7 +10,6 @@ import {
 import { AccountPage, AccountStep } from "@/components/account-page"
 import {
   businessLogoUrl,
-  MEMBERSHIP_ROLE_LABELS,
   SHOP_STATE_LABELS,
   shopState,
   useBusinessChoices,
@@ -32,6 +31,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item"
 import { Spinner } from "@/components/ui/spinner"
+import { jobLabel, jobOf } from "@/lib/jobs"
 import { shopHome } from "@/features/auth/shop-choices"
 import { useAuth } from "@/lib/auth"
 import { serverRefusalReason } from "@/lib/http"
@@ -160,7 +160,7 @@ export function YourShopsPage({ arriving = false }: { arriving?: boolean }) {
             {shops.map((shop) => {
               const name = shop.display_name || t("shell.switchShop.unnamed")
               const state = shopState(shop)
-              const role = t(MEMBERSHIP_ROLE_LABELS[shop.role])
+              const role = t(jobLabel(jobOf(shop)))
               const next = nextStep(shop, state)
               // Just after sign-in no shop has been chosen yet.
               const current =

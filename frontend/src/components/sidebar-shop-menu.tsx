@@ -37,14 +37,9 @@ import {
 } from "@/components/ui/sidebar"
 import { useSettingsSections } from "@/features/settings/settings-sections"
 import { useAuth } from "@/lib/auth"
-import { useT, type MessageKey } from "@/lib/i18n/i18n"
-import type { Role } from "@/lib/types"
-
-const ROLE_LABELS: Record<Role, MessageKey> = {
-  owner: "shell.role.owner",
-  accountant: "shell.role.accountant",
-  cashier: "shell.role.cashier",
-}
+import { useT } from "@/lib/i18n/i18n"
+import { jobLabel } from "@/lib/jobs"
+import type { Job } from "@/lib/types"
 
 /**
  * The shop's row at the top of the sidebar panel: logo or initial, name and
@@ -59,7 +54,7 @@ export function SidebarShopMenu({
   logoSrc,
   onNavigate,
 }: {
-  role: Role
+  role: Job
   /** The shop name from settings; a managed sign-in's shop name wins. */
   shopName?: string
   logoSrc?: string | null
@@ -94,7 +89,7 @@ export function SidebarShopMenu({
                 size="account"
                 // The name read out carries the words shown, so voice control
                 // can find the button by them.
-                aria-label={`${t("shell.shopMenu", { shop: name })}, ${t(ROLE_LABELS[role])}`}
+                aria-label={`${t("shell.shopMenu", { shop: name })}, ${t(jobLabel(role))}`}
               />
             }
           >
@@ -104,7 +99,7 @@ export function SidebarShopMenu({
                 {name}
               </span>{" "}
               <span className="truncate text-xs text-sidebar-foreground">
-                {t(ROLE_LABELS[role])}
+                {t(jobLabel(role))}
               </span>
             </span>
             <HugeiconsIcon

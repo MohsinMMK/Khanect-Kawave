@@ -1,3 +1,5 @@
+import { useNavigate } from "@tanstack/react-router"
+import { shopHome } from "@/features/auth/shop-choices"
 import { useRef, useState } from "react"
 import { useAuth } from "@/lib/auth"
 import { useT } from "@/lib/i18n/i18n"
@@ -47,6 +49,7 @@ export function SwitchShopDialog({
 }) {
   const t = useT()
   const auth = useAuth()
+  const navigate = useNavigate()
   const business = auth.user?.current_business
   const managed = auth.user?.identity?.kind === "managed"
   const [shownFor, setShownFor] = useState(businessId)
@@ -145,7 +148,7 @@ export function SwitchShopDialog({
               lock.current = true
               setPending(true)
               try {
-                await auth.switchBusiness(selected)
+                await navigate(shopHome(await auth.switchBusiness(selected)))
               } catch {
                 /* Persistent AuthProvider notice survives the workspace replacement. */
               } finally {

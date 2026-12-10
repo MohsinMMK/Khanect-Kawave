@@ -108,6 +108,16 @@ function renderLogin(googleResult?: GoogleResultCode, notice?: LoginNotice) {
       }),
       createRoute({
         getParentRoute: () => rootRoute,
+        path: "/sell",
+        component: () => <p>Sell page</p>,
+      }),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/kitchen",
+        component: () => <p>Kitchen tickets</p>,
+      }),
+      createRoute({
+        getParentRoute: () => rootRoute,
         path: "/onboarding",
         component: () => <p>Onboarding preview</p>,
       }),
@@ -120,10 +130,19 @@ function renderLogin(googleResult?: GoogleResultCode, notice?: LoginNotice) {
 describe("LoginForm", () => {
   it("routes each signed-in role and saved managed onboarding state to its destination", async () => {
     const cases = [
-      ...(["owner", "cashier", "accountant"] as const).map((role) => ({
+      ...(
+        [
+          ["owner", "owner", "Home"],
+          ["accountant", "manager", "Home"],
+          ["accountant", "accountant", "Home"],
+          ["cashier", "cashier", "Sell page"],
+          ["cashier", "waiter", "Sell page"],
+          ["cashier", "kitchen", "Kitchen tickets"],
+        ] as const
+      ).map(([role, job, destination]) => ({
         username: "tester",
-        account: { id: "test-user", username: "tester", role },
-        destination: "Home",
+        account: { id: "test-user", username: "tester", role, job },
+        destination,
       })),
       ...[false, true].map((complete) => ({
         username: "verified@example.test",

@@ -9,11 +9,13 @@ import {
   can,
   isAdjustable,
   isPermissionKey,
-  roleDefault,
+  jobDefault,
   type PermissionKey,
 } from "./permissions"
 
 const CASHIER_DEFAULTS: PermissionKey[] = [
+  "sales_document_issue",
+  "kitchen_update",
   "sale_return",
   "delivery_request",
   "customer_payment_record",
@@ -21,8 +23,8 @@ const CASHIER_DEFAULTS: PermissionKey[] = [
 ]
 
 describe("permissions", () => {
-  it("lists the thirteen permissions once each", () => {
-    expect(PERMISSION_KEYS).toHaveLength(13)
+  it("lists the fifteen permissions once each", () => {
+    expect(PERMISSION_KEYS).toHaveLength(15)
     expect(PERMISSIONS.map((definition) => definition.key).sort()).toEqual(
       [...PERMISSION_KEYS].sort()
     )
@@ -30,9 +32,9 @@ describe("permissions", () => {
 
   it("gives owners and accountants everything and cashiers the counter basics, and lets the owner adjust accountants, and cashiers only where listed", () => {
     for (const key of PERMISSION_KEYS) {
-      expect(roleDefault("owner", key)).toBe(true)
-      expect(roleDefault("accountant", key)).toBe(true)
-      expect(roleDefault("cashier", key)).toBe(CASHIER_DEFAULTS.includes(key))
+      expect(jobDefault("owner", key)).toBe(true)
+      expect(jobDefault("accountant", key)).toBe(true)
+      expect(jobDefault("cashier", key)).toBe(CASHIER_DEFAULTS.includes(key))
     }
     for (const key of PERMISSION_KEYS) {
       expect(isAdjustable("owner", key)).toBe(false)
@@ -44,6 +46,21 @@ describe("permissions", () => {
     expect(cashierAdjustable.sort()).toEqual(
       [...CASHIER_DEFAULTS, "price_override", "backdate"].sort()
     )
+  })
+
+  it("starts a manager as an accountant, a waiter without money and the kitchen with its tickets alone", () => {
+    for (const key of PERMISSION_KEYS) {
+      expect(jobDefault("manager", key)).toBe(jobDefault("accountant", key))
+      expect(isAdjustable("manager", key)).toBe(true)
+      // The owner may hand a waiter anything a cashier may have.
+      expect(isAdjustable("waiter", key)).toBe(isAdjustable("cashier", key))
+      expect(jobDefault("kitchen", key)).toBe(key === "kitchen_update")
+      expect(isAdjustable("kitchen", key)).toBe(key === "kitchen_update")
+    }
+    expect(
+      PERMISSION_KEYS.filter((key) => jobDefault("waiter", key)).sort()
+    ).toEqual(["kitchen_update", "party_write"])
+    expect(can({ role: "cashier", job: "waiter" }, "sale_return")).toBe(false)
   })
 
   it("reads the server's effective set when the session lists one, else falls back to the role default, always allows owners and never allows a signed-out visitor", () => {

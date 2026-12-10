@@ -234,6 +234,8 @@ export function InvoiceEditorPage({
   const { user } = useAuth()
   // Price changes, packs and promotion replacement follow the per-person
   // price permission.
+  // A waiter may draft an invoice; saving it posts the sale.
+  const canIssue = can(user, "sales_document_issue")
   const canOverridePrice = can(user, "price_override")
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -714,7 +716,8 @@ export function InvoiceEditorPage({
   useEditorShortcuts({
     searchRegion,
     enabled: !reviewOpen && !posted && !closed && !closedError && !leaving,
-    primaryEnabled: Boolean(draft) && !block && !busy && !reviewOpen,
+    primaryEnabled:
+      canIssue && Boolean(draft) && !block && !busy && !reviewOpen,
     onPrimary: () => void openReview(),
     onSave: () => {
       if (draft) void autosave.flush().catch(() => undefined)
@@ -796,7 +799,7 @@ export function InvoiceEditorPage({
     }
   })
 
-  const primaryButton = (
+  const primaryButton = canIssue ? (
     <Button
       size="header-action"
       disabled={Boolean(block) || busy || reviewOpen}
@@ -806,7 +809,7 @@ export function InvoiceEditorPage({
       {preparing ? <Spinner data-icon="inline-start" /> : null}
       Save invoice
     </Button>
-  )
+  ) : null
 
   const header = (
     <WorkspaceToolbar

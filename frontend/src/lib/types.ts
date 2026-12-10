@@ -3,6 +3,9 @@ import type { ShopLocation } from "./shop-location"
 
 export type Role = "owner" | "accountant" | "cashier"
 
+/** A person's work on top of their role (`lib/jobs.ts`). */
+export type Job = Role | "manager" | "waiter" | "kitchen"
+
 export type ShopAccessDeclined = {
   reason: string
   declined_at: string
@@ -13,6 +16,8 @@ export type AuthUser = {
   id: string
   username: string
   role: Role
+  /** Older servers omit it. */
+  job?: Job
   business_context?: {
     business_id: string
     identity_id: string | null
@@ -805,6 +810,7 @@ export type UserRecord = {
   id: string
   username: string
   role: Role
+  job?: Job
   is_active: boolean
 }
 

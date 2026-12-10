@@ -19,11 +19,13 @@ Canonical membership roles are `admin`, `accountant`, `cashier`. `admin` maps to
 
 | Capability | Owner/admin | Accountant | Cashier | Per-person |
 | --- | --- | --- | --- | --- |
-| `sales_document_read`, `sales_document_write`, `sales_document_issue`, `document_export` | yes | yes | yes | no |
+| `sales_document_read`, `sales_document_write`, `document_export` | yes | yes | yes | no |
 | `financial_export` | yes | yes | no | no |
 | `member_manage`, `business_configure`, `credit_override` | yes | no | no | no |
 | `price_override` (change item prices on a sale, quote, order or trade-in; replace a promotion with a manual discount) | yes | yes | no | accountant off; cashier on |
 | `backdate` (record sales and payments on an earlier date) | yes | yes | no | accountant off; cashier on |
+| `sales_document_issue` (complete sales, issue invoices and quotes, run the till) | yes | yes | yes | accountant, cashier off |
+| `kitchen_update` (move kitchen tickets) | yes | yes | yes | accountant, cashier off |
 | `sale_return` (take returns and refund customers) | yes | yes | yes | accountant, cashier off |
 | `customer_payment_record` (customer payments, deposits and deposit refunds) | yes | yes | yes | accountant, cashier off |
 | `delivery_request` (email documents, reminders, share links) | yes | yes | yes | accountant, cashier off |
@@ -36,12 +38,13 @@ Canonical membership roles are `admin`, `accountant`, `cashier`. `admin` maps to
 | `catalog_write` (add and edit items, brands, images and prices) | yes | yes | no | accountant off |
 | `stock_manage` (stock counts, transfers, location create/edit, lot settings and lot attribution) | yes | yes | no | accountant off |
 
-- Role defaults are `Capability::allowed`; `Capability::adjustable` and `Capability::effective` apply per-person adjustments (owner decision 12 Oct 2026). Handlers call `user.require_capability(..)` or `user.can(..)`; document-kind checks and redaction still apply after the coarse gate (for example cashiers never see purchase, cost or financial data through export or delivery, even with a price-change grant).
-- Per-person adjustments: the owner (admin) may turn a default-on permission off for an accountant or cashier, and turn `price_override` or `backdate` on for a cashier. Nothing else is per-person: member management, configuration, credit override, stock count approval, stock corrections, transit loss, periods/journals, cost and profit visibility and reading/writing/issuing sales documents stay role-only. Owners/admins always keep every permission and ignore stored rows.
+- Jobs (owner decision, 11 Dec 2026): a person has a job on top of their role, kept in `users.job` and on an invitation, and shown to people as their role. Manager and Accountant use the accountant role with the same access; Cashier, Waiter and Kitchen use the cashier role. A job sets the starting permissions in code and stores no adjustment rows: a waiter starts without `sales_document_issue`, `customer_payment_record`, `sale_return` and `delivery_request` (the owner may turn each on), and a kitchen person has `kitchen_update` alone, is refused wherever a role is asked for, and nothing more can be given. A job must fit its role; a role changed alone takes that role's own job.
+- Job defaults are `Capability::allowed`; `Capability::adjustable` and `Capability::effective` apply per-person adjustments (owner decision 12 Oct 2026). Handlers call `user.require_capability(..)` or `user.can(..)`; document-kind checks and redaction still apply after the coarse gate (for example cashiers never see purchase, cost or financial data through export or delivery, even with a price-change grant).
+- Per-person adjustments: the owner (admin) may turn a default-on permission off for an accountant or cashier, and turn `price_override` or `backdate` on for a cashier. Nothing else is per-person: member management, configuration, credit override, stock count approval, stock corrections, transit loss, periods/journals, cost and profit visibility and reading/writing sales documents stay role-only. Owners/admins always keep every permission and ignore stored rows.
 - Storage: `staff_permission_overrides (user_id, permission, allowed, updated_by, updated_at)` holds only differences from the role default; unknown keys and rows not adjustable for the current role are ignored. `users.permissions_version` is the compare-and-set token.
-- Changes: `PUT /api/business/staff/{user_id}/permissions` replaces the whole set ([api](../api.md#staff-permissions)). Managed: `member_manage` + current-password step-up under the team lock order; legacy: owner + current password rechecked under the owner's auth lock. Audit `staff.permissions_update` with prior/new version and the stored set. A role change, or an accepted invitation (a fresh membership), clears the person's adjustments and bumps `permissions_version` in the same transaction as the projection.
+- Changes: `PUT /api/business/staff/{user_id}/permissions` replaces the whole set ([api](../api.md#staff-permissions)). Managed: `member_manage` + current-password step-up under the team lock order; legacy: owner + current password rechecked under the owner's auth lock. Audit `staff.permissions_update` with prior/new version and the stored set. A role or job change, or an accepted invitation (a fresh membership), clears the person's adjustments and bumps `permissions_version` in the same transaction as the projection.
 - Session effect: adjustments are read with the session on every request (legacy and managed), so a change applies on the person's next request with no sign-out. The earlier-date check re-reads the adjustment inside the posting transaction after the actor row lock. Clients see new `capabilities` and reset session state as for any capability change.
-- `GET /api/auth/me` (and login/switch responses) return `id`, `username`, `role`, `capabilities` (snake_case, effective set), `business_context`, `identity`, `current_business {business_id, display_name}` and `onboarding {managed, complete}`. The UI uses capabilities for presentation only.
+- `GET /api/auth/me` (and login/switch responses) return `id`, `username`, `role`, `job`, `capabilities` (snake_case, effective set), `business_context`, `identity`, `current_business {business_id, display_name}` and `onboarding {managed, complete}`. The UI uses capabilities for presentation only.
 
 ## Account lifecycle
 
@@ -272,7 +275,7 @@ Owner decision 24 Oct 2026. CON-1 to CON-9 are [built](#built-so-far) and releas
 | `GET /api/business/team` | `member_manage` |
 | `POST /api/business/invitations` `{email, role, idempotency_key, current_password}` | `member_manage` |
 | `POST /api/business/invitations/{id}/resend` and `/revoke` `{expected_version, idempotency_key, current_password}` | `member_manage` |
-| `PATCH /api/business/members/{identity_id}` `{role?, status?, expected_membership_version, idempotency_key, current_password}` | `member_manage` |
+| `PATCH /api/business/members/{identity_id}` `{role?, job?, status?, expected_membership_version, idempotency_key, current_password}` | `member_manage` |
 | `PUT /api/business/staff/{identity_id}/permissions` `{overrides, expected_permissions_version, current_password}` | `member_manage` |
 | `POST /api/business/leave` `{expected_membership_version, idempotency_key, current_password}` | any member |
 | `POST /api/auth/invitations/inspect`, `POST /api/auth/invitations/accept` `{token, current_password?, new_password?, display_name?}` | token holder |
@@ -283,7 +286,7 @@ Owner decision 24 Oct 2026. CON-1 to CON-9 are [built](#built-so-far) and releas
 - Invitations bind recipient, business, fixed role and issuer membership version. Resend/revoke invalidates the old token. Redemption rechecks issuer is an active admin, recipient proof, business readiness and live-clock expiry, then consumes once. An existing password-ready identity proves its current password; a new identity sets one. No automatic login, except when accepting with Google, which signs the person in (owner decision 17 Oct 2026).
 - Membership changes synchronize the canonical membership, the per-schema actor projection, session revocation and audit atomically. Actor rows and attribution are preserved.
 - Managed businesses cannot use legacy `/api/users` mutations (403); legacy users keep them.
-- Team records expose IDs, versions, role, status, email, display name and expiry; team list members (and legacy `GET /api/users` rows) also carry `permissions` and `permissions_version`. Never token hashes or credential data.
+- Team records expose IDs, versions, role, job, status, email, display name and expiry; team list members (and legacy `GET /api/users` rows) also carry `permissions` and `permissions_version`. Never token hashes or credential data.
 
 ## Idempotency, versions and errors
 

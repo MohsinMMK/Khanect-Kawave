@@ -1,3 +1,4 @@
+import { kitchenMayOpen, kitchenOnly } from "@/lib/jobs"
 import { Outlet, createFileRoute, redirect } from "@tanstack/react-router"
 
 import { RoutePending } from "@/components/route-pending"
@@ -11,7 +12,7 @@ import { STALE } from "@/lib/query-policy"
 export const Route = createFileRoute("/_app")({
   staleTime: STALE.session,
   pendingComponent: RoutePending,
-  beforeLoad: async ({ context, preload }) => {
+  beforeLoad: async ({ context, location, preload }) => {
     const user = await (
       context.authQueryClient ?? context.queryClient
     ).fetchQuery({
@@ -32,6 +33,9 @@ export const Route = createFileRoute("/_app")({
     }
     if (waitingForAccess(user)) {
       throw redirect({ to: "/access" })
+    }
+    if (kitchenOnly(user) && !kitchenMayOpen(location.pathname)) {
+      throw redirect({ to: "/kitchen" })
     }
     return { user }
   },

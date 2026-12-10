@@ -6,6 +6,12 @@ export const permissionsEn = {
   "permissions.group.contacts": "Customers and suppliers",
   "permissions.group.tables": "Tables",
 
+  "permissions.sales_document_issue.label": "Complete sales and run the till",
+  "permissions.sales_document_issue.description":
+    "Take payment for a sale, issue invoices, and open and close the till.",
+  "permissions.kitchen_update.label": "Update kitchen tickets",
+  "permissions.kitchen_update.description":
+    "Mark kitchen tickets ready and served.",
   "permissions.price_override.label": "Change item prices on a sale",
   "permissions.price_override.description":
     "Type a different price for an item while selling.",
@@ -57,6 +63,12 @@ export const permissionsAr: Record<keyof typeof permissionsEn, string> = {
   "permissions.group.contacts": "العملاء والموردون",
   "permissions.group.tables": "الجداول",
 
+  "permissions.sales_document_issue.label": "إتمام المبيعات وتشغيل الصندوق",
+  "permissions.sales_document_issue.description":
+    "استلام ثمن البيع وإصدار الفواتير وفتح الصندوق وإغلاقه.",
+  "permissions.kitchen_update.label": "تحديث طلبات المطبخ",
+  "permissions.kitchen_update.description":
+    "وضع علامة جاهز أو تم التقديم على طلبات المطبخ.",
   "permissions.price_override.label": "تغيير أسعار الأصناف أثناء البيع",
   "permissions.price_override.description":
     "إدخال سعر مختلف للصنف أثناء البيع.",

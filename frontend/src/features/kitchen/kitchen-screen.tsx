@@ -1,3 +1,5 @@
+import { useAuth } from "@/lib/auth"
+import { can } from "@/lib/permissions"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -101,6 +103,8 @@ export function KitchenScreen({
   station: KitchenStation | undefined
   onStationChange: (station: KitchenStation | undefined) => void
 }) {
+  const { user } = useAuth()
+  const canMove = can(user, "kitchen_update")
   const isMobile = useIsMobile()
   const queryClient = useQueryClient()
   const now = useNow(30_000)
@@ -166,7 +170,9 @@ export function KitchenScreen({
             showStation={!station}
             now={now}
             moving={moving}
-            onMove={(ticket, to) => move.mutate({ ticket, to })}
+            onMove={
+              canMove ? (ticket, to) => move.mutate({ ticket, to }) : undefined
+            }
           />
         ) : null}
       </QueryGate>
@@ -185,7 +191,8 @@ function KitchenLanes({
   showStation: boolean
   now: number
   moving: string | null
-  onMove: (ticket: KitchenTicket, to: Move) => void
+  /** Absent when this person only watches the tickets. */
+  onMove?: (ticket: KitchenTicket, to: Move) => void
 }) {
   return (
     <DatabaseBody>
@@ -220,7 +227,7 @@ function KitchenLanes({
                     showStation={showStation}
                     now={now}
                     pending={moving === ticket.id}
-                    onMove={(to) => onMove(ticket, to)}
+                    onMove={onMove ? (to) => onMove(ticket, to) : undefined}
                   />
                 ))
               ) : (
@@ -247,7 +254,7 @@ function TicketCard({
   showStation: boolean
   now: number
   pending: boolean
-  onMove: (to: Move) => void
+  onMove?: (to: Move) => void
 }) {
   const heading = ticketHeading(ticket) || "Counter order"
   const wait = waited(ticket.created_at, now)
@@ -316,13 +323,15 @@ function TicketCard({
             </li>
           ))}
         </ul>
-        <TicketActions
-          ticket={ticket}
-          stops={stops}
-          pending={pending}
-          heading={heading}
-          onMove={onMove}
-        />
+        {onMove ? (
+          <TicketActions
+            ticket={ticket}
+            stops={stops}
+            pending={pending}
+            heading={heading}
+            onMove={onMove}
+          />
+        ) : null}
       </div>
     </DatabaseCardFrame>
   )

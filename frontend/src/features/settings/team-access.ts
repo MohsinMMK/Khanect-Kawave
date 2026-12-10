@@ -1,13 +1,11 @@
-import type { MessageKey } from "@/lib/i18n/i18n"
 import {
   PERMISSIONS,
   isAdjustable,
   isPermissionKey,
-  roleDefault,
+  jobDefault,
   type PermissionKey,
 } from "@/lib/permissions"
-import type { BusinessRole } from "@/lib/business-access"
-import type { Role } from "@/lib/types"
+import type { Job } from "@/lib/types"
 import { isRecord } from "@/lib/utils"
 
 /**
@@ -15,25 +13,8 @@ import { isRecord } from "@/lib/utils"
  * the permissions sheet. Components live in staff-permissions-sheet.tsx.
  */
 
-export const ROLE_LABELS: Readonly<Record<Role, MessageKey>> = {
-  owner: "shell.role.owner",
-  accountant: "shell.role.accountant",
-  cashier: "shell.role.cashier",
-}
-
-export const ROLE_DESCRIPTIONS: Readonly<Record<Role, MessageKey>> = {
-  owner: "settings.team.role.owner.description",
-  accountant: "settings.team.role.accountant.description",
-  cashier: "settings.team.role.cashier.description",
-}
-
 /** A person's task state, reported so Settings can guard leaving the page. */
 export type TeamTaskState = Readonly<{ dirty: boolean; locked: boolean }>
-
-/** Managed admins sign in as owners; the interface calls them Owner. */
-export function businessRoleToRole(role: BusinessRole): Role {
-  return role === "admin" ? "owner" : role
-}
 
 /** Up to two initials for an avatar; works for Arabic and Latin names. */
 export function personInitials(name: string): string {
@@ -56,7 +37,7 @@ export type PermissionEntry = {
 
 /** The server's view of one person's permissions. */
 export type PermissionSnapshot = {
-  role: Role
+  role: Job
   version: number
   entries: Readonly<Record<PermissionKey, PermissionEntry>>
 }
@@ -66,7 +47,7 @@ export type PermissionTarget = {
   id: string
   name: string
   email?: string
-  role: Role
+  role: Job
   permissions?: unknown
   permissions_version?: unknown
 }
@@ -87,11 +68,11 @@ function validVersion(value: unknown): value is number {
 }
 
 export function roleDefaults(
-  role: Role
+  role: Job
 ): Record<PermissionKey, PermissionEntry> {
   const entries = {} as Record<PermissionKey, PermissionEntry>
   for (const definition of PERMISSIONS) {
-    const value = roleDefault(role, definition.key)
+    const value = jobDefault(role, definition.key)
     entries[definition.key] = {
       allowed: value,
       default: value,
@@ -108,7 +89,7 @@ export function roleDefaults(
  * are ignored; a missing key keeps its role default.
  */
 export function readStaffPermissions(
-  role: Role,
+  role: Job,
   permissions: unknown,
   version: unknown
 ): PermissionSnapshot | null {

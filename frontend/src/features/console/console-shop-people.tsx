@@ -1,3 +1,6 @@
+import { JOBS, jobLabel, jobOf } from "@/lib/jobs"
+import type { Job } from "@/lib/types"
+import { SettingsRow } from "@/components/settings-rows"
 import { useId, useState, type ReactNode } from "react"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import {
@@ -36,18 +39,11 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu"
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { SectionTitle } from "@/components/workspace-heading"
 import {
-  businessRoleToRole,
   readStaffPermissions,
   permissionOverrides,
   type PermissionSnapshot,
@@ -67,7 +63,6 @@ import {
   type ConsoleAccountAction,
   type ConsoleInvitation,
   type ConsoleMember,
-  type ConsoleMemberRole,
   type ConsoleTableAction,
 } from "./console-api"
 import {
@@ -439,10 +434,10 @@ function personColumns({
       label: t("console.team.role"),
       icon: UserEdit01Icon,
       width: 140,
-      value: (member) => memberRoleLabel(member.role, t),
+      value: (member) => memberRoleLabel(member, t),
       cell: (member, wrapped) => (
         <DatabaseReadCell wrapped={wrapped}>
-          {memberRoleLabel(member.role, t)}
+          {memberRoleLabel(member, t)}
         </DatabaseReadCell>
       ),
     },
@@ -567,10 +562,10 @@ function invitationColumns({
       label: t("console.team.role"),
       icon: UserEdit01Icon,
       width: 140,
-      value: (invitation) => memberRoleLabel(invitation.role, t),
+      value: (invitation) => memberRoleLabel(invitation, t),
       cell: (invitation, wrapped) => (
         <DatabaseReadCell wrapped={wrapped}>
-          {memberRoleLabel(invitation.role, t)}
+          {memberRoleLabel(invitation, t)}
         </DatabaseReadCell>
       ),
     },
@@ -705,7 +700,7 @@ function PersonMenu({
 }
 
 /** The roles a person can be moved to; owners are made with Make owner. */
-const STAFF_ROLES: readonly ConsoleMemberRole[] = ["accountant", "cashier"]
+const STAFF_JOBS = JOBS.filter((job) => job !== "owner")
 
 function PersonActionFlow({
   businessId,
@@ -756,7 +751,7 @@ function PersonActionFlow({
         done = t(text.done, { ...values, email })
       } else if (chosen.kind === "changeRole") {
         await changeConsoleMemberRole(businessId, target, form.role, action)
-        done = t(text.done, { ...values, role: memberRoleLabel(form.role, t) })
+        done = t(text.done, { ...values, role: t(jobLabel(form.role)) })
       } else if (chosen.kind === "permissions" && form.snapshot) {
         await setConsoleMemberPermissions(
           businessId,
@@ -774,7 +769,7 @@ function PersonActionFlow({
         await makeConsoleMemberOwner(
           businessId,
           target,
-          former ? { member: former, role: form.formerRole } : null,
+          former ? { member: former, job: form.formerRole } : null,
           action
         )
       }
@@ -810,11 +805,11 @@ function PersonActionFlow({
 
 type ActionForm = {
   email: string
-  role: ConsoleMemberRole
+  role: Job
   snapshot: PermissionSnapshot | null
   draft: Record<PermissionKey, boolean>
   formerOwner: string
-  formerRole: ConsoleMemberRole
+  formerRole: Job
   render?: (locked: boolean) => ReactNode
   check?: () => boolean
 }
@@ -901,11 +896,11 @@ function useActionFields(
           id={`${id}-role`}
           value={current.role}
           disabled={locked}
-          onChange={(role) => update({ role: role as ConsoleMemberRole })}
+          onChange={(role) => update({ role: role as Job })}
           placeholder={t("console.person.changeRole.field")}
-          options={STAFF_ROLES.map((role) => ({
+          options={STAFF_JOBS.map((role) => ({
             value: role,
-            label: memberRoleLabel(role, t),
+            label: t(jobLabel(role)),
           }))}
         />
       </Field>
@@ -922,31 +917,31 @@ function useActionFields(
         </p>
       ) : (
         <div className="flex flex-col gap-3">
-          {adjustable.map((definition) => {
-            const switchId = `${id}-${definition.key}`
-            return (
-              <Field key={definition.key} orientation="horizontal">
-                <FieldContent>
-                  <FieldLabel htmlFor={switchId}>
-                    {t(definition.label)}
-                  </FieldLabel>
-                  <FieldDescription>
-                    {t(definition.description)}
-                  </FieldDescription>
-                </FieldContent>
+          {adjustable.map((definition) => (
+            <SettingsRow
+              key={definition.key}
+              inline
+              disabled={locked}
+              label={t(definition.label)}
+              description={t(definition.description)}
+            >
+              {(control) => (
                 <Switch
-                  id={switchId}
+                  {...control}
                   checked={current.draft[definition.key]}
                   disabled={locked}
                   onCheckedChange={(checked) =>
                     update({
-                      draft: { ...current.draft, [definition.key]: checked },
+                      draft: {
+                        ...current.draft,
+                        [definition.key]: checked,
+                      },
                     })
                   }
                 />
-              </Field>
-            )
-          })}
+              )}
+            </SettingsRow>
+          ))}
         </div>
       )
   } else if (member && kind === "makeOwner") {
@@ -986,12 +981,12 @@ function useActionFields(
                 value={current.formerRole}
                 disabled={locked}
                 onChange={(formerRole) =>
-                  update({ formerRole: formerRole as ConsoleMemberRole })
+                  update({ formerRole: formerRole as Job })
                 }
                 placeholder={t("console.person.makeOwner.formerRole")}
-                options={STAFF_ROLES.map((role) => ({
+                options={STAFF_JOBS.map((role) => ({
                   value: role,
-                  label: memberRoleLabel(role, t),
+                  label: t(jobLabel(role)),
                 }))}
               />
             </Field>
@@ -1009,7 +1004,7 @@ function initialFields(chosen: Chosen | null): FieldValues {
   const member = chosen && "member" in chosen ? chosen.member : null
   const snapshot = member?.permissions
     ? readStaffPermissions(
-        businessRoleToRole(member.role),
+        jobOf(member),
         member.permissions.permissions,
         member.permissions.permissions_version
       )

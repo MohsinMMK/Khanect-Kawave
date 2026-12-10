@@ -7,7 +7,7 @@ import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import type { StaffPermission } from "@/lib/business-access"
-import { PERMISSIONS, isAdjustable, roleDefault } from "@/lib/permissions"
+import { PERMISSIONS, isAdjustable, jobDefault } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
 import type { Role, UserRecord } from "@/lib/types"
 import { TeamSection } from "./settings-team"
@@ -25,7 +25,7 @@ function permissionsFor(
 ): StaffPermission[] {
   return PERMISSIONS.map(({ key }) => {
     const adjustable = isAdjustable(role, key)
-    const fallback = roleDefault(role, key)
+    const fallback = jobDefault(role, key)
     return {
       key,
       allowed: adjustable ? (overrides[key] ?? fallback) : fallback,

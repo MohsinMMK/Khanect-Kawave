@@ -1,3 +1,5 @@
+import type { BusinessRole } from "@/lib/business-access"
+import type { Job } from "@/lib/types"
 import { apiRequest } from "./http"
 export type LifecycleStatus = {
   registration_enabled: boolean
@@ -22,7 +24,9 @@ export type CapabilityInspection = {
   email_masked: string
   business_name: string | null
   expires_at: string
-  role?: "admin" | "accountant" | "cashier"
+  role?: BusinessRole
+  /** Older servers omit it. */
+  job?: Job
   password_ready?: boolean
   /** A setup link whose signup already chose a password; the person re-enters it. */
   password_chosen?: boolean

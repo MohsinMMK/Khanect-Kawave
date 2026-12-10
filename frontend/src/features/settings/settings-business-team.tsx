@@ -48,7 +48,6 @@ import {
   type BusinessTeam,
   type BusinessMember,
   type BusinessInvitation,
-  type BusinessRole,
   type MemberStatus,
   type PlanLimitUse,
   type TeamCommand,
@@ -58,6 +57,9 @@ import { formatShop } from "@/lib/shop-time"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import { isJob, jobBusinessRole, jobChoices, jobLabel, jobOf } from "@/lib/jobs"
+import type { Job } from "@/lib/types"
+import { useShop } from "@/lib/business-type"
 import { isRecord } from "@/lib/utils"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
 import {
@@ -69,14 +71,8 @@ import {
   TeamDiscardDialog,
   TeamListSection,
   TeamTaskSheet,
-  type RoleOption,
 } from "./staff-permissions-sheet"
-import {
-  ROLE_LABELS,
-  businessRoleToRole,
-  type PermissionTarget,
-  type TeamTaskState,
-} from "./team-access"
+import { type PermissionTarget, type TeamTaskState } from "./team-access"
 
 export { TeamDiscardDialog } from "./staff-permissions-sheet"
 export type { TeamTaskState } from "./team-access"
@@ -90,7 +86,7 @@ type ChangeSelection =
       member: BusinessMember
       intent: MemberIntent
       /** The role picked from the row's role menu, if any. */
-      role?: BusinessRole
+      role?: Job
     }
   | { kind: "leave"; member: BusinessMember }
   | { kind: "resend"; invitation: BusinessInvitation }
@@ -99,12 +95,13 @@ type Selection =
   | ChangeSelection
   | { kind: "permissions"; member: BusinessMember }
 
-const roles: BusinessRole[] = ["admin", "accountant", "cashier"]
-const ROLE_OPTIONS: readonly RoleOption<BusinessRole>[] = [
-  { value: "admin", role: "owner" },
-  { value: "accountant", role: "accountant" },
-  { value: "cashier", role: "cashier" },
-]
+/** Both the membership role and the job, when one is named. */
+function validRole(value: Record<string, unknown>): boolean {
+  return (
+    ["admin", "accountant", "cashier"].includes(String(value.role)) &&
+    (value.job === undefined || isJob(value.job))
+  )
+}
 
 const INTENT_STATUS: Record<Exclude<MemberIntent, "role">, MemberStatus> = {
   suspend: "suspended",
@@ -149,7 +146,7 @@ function validMember(value: unknown): value is BusinessMember {
     validIdentity(value.identity_id) &&
     typeof value.email === "string" &&
     typeof value.display_name === "string" &&
-    roles.includes(value.role as BusinessRole) &&
+    validRole(value) &&
     ["active", "suspended", "revoked"].includes(String(value.status)) &&
     validVersion(value.membership_version)
   )
@@ -159,7 +156,7 @@ function validInvitation(value: unknown): value is BusinessInvitation {
     isRecord(value) &&
     validIdentity(value.invitation_id) &&
     typeof value.email === "string" &&
-    roles.includes(value.role as BusinessRole) &&
+    validRole(value) &&
     typeof value.status === "string" &&
     validVersion(value.version) &&
     typeof value.expires_at === "string" &&
@@ -179,7 +176,7 @@ function confirmedOutcome(
     if (command.kind === "member")
       return (
         value.identity_id === command.identity_id &&
-        value.role === command.role &&
+        jobOf(value) === command.job &&
         value.status === command.status &&
         value.membership_version === command.expected_membership_version + 1
       )
@@ -195,7 +192,7 @@ function confirmedOutcome(
   if (command.kind === "invite")
     return (
       value.email.toLowerCase() === command.email.toLowerCase() &&
-      value.role === command.role &&
+      jobOf(value) === command.job &&
       value.status === "pending" &&
       value.version === 1
     )
@@ -218,7 +215,7 @@ function memberTarget(member: BusinessMember): PermissionTarget {
     id: member.identity_id,
     name: memberName(member),
     email: member.email,
-    role: businessRoleToRole(member.role),
+    role: jobOf(member),
     permissions: member.permissions,
     permissions_version: member.permissions_version,
   }
@@ -244,6 +241,7 @@ export function BusinessTeamSection({
   onCreateHandled?: () => void
 }) {
   const t = useT()
+  const tableService = useShop({ enabled: canManage }).features.table_service
   const [mountedEpoch] = useState(() => sessionRuntime.getSnapshot().epoch)
   const mounted = useRef(true)
   const isCurrent = useCallback(
@@ -525,7 +523,11 @@ export function BusinessTeamSection({
           ) : null}
         </>
       )}
-      <RolesSheet open={rolesOpen} onOpenChange={setRolesOpen} />
+      <RolesSheet
+        jobs={jobChoices(tableService)}
+        open={rolesOpen}
+        onOpenChange={setRolesOpen}
+      />
     </section>
   )
 }
@@ -571,7 +573,8 @@ function MemberRow({
   const t = useT()
   const trigger = useRef<HTMLButtonElement | null>(null)
   const name = memberName(member)
-  const role = businessRoleToRole(member.role)
+  const role = jobOf(member)
+  const tableService = useShop().features.table_service
   const choose = (next: Selection) => onSelect(next, trigger.current)
   const current = member.status !== "revoked"
   return (
@@ -614,12 +617,12 @@ function MemberRow({
                     disabled={disabled}
                     aria-label={t("settings.team.business.changeRoleFor", {
                       name,
-                      role: t(ROLE_LABELS[role]),
+                      role: t(jobLabel(role)),
                     })}
                   />
                 }
               >
-                {t(ROLE_LABELS[role])}
+                {t(jobLabel(role))}
                 <HugeiconsIcon
                   icon={ArrowDown01Icon}
                   data-icon="inline-end"
@@ -628,24 +631,20 @@ function MemberRow({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
                 <DropdownMenuRadioGroup
-                  value={member.role}
+                  value={role}
                   onValueChange={(next) => {
-                    const chosen = roles.find((item) => item === next)
-                    if (!chosen || chosen === member.role) return
+                    if (!isJob(next) || next === role) return
                     choose({
                       kind: "member",
                       member,
                       intent: "role",
-                      role: chosen,
+                      role: next,
                     })
                   }}
                 >
-                  {ROLE_OPTIONS.map((option) => (
-                    <DropdownMenuRadioItem
-                      key={option.value}
-                      value={option.value}
-                    >
-                      {t(ROLE_LABELS[option.role])}
+                  {jobChoices(tableService, role).map((job) => (
+                    <DropdownMenuRadioItem key={job} value={job}>
+                      {t(jobLabel(job))}
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
@@ -653,7 +652,7 @@ function MemberRow({
             </DropdownMenu>
           ) : (
             <span className="text-sm text-muted-foreground">
-              {t(ROLE_LABELS[role])}
+              {t(jobLabel(role))}
             </span>
           )}
           <DropdownMenu>
@@ -761,7 +760,7 @@ function InvitationRow({
       actions={
         <>
           <span className="text-sm text-muted-foreground">
-            {t(ROLE_LABELS[businessRoleToRole(invitation.role)])}
+            {t(jobLabel(jobOf(invitation)))}
           </span>
           <DropdownMenu>
             <RowMenuTrigger
@@ -887,11 +886,12 @@ function TeamChangeSheet({
   const [mountedEpoch] = useState(() => sessionRuntime.getSnapshot().epoch)
   const [currentSelection, setCurrentSelection] = useState(selection)
   const [email, setEmail] = useState("")
-  const [role, setRole] = useState<BusinessRole>(
+  const [role, setRole] = useState<Job>(
     selection.kind === "member"
-      ? (selection.role ?? selection.member.role)
+      ? (selection.role ?? jobOf(selection.member))
       : "cashier"
   )
+  const tableService = useShop().features.table_service
   const [password, setPassword] = useState("")
   const [visible, setVisible] = useState(false)
   const [pending, setPending] = useState(false)
@@ -1031,7 +1031,7 @@ function TeamChangeSheet({
         currentSelection.intent === "role"
           ? null
           : INTENT_STATUS[currentSelection.intent]
-      if (target === null && role === currentSelection.member.role) {
+      if (target === null && role === jobOf(currentSelection.member)) {
         setError(new Error(t("settings.team.change.sameRole")))
         return
       }
@@ -1047,17 +1047,20 @@ function TeamChangeSheet({
         command = {
           kind: "invite",
           email: email.trim(),
-          role,
+          role: jobBusinessRole(role),
+          job: role,
           idempotency_key: key,
         }
-      else if (currentSelection.kind === "member")
+      else if (currentSelection.kind === "member") {
+        const job =
+          currentSelection.intent === "role"
+            ? role
+            : jobOf(currentSelection.member)
         command = {
           kind: "member",
           identity_id: currentSelection.member.identity_id,
-          role:
-            currentSelection.intent === "role"
-              ? role
-              : currentSelection.member.role,
+          role: jobBusinessRole(job),
+          job,
           status:
             currentSelection.intent === "role"
               ? currentSelection.member.status
@@ -1066,7 +1069,7 @@ function TeamChangeSheet({
             currentSelection.member.membership_version,
           idempotency_key: key,
         }
-      else if (currentSelection.kind === "leave")
+      } else if (currentSelection.kind === "leave")
         command = {
           kind: "leave",
           expected_membership_version:
@@ -1190,12 +1193,12 @@ function TeamChangeSheet({
             <PersonSummary
               name={memberName(shownMember)}
               email={shownMember.email}
-              role={businessRoleToRole(shownMember.role)}
+              role={jobOf(shownMember)}
             />
           ) : selection.kind === "resend" || selection.kind === "revoke" ? (
             <PersonSummary
               name={selection.invitation.email}
-              role={businessRoleToRole(selection.invitation.role)}
+              role={jobOf(selection.invitation)}
             />
           ) : null}
           <FieldGroup density="form-compact">
@@ -1227,7 +1230,10 @@ function TeamChangeSheet({
               <RoleChoice
                 id="member-role"
                 value={role}
-                options={ROLE_OPTIONS}
+                options={jobChoices(
+                  tableService,
+                  shownMember ? jobOf(shownMember) : undefined
+                )}
                 disabled={!editable}
                 onChange={(next) => {
                   if (!isCurrent() || lock.current || attemptRef.current) return

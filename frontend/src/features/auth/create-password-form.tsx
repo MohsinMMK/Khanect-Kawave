@@ -1,3 +1,4 @@
+import { shopHome } from "@/features/auth/shop-choices"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -75,8 +76,8 @@ export function CreatePasswordForm({ email }: { email: string }) {
       return
     }
     toast.success("Password created")
-    await auth.refreshSession().catch(() => null)
-    await navigate({ to: "/" })
+    const user = await auth.refreshSession().catch(() => null)
+    await navigate(user ? shopHome(user) : { to: "/" })
   }
 
   /**
@@ -87,8 +88,8 @@ export function CreatePasswordForm({ email }: { email: string }) {
   async function alreadyCreated() {
     notifySessionChanged()
     toast.success("Your account already has a password")
-    await auth.refreshSession().catch(() => null)
-    await navigate({ to: "/" })
+    const user = await auth.refreshSession().catch(() => null)
+    await navigate(user ? shopHome(user) : { to: "/" })
   }
 
   async function save(withGoogle: boolean) {

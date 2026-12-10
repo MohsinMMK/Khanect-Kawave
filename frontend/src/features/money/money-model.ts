@@ -156,12 +156,14 @@ export const MONEY_ACTIONS: MoneyAction[] = [
     tab: "cash",
     label: "Till",
     icon: Cash01Icon,
+    permission: "sales_document_issue",
   },
   {
     id: "cash-movement",
     tab: "cash",
     label: "Bank deposit or withdrawal",
     icon: MoneyAdd01Icon,
+    permission: "sales_document_issue",
   },
   {
     id: "card-settlement",

@@ -187,6 +187,7 @@ export function HomePage() {
   const openTill = cash.data?.find((session) => session.status === "open")
   const books = user ? isBooksRole(user.role) : false
   // Task links that start a recording follow the per-person permissions.
+  const canRunTill = can(user, "sales_document_issue")
   const canAddParty = can(user, "party_write")
   const canRecordPurchase = can(user, "purchase_record")
   const canAddItems = can(user, "catalog_write")
@@ -301,7 +302,7 @@ export function HomePage() {
                     pending: cash.isFetching,
                     onClick: () => void cash.refetch(),
                   }
-                : openTill
+                : openTill || !canRunTill
                   ? {
                       label: t("shell.newSale"),
                       shortLabel: t("shell.newSaleShort"),

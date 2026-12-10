@@ -22,11 +22,13 @@ export function SellShortcutsDialog({
   open,
   onOpenChange,
   tableService,
+  canComplete,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Table service holds a sale by sending it to the kitchen. */
   tableService: boolean
+  canComplete: boolean
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -39,10 +41,15 @@ export function SellShortcutsDialog({
         </DialogHeader>
         <ul className="flex flex-col gap-3">
           {[
-            ["P", "Go to payment"],
-            ["Enter", "Complete sale"],
-            ["C", "Focus customer"],
-            ["D", "Focus discount"],
+            // Payment and its fields come with completing sales.
+            ...(canComplete
+              ? [
+                  ["P", "Go to payment"],
+                  ["Enter", "Complete sale"],
+                  ["C", "Focus customer"],
+                  ["D", "Focus discount"],
+                ]
+              : []),
             ["H", tableService ? "Send to kitchen" : "Hold sale"],
             ["N", "New sale (outside this panel)"],
           ].map(([key, label]) => (

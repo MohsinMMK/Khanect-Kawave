@@ -1101,6 +1101,7 @@ describe("Settings page sections", () => {
         username: "mohamed",
         password: "safe-password-2026",
         role: "accountant",
+        job: "accountant",
       })
     )
     expect(
@@ -1152,11 +1153,13 @@ describe("Settings page sections", () => {
           username: "mohamed",
           password: "safe-password-2026",
           role: "accountant",
+          job: "accountant",
         },
         {
           username: "second_cashier",
           password: "fictional-password-2026",
           role: "cashier",
+          job: "cashier",
         },
       ])
     )

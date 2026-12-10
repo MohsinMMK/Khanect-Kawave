@@ -134,9 +134,9 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (116 files, latest `0127_cafe_shop_type.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0022_no_country_default.sql`).
-- **Next free business number: 0128.** Next free control number: 0023.
-- Planned for the [business-type program](status.md#business-type-program), not yet written: business 0128–0132, control 0023–0024.
+- `backend/migrations/` holds business migrations (117 files, latest `0128_staff_job.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0023_invitation_job.sql`).
+- **Next free business number: 0129.** Next free control number: 0024.
+- Planned for the [business-type program](status.md#business-type-program), not yet written: business 0129–0132, control 0024.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - A change that adds a business or control migration also adds a saved shop at the production release, so the [upgrade tests](development.md#upgrade-tests) prove the new migration on a shop with records. An edited applied migration fails those tests.
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
@@ -203,6 +203,7 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | 0125 | Delivery channels (café step P6, 3 Dec 2026): `sales_channels` (name 1–60 trimmed characters unique ignoring case, `commission_percent` 0–100 at 2 decimals, optional `customer_id` unique among channels, `active`; never deleted) and `document_issue_sale_channels` (one immutable row per sale: channel id, frozen name and percent; insert only for an issued, unsealed sale; update, delete and truncate refused). `provision_table_service_accounts()` also gives every business 6150 Delivery app commission (expense, purpose `channel_commission`, manual journals allowed). A customer receipt from a channel's customer may carry a commission: Dr 6150, and AR is credited the payment plus the commission. No render document or digest changes |
 | 0126 | Café review fixes (3 Dec 2026): `kitchen_ticket_lines.quantity` becomes NUMERIC(20, 4) so `align_money_columns()` no longer rounds it to the shop's money places; an option choice holds its ingredient counted only while it and its group are active; `sales_channels` rows are never deleted or truncated. No render document or digest changes |
 | 0127 | Café shop type (10 Dec 2026): `shop_settings.business_profile` accepts `cafe`, which like `restaurant` never tracks devices. No record changes |
+| 0128 | Staff jobs (11 Dec 2026): nullable `users.job`, kept in step with the role; empty means the role's own job. No record changes |
 | Control 0010 | External sign-in: `kawave_control.identity_links` (Google subject per identity), `kawave_control.oidc_flows` (single-use sign-in flows, indexed by identity and session for the first-password proof) |
 | Control 0011 | Shop access approval: `kawave_control.businesses` gains `access_status` (existing shops `approved`), hashed access code and approve link, failure lockout and approval time and route |
 | Control 0012 | Account security: nullable `kawave_control.sessions.user_agent`; `kawave_control.identity_two_factor` (one authenticator factor per identity, covering every shop) |
@@ -216,5 +217,6 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | Control 0020 | Console support: `support_requests` (never deleted; marked done) and `shop_exports` (one row per records download: tables, rows, size) |
 | Control 0021 | Scan to fill: `product_lookup_answers` (one row per source per retail barcode or TAC: public product facts or NULL for a miss, facts layout, expiry; 30 days found, 7 missed; no shop or person data) |
 | Control 0022 | No country default (O17): drops the `'Asia/Qatar'` default on `console_operators.time_zone`; every insert names the zone (the `khanect-console` command uses UTC, an invitation the inviter's zone). No row changes |
+| Control 0023 | The job an invitation gives, beside its role; empty means the role's own job |
 
 0018 departs from the [CON-7 contract](specs/platform.md#data-model), which planned no control migration for that phase: it adds one column to the email outbox for the per-shop staff notice share (EMAIL-1) and adds no table.

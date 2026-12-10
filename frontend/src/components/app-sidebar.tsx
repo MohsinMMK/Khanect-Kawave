@@ -1,3 +1,4 @@
+import { jobLabel, jobRole } from "@/lib/jobs"
 import { flushSync } from "react-dom"
 import { SidebarAccountMenu } from "@/components/sidebar-account-menu"
 import { SidebarShopMenu } from "@/components/sidebar-shop-menu"
@@ -59,7 +60,7 @@ import {
   SECTION_GROUP_LABELS,
   useSettingsSections,
 } from "@/features/settings/settings-sections"
-import { useT, type MessageKey } from "@/lib/i18n/i18n"
+import { useT } from "@/lib/i18n/i18n"
 import {
   PIN_TARGET_PAGE,
   useNavMemory,
@@ -78,7 +79,7 @@ import { SidebarTitle } from "@/components/sidebar-title"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
 import { BOOKS_ROLES, canRole } from "@/lib/roles"
-import type { RetailCapabilities, Role } from "@/lib/types"
+import type { Job, RetailCapabilities } from "@/lib/types"
 import { AttentionText } from "@/components/nav-attention-dot"
 import { SalesCreateItems } from "@/components/sales-create-items"
 import { SellPanelGroup } from "@/components/sell-panel-group"
@@ -130,12 +131,6 @@ const GettingStartedGuide = lazy<
   )
 )
 
-const ROLE_LABELS: Record<Role, MessageKey> = {
-  owner: "shell.role.owner",
-  accountant: "shell.role.accountant",
-  cashier: "shell.role.cashier",
-}
-
 /** Pins Home shows before "Show all". */
 const HOME_PINS_SHOWN = 6
 
@@ -150,7 +145,7 @@ export function AppSidebar({
   features,
   onSignOut,
 }: {
-  role: Role
+  role: Job
   rtl: boolean
   userId: string
   username: string
@@ -380,26 +375,28 @@ export function AppSidebar({
     requestPaletteOpen(returnFocus)
   }
 
-  const searchButton = (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={searchLabel}
-            data-tour="search"
-            onClick={openSearch}
-          />
-        }
-      >
-        <HugeiconsIcon icon={SearchIcon} strokeWidth={2} />
-      </TooltipTrigger>
-      <TooltipContent side={folded ? "inline-end" : "bottom"}>
-        {searchLabel}
-      </TooltipContent>
-    </Tooltip>
-  )
+  // Search finds records a kitchen person cannot open.
+  const searchButton =
+    role === "kitchen" ? null : (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={searchLabel}
+              data-tour="search"
+              onClick={openSearch}
+            />
+          }
+        >
+          <HugeiconsIcon icon={SearchIcon} strokeWidth={2} />
+        </TooltipTrigger>
+        <TooltipContent side={folded ? "inline-end" : "bottom"}>
+          {searchLabel}
+        </TooltipContent>
+      </Tooltip>
+    )
 
   const panelAction: {
     label: string
@@ -408,49 +405,54 @@ export function AppSidebar({
     /** The rest of what this section can start, under the row's ▾. */
     menu?: ReactNode
   } | null =
-    shownPanel.id === "home" || shownPanel.id === "sales"
-      ? {
-          label: t("shell.newSale"),
-          warm: true,
-          menu: (
-            <SalesCreateItems
-              canAddParty={can(user, "party_write")}
-              onChosen={closeMobile}
-            />
-          ),
-          onSelect: () => {
-            openSale()
-            closeMobile()
-          },
-        }
-      : shownPanel.id === "purchasing" && books && can(user, "purchase_record")
+    role === "kitchen"
+      ? null
+      : shownPanel.id === "home" || shownPanel.id === "sales"
         ? {
-            label: t("shell.newPurchase"),
+            label: t("shell.newSale"),
+            warm: true,
+            menu: (
+              <SalesCreateItems
+                canAddParty={can(user, "party_write")}
+                onChosen={closeMobile}
+              />
+            ),
             onSelect: () => {
+              openSale()
               closeMobile()
-              void navigate({ to: "/purchases", search: { create: true } })
             },
           }
-        : shownPanel.id === "inventory" && books && can(user, "catalog_write")
+        : shownPanel.id === "purchasing" &&
+            books &&
+            can(user, "purchase_record")
           ? {
-              label: t("shell.addItem"),
+              label: t("shell.newPurchase"),
               onSelect: () => {
                 closeMobile()
-                void navigate({ to: "/catalog", search: { create: true } })
+                void navigate({ to: "/purchases", search: { create: true } })
               },
             }
-          : shownPanel.id === "finance" && can(user, "customer_payment_record")
+          : shownPanel.id === "inventory" && books && can(user, "catalog_write")
             ? {
-                label: t("shell.takePayment"),
+                label: t("shell.addItem"),
                 onSelect: () => {
                   closeMobile()
-                  void navigate({
-                    to: "/money",
-                    search: { task: "customer-payment", party: undefined },
-                  })
+                  void navigate({ to: "/catalog", search: { create: true } })
                 },
               }
-            : null
+            : shownPanel.id === "finance" &&
+                can(user, "customer_payment_record")
+              ? {
+                  label: t("shell.takePayment"),
+                  onSelect: () => {
+                    closeMobile()
+                    void navigate({
+                      to: "/money",
+                      search: { task: "customer-payment", party: undefined },
+                    })
+                  },
+                }
+              : null
 
   /** Hide is offered on every shown page but the open one and the last. */
   function canHidePage(item: NavDestination): boolean {
@@ -1025,7 +1027,7 @@ export function AppSidebar({
               <SidebarAccountMenu
                 userId={userId}
                 name={username}
-                detail={email || t(ROLE_LABELS[role])}
+                detail={email || t(jobLabel(role))}
                 onNavigate={closeMobile}
                 onSignOut={onSignOut}
               />
@@ -1039,7 +1041,7 @@ export function AppSidebar({
         <GettingStartedGuide
           open={guideOpen}
           onOpenChange={setGuideOpen}
-          role={role}
+          role={jobRole(role)}
           features={features}
         />
       </Suspense>

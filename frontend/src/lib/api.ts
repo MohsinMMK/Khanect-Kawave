@@ -13,6 +13,8 @@ import {
 import { stepUpBody, type StepUpProof } from "@/lib/google-sign-in"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import type {
+  Role,
+  Job,
   CatalogCodeLookup,
   PosHeldCartContent,
   PosHeldCartView,
@@ -205,7 +207,8 @@ export function fetchUsers() {
 export function createUser(body: {
   username: string
   password: string
-  role: string
+  role: Role
+  job: Job
 }) {
   return apiRequest<UserRecord>("POST", "/api/users", { body })
 }

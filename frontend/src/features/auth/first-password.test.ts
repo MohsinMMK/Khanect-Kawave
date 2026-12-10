@@ -89,7 +89,7 @@ describe("first password after a Google signup", () => {
     ).toBeNull()
     expect(
       await redirectTo(CreatePasswordRoute.options.beforeLoad, withPassword)
-    ).toBe("/")
+    ).toBe("/onboarding")
     expect(await redirectTo(CreatePasswordRoute.options.beforeLoad, null)).toBe(
       "/login"
     )

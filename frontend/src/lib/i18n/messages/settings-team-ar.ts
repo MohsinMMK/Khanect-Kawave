@@ -196,6 +196,11 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
     "كل شيء، بما فيه الفريق والإعدادات والأسعار.",
   "settings.team.role.accountant.description":
     "المبيعات والمشتريات والمدفوعات والتقارير. دون الإعدادات أو الفريق.",
+  "settings.team.role.manager.description":
+    "يدير المتجر يوميًا. دون الإعدادات أو الفريق.",
+  "settings.team.role.waiter.description":
+    "يأخذ الطلبات ويرسلها إلى المطبخ. دون المدفوعات.",
+  "settings.team.role.kitchen.description": "يرى شاشة المطبخ فقط.",
   "settings.team.role.cashier.description":
     "يبيع ويستلم المدفوعات ويرسل عروض الأسعار. دون التكاليف أو الدفاتر.",
   "settings.team.roles.title": "ما يمكن لكل دور فعله",

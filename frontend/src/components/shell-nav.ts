@@ -30,8 +30,9 @@ import { type MoneyActionId } from "@/features/money/money-model"
 import { type MessageKey, type Translate } from "@/lib/i18n/i18n"
 import { type NavMemoryEntry } from "@/components/nav-memory"
 import { pinLabel } from "@/components/nav-pin-actions"
+import { kitchenMayOpen } from "@/lib/jobs"
 import { ALL_ROLES, BOOKS_ROLES, canRole } from "@/lib/roles"
-import type { RetailCapabilities, Role } from "@/lib/types"
+import type { Job, RetailCapabilities, Role } from "@/lib/types"
 
 type AppPath =
   | "/"
@@ -356,11 +357,12 @@ export function pathIsInPanelGroup(pathname: string): boolean {
 /** The pages a section's phone dock offers to this person. */
 export function dockDestinations(
   section: DockSection,
-  role: Role | undefined,
+  role: Job | undefined,
   features: RetailCapabilities
 ): NavDestination[] {
   const panel = NAV_PANELS.find((entry) => entry.id === section)
-  if (!panel || !role) return []
+  // Kitchen has one page, so no dock.
+  if (!panel || !role || role === "kitchen") return []
   return panelDestinations(panel).filter(
     (item) => item.dock !== false && canAccessDestination(item, role, features)
   )
@@ -551,9 +553,11 @@ export function dockVisible(
 
 export function canAccessDestination(
   destination: NavDestination,
-  role: Role,
+  role: Job,
   features: RetailCapabilities
 ): boolean {
+  // The kitchen always has its own page, whatever the shop's features.
+  if (role === "kitchen") return kitchenMayOpen(destination.to)
   return (
     canRole(role, destination.roles) &&
     (!destination.feature || features[destination.feature])

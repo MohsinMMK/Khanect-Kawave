@@ -197,6 +197,11 @@ export const settingsTeamEn = {
     "Everything, including team, settings and prices.",
   "settings.team.role.accountant.description":
     "Sales, purchases, payments and reports. No settings or team.",
+  "settings.team.role.manager.description":
+    "Runs the shop day to day. No settings or team.",
+  "settings.team.role.waiter.description":
+    "Takes orders and sends them to the kitchen. No payments.",
+  "settings.team.role.kitchen.description": "Sees the kitchen screen only.",
   "settings.team.role.cashier.description":
     "Sells, takes payments and sends quotes. No costs or books.",
   "settings.team.roles.title": "What each role can do",

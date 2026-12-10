@@ -9,10 +9,18 @@ import type { KitchenTicket } from "@/lib/types"
 
 import { KitchenScreen } from "./kitchen-screen"
 
+const person = vi.hoisted(() => ({
+  current: {
+    role: "cashier",
+    job: "kitchen",
+    capabilities: ["kitchen_update"],
+  },
+}))
 vi.mock("@/lib/api", () => ({
   fetchKitchenBoard: vi.fn(),
   moveKitchenTicket: vi.fn(),
 }))
+vi.mock("@/lib/auth", () => ({ useAuth: () => ({ user: person.current }) }))
 vi.mock("@/components/workspace-toolbar", () => ({
   WorkspaceToolbar: ({
     title,
@@ -76,11 +84,27 @@ function setup() {
 }
 
 beforeEach(() => {
+  person.current = {
+    role: "cashier",
+    job: "kitchen",
+    capabilities: ["kitchen_update"],
+  }
   vi.mocked(fetchKitchenBoard).mockReset()
   vi.mocked(moveKitchenTicket).mockReset()
 })
 
 describe("kitchen screen", () => {
+  it("only shows the tickets to a person who may not update them", async () => {
+    person.current = { role: "cashier", job: "waiter", capabilities: [] }
+    vi.mocked(fetchKitchenBoard).mockResolvedValue({
+      open: [ticket({})],
+      done: [],
+    })
+    setup()
+    expect(await screen.findByText("Flat white")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /Ready/ })).toBeNull()
+  })
+
   it("shows tickets by lane and moves a ticket from its own status", async () => {
     const make = ticket({ id: "make" })
     const stop = ticket({

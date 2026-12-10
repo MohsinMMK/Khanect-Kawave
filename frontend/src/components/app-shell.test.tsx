@@ -27,7 +27,7 @@ import {
   DEFAULT_APPEARANCE_PREFERENCES,
 } from "@/lib/appearance"
 import { AppDirectionProvider } from "@/lib/direction-context"
-import type { AuthUser, RetailCapabilities, Role } from "@/lib/types"
+import type { AuthUser, RetailCapabilities, Job, Role } from "@/lib/types"
 import { SellPage } from "@/features/sell/sell-page"
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { toast } from "@/lib/toast"
@@ -190,6 +190,7 @@ function PrivateWorkspaceControls() {
 
 function renderShell({
   role = "cashier",
+  job,
   path = "/",
   user = true,
   username,
@@ -200,6 +201,7 @@ function renderShell({
   permissions,
 }: {
   role?: Role
+  job?: Job
   /** The person's own permissions, in place of the role's defaults. */
   permissions?: string[]
   path?: string
@@ -215,6 +217,7 @@ function renderShell({
     ? {
         ...cashier,
         role,
+        job,
         username: username ?? (role === "cashier" ? "till" : role),
         ...(productOwner ? { identity: managedIdentity } : {}),
         ...(permissions ? { capabilities: permissions } : {}),
@@ -586,6 +589,26 @@ describe("AppShell role nav", () => {
     expect(
       screen.queryByRole("link", { name: "Warranties" })
     ).not.toBeInTheDocument()
+  })
+
+  it("gives a kitchen person the kitchen and Settings alone", async () => {
+    setViewport(1024)
+    // The kitchen shows even while table service reads as off.
+    renderShell({ role: "cashier", job: "kitchen", path: "/kitchen" })
+    const rail = await screen.findByRole("navigation", { name: "Sections" })
+    expect(
+      within(rail)
+        .getAllByRole("button")
+        .map(
+          (button) => button.getAttribute("aria-label") ?? button.textContent
+        )
+    ).toEqual(expect.arrayContaining(["Sales", "Settings"]))
+    for (const name of ["Home", "Inventory", "Money"])
+      expect(within(rail).queryByRole("button", { name })).toBeNull()
+    expect(screen.getByRole("link", { name: "Kitchen" })).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Invoices" })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Search/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: "New sale" })).toBeNull()
   })
 
   it("shows cashier workspaces and hides books-only options", async () => {

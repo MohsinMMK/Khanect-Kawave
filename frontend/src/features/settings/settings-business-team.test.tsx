@@ -18,7 +18,7 @@ import type {
   BusinessTeam,
   StaffPermission,
 } from "@/lib/business-access"
-import { PERMISSIONS, isAdjustable, roleDefault } from "@/lib/permissions"
+import { PERMISSIONS, isAdjustable, jobDefault } from "@/lib/permissions"
 import type { Role } from "@/lib/types"
 
 function permissionsFor(
@@ -27,7 +27,7 @@ function permissionsFor(
 ): StaffPermission[] {
   return PERMISSIONS.map(({ key }) => {
     const adjustable = isAdjustable(role, key)
-    const fallback = roleDefault(role, key)
+    const fallback = jobDefault(role, key)
     return {
       key,
       allowed: adjustable ? (overrides[key] ?? fallback) : fallback,
@@ -476,9 +476,11 @@ describe("managed team command recovery", () => {
     const readCount = state.reads.length
     await user.click(within(proposal).getByRole("button", { name: "Reload" }))
     expect(await screen.findByText(/Current access loaded/)).toBeVisible()
-    expect(state.reads.slice(readCount)).toEqual([
-      { path: "/api/business/team", business: "business-a" },
-    ])
+    expect(
+      state.reads
+        .slice(readCount)
+        .filter((read) => read.path !== "/api/settings")
+    ).toEqual([{ path: "/api/business/team", business: "business-a" }])
     expect(state.writes).toHaveLength(1)
     expect(screen.getByRole("radio", { name: "Accountant" })).toBeChecked()
     expect(screen.getByLabelText("Your current password")).toHaveValue("")

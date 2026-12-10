@@ -1,3 +1,5 @@
+import { isJob } from "@/lib/jobs"
+import type { Job } from "@/lib/types"
 import type { Role, UserRecord } from "@/lib/types"
 import type { MessageKey } from "@/lib/i18n/i18n"
 import { MAX_WARRANTY_DAYS } from "@/lib/settings-query"
@@ -102,7 +104,7 @@ export function settingsSectionVisible(
 }
 
 export type EditorStage = "edit" | "review" | "success"
-export type RoleFilter = "all" | Role
+export type RoleFilter = "all" | Job
 export type StatusFilter = "all" | "active" | "inactive"
 
 export function requireUsers(value: UserRecord[]): UserRecord[] {
@@ -114,7 +116,7 @@ export function requireUsers(value: UserRecord[]): UserRecord[] {
         !isRecord(row) ||
         typeof row.id !== "string" ||
         typeof row.username !== "string" ||
-        !["owner", "accountant", "cashier"].includes(String(row.role)) ||
+        !isJob(row.role) ||
         typeof row.is_active !== "boolean"
     )
   ) {

@@ -1,3 +1,4 @@
+import { shopHome } from "@/features/auth/shop-choices"
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { useId, useRef, useState, type FormEvent } from "react"
@@ -304,6 +305,7 @@ function ProfileShops({
 }) {
   const t = useT()
   const auth = useAuth()
+  const navigate = useNavigate()
   const [target, setTarget] = useState<MyBusiness | null>(null)
   const [switching, setSwitching] = useState(false)
   const [leaveOpen, setLeaveOpen] = useState(false)
@@ -317,7 +319,7 @@ function ProfileShops({
     lock.current = true
     setSwitching(true)
     try {
-      await auth.switchBusiness(target.business_id)
+      await navigate(shopHome(await auth.switchBusiness(target.business_id)))
     } catch {
       /* AuthProvider keeps the switch error; it is shown below the list. */
     } finally {

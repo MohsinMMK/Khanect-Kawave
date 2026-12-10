@@ -1,13 +1,14 @@
-import type { Role } from "@/lib/types"
+import { jobRole } from "@/lib/jobs"
+import type { Job, Role } from "@/lib/types"
 
 export const ALL_ROLES: Role[] = ["owner", "accountant", "cashier"]
 export const BOOKS_ROLES: Role[] = ["owner", "accountant"]
 
-export function canRole(role: Role, allowed: Role[]): boolean {
-  return allowed.includes(role)
+export function canRole(role: Job, allowed: Role[]): boolean {
+  return allowed.includes(jobRole(role))
 }
 
-export function isBooksRole(role: Role): boolean {
+export function isBooksRole(role: Job): boolean {
   return canRole(role, BOOKS_ROLES)
 }
 

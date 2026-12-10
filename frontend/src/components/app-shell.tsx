@@ -1,3 +1,4 @@
+import { jobOf, kitchenOnly } from "@/lib/jobs"
 import {
   isConsolePage,
   isPublicEntry,
@@ -148,10 +149,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   const rtl = direction === "rtl"
   const dark = resolvedTheme === "dark"
   const { features } = shopFrom(settings.data)
-  const salesItems = dockDestinations("sales", user?.role, features)
-  const purchasingItems = dockDestinations("purchasing", user?.role, features)
-  const inventoryItems = dockDestinations("inventory", user?.role, features)
-  const financeItems = dockDestinations("finance", user?.role, features)
+  const job = user ? jobOf(user) : undefined
+  // A kitchen person has only their tickets: no search, sale or alerts.
+  const kitchen = kitchenOnly(user)
+  const salesItems = dockDestinations("sales", job, features)
+  const purchasingItems = dockDestinations("purchasing", job, features)
+  const inventoryItems = dockDestinations("inventory", job, features)
+  const financeItems = dockDestinations("finance", job, features)
   const hasMobileDock =
     dockVisible("sales", salesItems, pathname) ||
     dockVisible("purchasing", purchasingItems, pathname) ||
@@ -191,7 +195,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </main>
         </div>
       ) : user ? (
-        <SaleWorkspaceProvider separateMount>
+        <SaleWorkspaceProvider separateMount disabled={kitchen}>
           <RecordPeekProvider>
             <SkipLink />
             <AppFrame
@@ -200,7 +204,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               closedWidth="var(--sidebar-closed-width)"
               sidebar={
                 <AppSidebar
-                  role={user.role}
+                  role={jobOf(user)}
                   rtl={rtl}
                   userId={user.id}
                   username={
@@ -254,7 +258,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     role={user.role}
                     rtl={rtl}
                   />
-                  <CommandPaletteMount />
+                  {kitchen ? null : <CommandPaletteMount />}
                   <OnboardingHost
                     name={
                       user.identity?.display_name?.trim().split(/\s+/)[0] ||

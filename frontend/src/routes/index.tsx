@@ -1,3 +1,4 @@
+import { kitchenOnly } from "@/lib/jobs"
 import { createFileRoute, redirect } from "@tanstack/react-router"
 
 import { RoutePending } from "@/components/route-pending"
@@ -38,6 +39,9 @@ export const Route = createFileRoute("/")({
     }
     if (waitingForAccess(user)) {
       throw redirect({ to: "/access" })
+    }
+    if (kitchenOnly(user)) {
+      throw redirect({ to: "/kitchen" })
     }
     return { user }
   },

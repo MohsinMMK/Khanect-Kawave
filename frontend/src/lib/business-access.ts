@@ -1,4 +1,5 @@
 import { apiRequest } from "./http"
+import type { Job } from "./types"
 import type { BusinessScopeController } from "./business-scope"
 import { stepUpBody, type StepUpBody, type StepUpProof } from "./google-sign-in"
 
@@ -9,6 +10,8 @@ export type BusinessMember = {
   email: string
   display_name: string
   role: BusinessRole
+  /** Older servers omit it. */
+  job?: Job
   status: MemberStatus
   membership_version: number
   /**
@@ -40,6 +43,7 @@ export type BusinessInvitation = {
   invitation_id: string
   email: string
   role: BusinessRole
+  job?: Job
   status: string
   version: number
   expires_at: string
@@ -63,12 +67,14 @@ export type TeamCommand =
       kind: "invite"
       email: string
       role: BusinessRole
+      job: Job
       idempotency_key: string
     }
   | {
       kind: "member"
       identity_id: string
       role: BusinessRole
+      job: Job
       status: MemberStatus
       expected_membership_version: number
       idempotency_key: string
@@ -119,6 +125,7 @@ export function businessAccessClient(
         body = {
           ...body,
           role: command.role,
+          job: command.job,
           status: command.status,
           expected_membership_version: command.expected_membership_version,
         }
@@ -132,7 +139,12 @@ export function businessAccessClient(
         path = `/api/business/invitations/${encodeURIComponent(command.invitation_id)}/${kind}`
         body = { ...body, expected_version: command.expected_version }
       } else if (command.kind === "invite")
-        body = { ...body, email: command.email, role: command.role }
+        body = {
+          ...body,
+          email: command.email,
+          role: command.role,
+          job: command.job,
+        }
       return apiRequest<
         BusinessMember | BusinessInvitation | { left: boolean }
       >(method, path, {

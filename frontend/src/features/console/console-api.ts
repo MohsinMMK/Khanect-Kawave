@@ -1,3 +1,5 @@
+import { jobBusinessRole } from "@/lib/jobs"
+import type { Job } from "@/lib/types"
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect } from "react"
 
@@ -88,6 +90,8 @@ export type ConsoleMember = {
   email: string
   display_name: string
   role: ConsoleMemberRole
+  /** Older servers omit it. */
+  job?: Job
   status: "active" | "suspended" | "revoked"
   joined_at: string
   last_seen_at: string | null
@@ -113,6 +117,7 @@ export type ConsoleInvitation = {
   invitation_id: string
   email: string
   role: ConsoleMemberRole
+  job?: Job
   status: string
   version: number
   expires_at: string
@@ -488,7 +493,7 @@ export const changeConsolePersonEmail = (
 export const changeConsoleMemberRole = (
   businessId: string,
   member: ConsoleMember,
-  role: ConsoleMemberRole,
+  job: Job,
   action: ConsoleTableAction
 ) =>
   apiRequest<{ changed: boolean }>(
@@ -496,7 +501,8 @@ export const changeConsoleMemberRole = (
     memberPath(businessId, member.identity_id, "role"),
     {
       body: {
-        role,
+        role: jobBusinessRole(job),
+        job,
         expected_membership_version: member.membership_version,
         ...action,
       },
@@ -539,7 +545,7 @@ export const removeConsoleMember = (
 export const makeConsoleMemberOwner = (
   businessId: string,
   member: ConsoleMember,
-  formerOwner: { member: ConsoleMember; role: ConsoleMemberRole } | null,
+  formerOwner: { member: ConsoleMember; job: Job } | null,
   action: ConsoleTableAction
 ) =>
   apiRequest<{ changed: boolean }>(
@@ -551,7 +557,8 @@ export const makeConsoleMemberOwner = (
         former_owner: formerOwner
           ? {
               identity_id: formerOwner.member.identity_id,
-              role: formerOwner.role,
+              role: jobBusinessRole(formerOwner.job),
+              job: formerOwner.job,
               expected_membership_version:
                 formerOwner.member.membership_version,
             }

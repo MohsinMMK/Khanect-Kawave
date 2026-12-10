@@ -1,3 +1,4 @@
+import { jobLabel, jobOf } from "@/lib/jobs"
 import { businessTypeFor } from "@/lib/business-type"
 import { useMemo } from "react"
 
@@ -191,17 +192,12 @@ export function ownerWithEmail(
     : `${name} · ${shop.owner_email}`
 }
 
-const MEMBER_ROLE_KEYS = {
-  admin: "console.role.admin",
-  accountant: "console.role.accountant",
-  cashier: "console.role.cashier",
-} as const satisfies Record<ConsoleMember["role"], string>
-
+/** A person's role in their shop, as the shop names it. */
 export function memberRoleLabel(
-  role: ConsoleMember["role"],
+  person: Pick<ConsoleMember, "role" | "job">,
   t: Translate
 ): string {
-  return t(MEMBER_ROLE_KEYS[role])
+  return t(jobLabel(jobOf(person)))
 }
 
 const OPERATOR_ROLE_KEYS = {

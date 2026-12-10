@@ -167,6 +167,8 @@ export function SellWorkspace({
   // Changing a saved price follows the per-person permission; seeing every
   // held cart and supplier history stays with the books roles.
   const canOverridePrice = useMemo(() => can(user, "price_override"), [user])
+  // A waiter takes the order; a cashier takes the payment.
+  const canComplete = can(user, "sales_document_issue")
   const booksRole = Boolean(user && isBooksRole(user.role))
   const queryClient = useQueryClient()
   const [discardOpen, setDiscardOpen] = useState(false)
@@ -898,6 +900,7 @@ export function SellWorkspace({
     cashTillNeedsSelection &&
     !openSessions.some((session) => session.id === settlement.cash_session_id)
   const canPost =
+    canComplete &&
     !discountError &&
     !periodUnavailable &&
     (!postingSettlement.cash.trim() || !cash.isFetching) &&
@@ -1026,13 +1029,17 @@ export function SellWorkspace({
     region: saleRegionRef,
     enabled: open && !loading && !postedSale && !checkoutPending,
     onPay: () => {
-      if (lines.length > 0 && draftGross) setCheckoutStep(1)
+      if (canComplete && lines.length > 0 && draftGross) setCheckoutStep(1)
     },
     onComplete: () => {
       if (checkoutStep === 1 && canPost) void completeSale()
     },
-    onCustomer: () => focusPaymentField("sell-customer"),
-    onDiscount: () => focusPaymentField("discount"),
+    onCustomer: () => {
+      if (canComplete) focusPaymentField("sell-customer")
+    },
+    onDiscount: () => {
+      if (canComplete) focusPaymentField("discount")
+    },
     onHold: () => {
       if (!heldListOpen && lines.length) void holdSale()
     },
@@ -1696,6 +1703,7 @@ export function SellWorkspace({
               checkoutPending={checkoutPending}
               tableService={tableService}
               canPost={canPost}
+              canComplete={canComplete}
               reviewBlockedReason={reviewBlockedReason}
               postedSale={postedSale}
               onHold={() => void holdSale()}
@@ -1711,6 +1719,7 @@ export function SellWorkspace({
         open={shortcutsOpen}
         onOpenChange={setShortcutsOpen}
         tableService={tableService}
+        canComplete={canComplete}
       />
       <SellDiscardDialog
         open={discardOpen}

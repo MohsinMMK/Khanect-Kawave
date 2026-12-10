@@ -72,7 +72,6 @@ Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead s
 
 | Wave | Work |
 | --- | --- |
-| 1.3 | Opening page and menu order per type (the same for every type until then, so `lib/business-type.ts` holds neither yet). Jobs: `users.job` (0128) and the job on an invitation (control 0023), permissions through `staff_permission_overrides` (no migration for a new key). Every route that completes a sale must check `sales_document_issue`: `POST /api/sales` checks only the role today. New `kitchen_update`, because moving a ticket shares `sales_document_write` with editing orders. Merge the duplicate role lists and Settings row styles |
 | 2.1 | Migration 0129. Shared open orders (`http/pos_held_carts.rs`, held-order check in `http/business.rs`; not invoice drafts). Live stream per shop: ids only, Tokio broadcast, no held database connection, ends on sign-out, shop switch and deploy; test through the production proxy; the 5-second refresh stays |
 | 2.2 | Tables page (Floor, Board, List). Merge, split and move-item are one move-items action; each order stays one sale; a split-off order takes its own next number (`UNIQUE (business_date, order_number)` is never relaxed); an insert-only table of moved items so the kitchen neither repeats nor wrongly stops one. Payment splitting stays in `sale-split.ts` |
 | 2.3 | Kitchen: item ticks in a new table (tickets stay frozen), totals to make, sound, recall, ready shown to the waiter |

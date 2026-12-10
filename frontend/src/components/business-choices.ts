@@ -1,18 +1,12 @@
 import { useQuery } from "@tanstack/react-query"
 
+import { jobLabel, jobOf } from "@/lib/jobs"
 import type { MessageKey, useT } from "@/lib/i18n/i18n"
 import {
   fetchMyBusinesses,
   profileQueryKeys,
   type MyBusiness,
 } from "@/lib/profile-api"
-
-/** A shop membership's role, named as the shell names a role. */
-export const MEMBERSHIP_ROLE_LABELS: Record<MyBusiness["role"], MessageKey> = {
-  admin: "shell.role.owner",
-  accountant: "shell.role.accountant",
-  cashier: "shell.role.cashier",
-}
 
 /** How far a shop has got for this person, in every list of their shops. */
 export type ShopState = "open" | "setup" | "waiting" | "declined" | "paused"
@@ -38,7 +32,7 @@ export function shopRoleLabel(
   shop: MyBusiness,
   t: ReturnType<typeof useT>
 ): string {
-  const role = t(MEMBERSHIP_ROLE_LABELS[shop.role])
+  const role = t(jobLabel(jobOf(shop)))
   const state = shopState(shop)
   return state === "open"
     ? role

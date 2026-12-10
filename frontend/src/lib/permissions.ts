@@ -1,16 +1,18 @@
 import type { MessageKey } from "@/lib/i18n/i18n"
-import type { AuthUser, Role } from "@/lib/types"
+import { JOBS, jobOf, jobRole } from "@/lib/jobs"
+import type { AuthUser, Job } from "@/lib/types"
 
 /**
  * Per-person permissions on top of roles (owner decision, 12 Oct 2026).
- * The role sets each default; the owner may turn a listed permission off for
- * one accountant or cashier, and on for a cashier only where `adjustable`
+ * The job (`lib/jobs.ts`) sets each default; the owner may turn a listed permission off for
+ * one person, and on only where `adjustable`
  * says so. Owners (and managed admins, who sign in as owners) always have
  * every permission and their rows are not editable. The server enforces all
  * of this and reports the effective set as `/api/auth/me` capabilities; this
  * module only shapes the interface.
  */
 export const PERMISSION_KEYS = [
+  "sales_document_issue",
   "price_override",
   "backdate",
   "sale_return",
@@ -24,6 +26,7 @@ export const PERMISSION_KEYS = [
   "stock_manage",
   "party_write",
   "schema_manage",
+  "kitchen_update",
 ] as const
 
 export type PermissionKey = (typeof PERMISSION_KEYS)[number]
@@ -35,18 +38,15 @@ export type PermissionGroup =
   | "contacts"
   | "tables"
 
-/** Roles whose permissions the owner can adjust person by person. */
-export type AdjustableRole = Exclude<Role, "owner">
-
 export type PermissionDefinition = {
   key: PermissionKey
   group: PermissionGroup
   label: MessageKey
   description: MessageKey
-  /** What the role allows before any per-person change. */
-  defaults: Readonly<Record<Role, boolean>>
-  /** Whether the owner may change it for a person in this role. */
-  adjustable: Readonly<Record<AdjustableRole, boolean>>
+  /** What each job allows before any per-person change. */
+  defaults: Readonly<Record<Job, boolean>>
+  /** Whether the owner may change it for a person in this job. */
+  adjustable: Readonly<Record<Job, boolean>>
 }
 
 /** Permission groups in display order. */
@@ -68,6 +68,21 @@ export const PERMISSION_GROUP_LABELS: Readonly<
   tables: "permissions.group.tables",
 }
 
+/** What a waiter starts without: they take orders, not money. */
+const NOT_WAITER: readonly PermissionKey[] = [
+  "sales_document_issue",
+  "customer_payment_record",
+  "sale_return",
+  "delivery_request",
+]
+
+function perJob(value: (job: Job) => boolean): Record<Job, boolean> {
+  return Object.fromEntries(JOBS.map((job) => [job, value(job)])) as Record<
+    Job,
+    boolean
+  >
+}
+
 function permission(
   key: PermissionKey,
   group: PermissionGroup,
@@ -79,8 +94,16 @@ function permission(
     group,
     label: `permissions.${key}.label`,
     description: `permissions.${key}.description`,
-    defaults: { owner: true, accountant: true, cashier: cashierDefault },
-    adjustable: { accountant: true, cashier: cashierAdjustable },
+    defaults: perJob((job) => {
+      if (job === "kitchen") return key === "kitchen_update"
+      if (job === "waiter" && NOT_WAITER.includes(key)) return false
+      return jobRole(job) === "cashier" ? cashierDefault : true
+    }),
+    adjustable: perJob((job) => {
+      if (job === "owner") return false
+      if (job === "kitchen") return key === "kitchen_update"
+      return jobRole(job) === "cashier" ? cashierAdjustable : true
+    }),
   }
 }
 
@@ -91,15 +114,19 @@ function permission(
  * customer payments, sending documents and customer and supplier edits are
  * on by default and may be turned off; the rest stay off for cashiers.
  * Changing a table's fields and shared views (owner decision, 15 Nov 2026)
- * is never a cashier's.
+ * is never a cashier's. A manager starts as an accountant does. A waiter
+ * starts as a cashier without completing sales, customer payments, returns
+ * or sending documents; a kitchen person only moves kitchen tickets.
  */
 export const PERMISSIONS: readonly PermissionDefinition[] = [
+  permission("sales_document_issue", "sales", true, true),
   permission("price_override", "sales", false, true),
   permission("backdate", "sales", false, true),
   permission("sale_return", "sales", true, true),
   permission("delivery_request", "sales", true, true),
   permission("correction_issue", "sales", false, false),
   permission("document_reverse", "sales", false, false),
+  permission("kitchen_update", "sales", true, true),
   permission("customer_payment_record", "payments", true, true),
   permission("supplier_payment_record", "payments", false, false),
   permission("purchase_record", "stock", false, false),
@@ -126,29 +153,28 @@ function permissionDefinition(key: PermissionKey): PermissionDefinition {
   return definition
 }
 
-/** What the role allows before any per-person change. */
-export function roleDefault(role: Role, key: PermissionKey): boolean {
-  return permissionDefinition(key).defaults[role]
+/** What the job allows before any per-person change. */
+export function jobDefault(job: Job, key: PermissionKey): boolean {
+  return permissionDefinition(key).defaults[job]
 }
 
-/** Whether the owner may change this permission for a person in `role`. */
-export function isAdjustable(role: Role, key: PermissionKey): boolean {
-  if (role === "owner") return false
-  return permissionDefinition(key).adjustable[role]
+/** Whether the owner may change this permission for a person in `job`. */
+export function isAdjustable(job: Job, key: PermissionKey): boolean {
+  return permissionDefinition(key).adjustable[job]
 }
 
 /**
  * Whether this person may do `key`. Owners always may. Otherwise the
  * session's capabilities (the server's effective set, per-person changes
- * included) decide when the session lists them; without that list the role
+ * included) decide when the session lists them; without that list the job's
  * default applies. The server still checks every request.
  */
 export function can(
-  user: Pick<AuthUser, "role" | "capabilities"> | null | undefined,
+  user: Pick<AuthUser, "role" | "job" | "capabilities"> | null | undefined,
   key: PermissionKey
 ): boolean {
   if (!user) return false
   if (user.role === "owner") return true
   if (Array.isArray(user.capabilities)) return user.capabilities.includes(key)
-  return roleDefault(user.role, key)
+  return jobDefault(jobOf(user), key)
 }

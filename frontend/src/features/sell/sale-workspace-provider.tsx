@@ -62,9 +62,12 @@ export function SaleWorkspaceMount() {
 export function SaleWorkspaceProvider({
   children,
   separateMount = false,
+  disabled = false,
 }: {
   children: ReactNode
   separateMount?: boolean
+  /** This person cannot sell: nothing loads ahead and Alt+N does nothing. */
+  disabled?: boolean
 }) {
   const t = useT()
   const queryClient = useQueryClient()
@@ -107,9 +110,10 @@ export function SaleWorkspaceProvider({
   }, [queryClient])
 
   useEffect(() => {
+    if (disabled) return
     const timer = window.setTimeout(warmSale, 750)
     return () => window.clearTimeout(timer)
-  }, [warmSale])
+  }, [disabled, warmSale])
 
   const customerRequestId = useRef(0)
   const [customerRequest, setCustomerRequest] = useState<{
@@ -205,6 +209,7 @@ export function SaleWorkspaceProvider({
   })
 
   useEffect(() => {
+    if (disabled) return
     function handleShortcut(event: KeyboardEvent) {
       if (
         !event.altKey ||
@@ -235,7 +240,7 @@ export function SaleWorkspaceProvider({
     }
     window.addEventListener("keydown", handleShortcut)
     return () => window.removeEventListener("keydown", handleShortcut)
-  }, [openSale])
+  }, [disabled, openSale])
 
   const workspace = draft ? (
     <Suspense

@@ -1,3 +1,4 @@
+import { kitchenOnly } from "@/lib/jobs"
 import { useQuery } from "@tanstack/react-query"
 import { useMemo } from "react"
 
@@ -61,7 +62,10 @@ export function navAttentionPaths(
 export function useNavAttention(): ReadonlySet<string> {
   const { user } = useAuth()
   const signedIn =
-    Boolean(user) && !waitingForAccess(user) && !needsFirstPassword(user)
+    Boolean(user) &&
+    !kitchenOnly(user) &&
+    !waitingForAccess(user) &&
+    !needsFirstPassword(user)
   const { features } = useShop({ enabled: signedIn })
   const alerts = useQuery({
     queryKey: keys.operationalAlerts,

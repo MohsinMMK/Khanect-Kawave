@@ -127,12 +127,14 @@ Roles and effective capabilities are enforced on the server. `GET /api/auth/me` 
 
 | Capability | Owner/admin | Accountant | Cashier | Owner may change per person |
 | --- | --- | --- | --- | --- |
-| `sales_document_read`, `sales_document_write`, `sales_document_issue`, `document_export` | Y | Y | Y | no |
-| `customer_payment_record`, `delivery_request`, `sale_return`, `party_write` | Y | Y | Y | off for accountant or cashier |
+| `sales_document_read`, `sales_document_write`, `document_export` | Y | Y | Y | no |
+| `sales_document_issue`, `kitchen_update`, `customer_payment_record`, `delivery_request`, `sale_return`, `party_write` | Y | Y | Y | off for accountant or cashier |
 | `price_override`, `backdate` | Y | Y | N | off for accountant; on for cashier |
 | `supplier_payment_record`, `correction_issue`, `document_reverse`, `purchase_record`, `catalog_write`, `stock_manage`, `schema_manage` | Y | Y | N | off for accountant |
 | `financial_export` | Y | Y | N | no |
 | `member_manage`, `business_configure`, `credit_override` | Y | N | N | no |
+
+A person also has a `job` (owner, manager, accountant, cashier, waiter or kitchen), which sets where these start: a manager starts as an accountant; a waiter as a cashier without `sales_document_issue`, `customer_payment_record`, `sale_return` and `delivery_request`; a kitchen person has `kitchen_update` alone, and every route that asks for a role answers `403`. `/api/auth/me`, team members, invitations and `/api/users` rows carry `job`.
 
 In the action table below, a Y can be narrowed per person by the capability named in brackets. Per-person permissions never widen visibility: cost, profit and document-kind redaction follow the role.
 
@@ -166,7 +168,7 @@ In the action table below, a Y can be narrowed per person by the capability name
 | `GET /api/variants/{id}/suppliers` | Y | Y | N |
 | Pricing reads (`GET /api/pricing/groups`, `/api/customer-groups`, `/api/pricing/items/{kind}/{id}`, `/api/pricing/resolve`, `/api/promotions…`, `POST /api/promotions/preview`) | Y | Y | Y |
 | Pricing writes (`POST/PATCH` pricing groups, customer groups, promotions; `PUT /api/pricing/items/{kind}/{id}`) [`catalog_write`] | Y | Y | N |
-| `POST /api/sales` (a changed price needs `price_override`, an earlier date needs `backdate`) | Y | Y | Y |
+| `POST /api/sales` [`sales_document_issue`] (a changed price needs `price_override`, an earlier date needs `backdate`) | Y | Y | Y |
 | `POST /api/sales/returns`, `/api/sales/returns/preview` [`sale_return`] | Y | Y | Y |
 | `POST /api/receipts`, `/api/deposits`, `/api/deposits/applications` [`customer_payment_record`] | Y | Y | Y |
 | Invoice drafts and POS held carts: all open items | Y | Y | N (own only) |
@@ -187,7 +189,7 @@ In the action table below, a Y can be narrowed per person by the capability name
 | `POST /api/devices/{id}/write-off`, `/release-hold`, `/identifier-corrections`; `PATCH /api/devices/{id}` | Y | Y | N |
 | `GET /api/devices…`, `/api/device-warranties…`; warranty claims; `GET /api/warranty-policies` | Y | Y | Y |
 | `POST /api/warranty-policies` | Y | Y | N |
-| Cash sessions (cashiers: own tills for detail, movements, close) | Y | Y | Y |
+| Cash sessions (cashiers: own tills for detail, movements, close; opening, moving cash and closing need `sales_document_issue`) | Y | Y | Y |
 | Financial reports (`/api/reports/trial-balance`, `general-ledger`, `profit-and-loss`, `balance-sheet`, `stock-valuation`, `ar`, `ap`), `GET /api/inventory/stock-movements` | Y | Y | N |
 | `GET /api/reports/operational/{kind}` (purchases/audit owner/accountant only), `GET /api/due-queue` (cashier receivables only) | Y | Y | Y |
 | Stocktake list/get | Y | Y | N |
@@ -280,9 +282,9 @@ Managed sessions only. Roles are `admin`, `accountant`, `cashier`; membership st
 | Method | Route | Request → response |
 | --- | --- | --- |
 | GET | `/api/business/team` | `member_manage`; `{members, invitations, people_limit}` for the current business; each member also carries `permissions` and `permissions_version`; `people_limit` is the plan's people `LimitUse` (`{limit, allowed, used, extra, extra_ends_at}`, `allowed` null for no limit) |
-| PATCH | `/api/business/members/{id}` | `member_manage` + password step-up; `{role?, status?, expected_membership_version, idempotency_key, current_password}` (at least one of role/status) → safe member record |
+| PATCH | `/api/business/members/{id}` | `member_manage` + password step-up; `{role?, job?, status?, expected_membership_version, idempotency_key, current_password}` (at least one of role/job/status; a job must fit its role, and a role alone takes that role's own job) → safe member record |
 | POST | `/api/business/leave` | Any member + password step-up; `{expected_membership_version, idempotency_key, current_password}` → revokes own membership |
-| POST | `/api/business/invitations` | `member_manage` + step-up; `{email, role, idempotency_key, current_password}` → safe invitation; encrypted 48-hour link queued atomically (requires configured lifecycle mail) |
+| POST | `/api/business/invitations` | `member_manage` + step-up; `{email, role, job?, idempotency_key, current_password}` → safe invitation; encrypted 48-hour link queued atomically (requires configured lifecycle mail) |
 | POST | `/api/business/invitations/{id}/resend` | `member_manage`; `{expected_version, idempotency_key, current_password}` → old token invalidated, new link queued |
 | POST | `/api/business/invitations/{id}/revoke` | `member_manage`; same body → token invalidated |
 | GET | `/api/business/onboarding` | `business_configure`; `{business_id, settings, business_types}` ([`business_types`](#settings-and-readiness)); the two saves below answer with the same shape |
@@ -392,7 +394,7 @@ People in one shop (a person's place in that shop):
 
 | Method | Route | Request → response |
 | --- | --- | --- |
-| POST | `/api/console/shops/{business_id}/people/{identity_id}/role` | Code again; `{role, expected_membership_version, reason, idempotency_key}` → `{changed, member}` |
+| POST | `/api/console/shops/{business_id}/people/{identity_id}/role` | Code again; `{role, job?, expected_membership_version, reason, idempotency_key}` → `{changed, member}` |
 | POST | `/api/console/shops/{business_id}/people/{identity_id}/permissions` | Code again; `{overrides, expected_permissions_version, reason, idempotency_key}` → `{permissions}` ([staff permissions](#staff-permissions)) |
 | POST | `/api/console/shops/{business_id}/people/{identity_id}/remove` | Code again; `{expected_version, reason, idempotency_key}` → `{removed}` |
 | POST | `/api/console/shops/{business_id}/people/{identity_id}/make-owner` | Code again; `{expected_membership_version, former_owner?: {identity_id, role, expected_membership_version}, reason, idempotency_key}` → `{changed, member, former_owner}` |
@@ -501,7 +503,7 @@ The owner adjusts what one person may do on top of their role (owner decision 12
 - Content-idempotent: when the stored set already equals the request (for example a retry after success), 200 with the current state and no new version or audit, whatever `expected_permissions_version` says. Otherwise a stale version is `409 version_conflict` with `details.current_version`.
 - `400 validation_failed` with `details.fields` `{"<key>": "unknown"}`, `{"<key>": "not_adjustable"}` or `{"user_id": "owner_target"}` (owners/admins always have every permission). Wrong or missing current password `401 unauthenticated` (existing step-up convention); caller without authority `403`; unknown, inactive, suspended or removed person `404`; KDF saturation `503`.
 - Audited as `staff.permissions_update` (`entity_type: "user"`, payload `{business_id, role, prior_version, version, overrides, changed}`), never the password.
-- Effect: the person's next request uses the new set, and a queued email whose sender has lost `delivery_request` is suppressed at send time (`sender_authority_lost`). No sign-out: `GET /api/auth/me` capabilities change, which resets their client session state. A role change, or an accepted invitation, clears the person's adjustments and bumps `permissions_version` in the same transaction.
+- Effect: the person's next request uses the new set, and a queued email whose sender has lost `delivery_request` is suppressed at send time (`sender_authority_lost`). No sign-out: `GET /api/auth/me` capabilities change, which resets their client session state. A role or job change, or an accepted invitation, clears the person's adjustments and bumps `permissions_version` in the same transaction.
 
 Onboarding `settings` uses the `PATCH /api/settings` fields plus optional business address/phone/email, `document_template_default` (`simple`/`detailed`) and `document_paper_default` (`a4`/`a5`/`thermal`), and the shop location below. Omitted fields are preserved; empty contact strings clear them. A save atomically validates settings, bumps `configuration_version`, syncs the business directory name and writes audit/receipt; concurrent same-version saves yield one success and one `409`. Completing setup may also send `starter`, a list of the parts of the shop type's starter setup to add: `sections` (catalog sections), `tables` and `options` (option groups); an unknown part is refused. Only the first completion adds them, in the same transaction; a part the type does not have, or a name the shop already uses, is skipped, and leaving `starter` out adds nothing. Electronics has sections; a restaurant has sections and 8 tables; a café has sections and options. Each `business_types` entry lists its parts as `starter: [{part, names}]`, so setup can offer them. Setup creates no financial or stock records.
 
@@ -982,9 +984,9 @@ Tables and kitchen (café step P3, migration 0121):
 
 | Method | Route | Request → response |
 | --- | --- | --- |
-| GET | `/api/kitchen/board?station=` | `sales_document_read`; `{open, done}`: up to 200 new and ready tickets oldest first, and the 30 most recently done; `station` (`kitchen`, `bar`, `counter`) narrows both, anything else `400` "Choose kitchen, bar or counter." |
-| GET | `/api/kitchen/tickets?document_id=` | `sales_document_read`; the tickets that sale made, to reprint |
-| POST | `/api/kitchen/tickets/{id}/move` | `sales_document_write`; `{from, to}` → `KitchenTicket`. `to` is `ready` (from new), `done` (from new or ready) or `back` (ready → new; done → ready if it had been ready, else new). `from` must be the ticket's current status, else `409` "Someone else already moved this ticket."; any other move `400` "This ticket cannot move there."; missing `404` |
+| GET | `/api/kitchen/board?station=` | `sales_document_read` or `kitchen_update`; `{open, done}`: up to 200 new and ready tickets oldest first, and the 30 most recently done; `station` (`kitchen`, `bar`, `counter`) narrows both, anything else `400` "Choose kitchen, bar or counter." |
+| GET | `/api/kitchen/tickets?document_id=` | `sales_document_read` or `kitchen_update`; the tickets that sale made, to reprint |
+| POST | `/api/kitchen/tickets/{id}/move` | `kitchen_update`; `{from, to}` → `KitchenTicket`. `to` is `ready` (from new), `done` (from new or ready) or `back` (ready → new; done → ready if it had been ready, else new). `from` must be the ticket's current status, else `409` "Someone else already moved this ticket."; any other move `400` "This ticket cannot move there."; missing `404` |
 
 `KitchenTicket`: `id, station, status (new|ready|done), held_cart_id, document_id, order_number, order_type, table_label, guests, customer_name, created_by_name, created_at, ready_at, done_at, lines`. Each line: `label` (item and size, frozen), `local_label` (second-language name or `null`), `options` (frozen text), `quantity` (decimal string: positive to make, negative to stop, `0` for a changed note), `note`, `added` (new to the kitchen), `note_changed`. Tickets and their lines never change apart from the status and its stamps, and are never deleted. Moves are audited (`kitchen_ticket`).
 
@@ -1383,7 +1385,7 @@ No session and no CSRF, but `Origin` must be allowed. Responses are generic on a
 | POST | `/api/auth/password/reset` | `{token, new_password}` → 200 `{reset: true}`; revokes all sessions and outstanding capabilities; no auto-login |
 | POST | `/api/auth/email-change/confirm` | Public per-IP throttle; `{token}` from the link the Console sent to the new address (valid 24 hours) → 200 `{confirmed}`. The new address becomes the person's email and every session ends; they sign in again with it. Unknown, used or expired link `401`; an address another account uses `409 conflict` |
 | POST | `/api/auth/caps/inspect` | `{token}` → `{purpose, status, expires_at, email_masked, business_name, password_chosen}`; `password_chosen` is true for a setup link whose signup stored a password (enter it, rather than choose one) |
-| POST | `/api/auth/invitations/inspect` | `{token}` → purpose, status, masked email, business name, role, expiry, `password_ready` (kept for older clients), `sign_in_methods: {password, google}` |
+| POST | `/api/auth/invitations/inspect` | `{token}` → purpose, status, masked email, business name, role, job, expiry, `password_ready` (kept for older clients), `sign_in_methods: {password, google}` |
 | POST | `/api/auth/invitations/accept` | `{token, current_password?, new_password?, display_name?}` → `{accepted: true, signed_out: true}`; no automatic login. A Google-only recipient gets `409 conflict` (accept with Google instead) |
 | POST | `/api/auth/google/start` | `{purpose: "sign_in"\|"sign_up"\|"invite", business_name?, invite_token?}` → 200 `{authorization_url}` + `khanect_oauth` cookie; the page navigates there. `sign_up` takes an optional `business_name` (shop-name rules; empty means `Khanect shop`, named in setup) and needs open Google signup (`403 signup_closed` otherwise); `invite` needs a valid invitation token (`401` otherwise) and hints the invited email to Google. Not configured `503 google_unavailable` |
 | GET | `/api/auth/google/callback` | Google returns here with `code` and `state`. Always `303` with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, never an error body. Sign in, sign up and invite success set the session cookies; sign-in goes to `/choose-shop` (pick a shop when the person has several; otherwise it opens the only one or the first-password step), sign up and invite to `/`. Failures return to `/login`, `/signup` or `/invite` (link and confirm: `/auth/google/done`) with `?google=` one of `cancelled`, `expired`, `no_account`, `signup_closed`, `email_mismatch`, `link_required`, `already_linked`, `email_blocked` (a Google email whose domain the Console blocks), `shop_suspended` (the person's only shop is paused or closed), `unavailable`. Link and confirm success go to `/auth/google/done?result=linked` or `?result=confirmed`; link and confirm results also carry `&window=` from the start response |
