@@ -27,6 +27,9 @@ const SAVED_FEATURE = new RegExp(
   `\\bcapabilities\\??\\.(${Object.keys(shopSettingsFixture().capabilities).join("|")})\\b` +
     `|\\b\\w*[sS]ettings(\\.data)?\\??\\.capabilities\\b(?!\\.)`
 )
+// In a file that loads settings, any other name for the answer counts too.
+const LOADS_SETTINGS = /\b(settingsQueryOptions|fetchSettings|ShopSettings)\b/
+const ANY_FEATURES = /(?<!\buser\??)(?<!["']settings)\??\.capabilities\b/
 
 const EXCEPTIONS: readonly { file: string; reason: string }[] = [
   {
@@ -75,7 +78,10 @@ function code(source: string): string {
 function readsShopDirectly(source: string): boolean {
   const text = code(source)
   return (
-    TYPE_NAME.test(text) || SAVED_TYPE.test(text) || SAVED_FEATURE.test(text)
+    TYPE_NAME.test(text) ||
+    SAVED_TYPE.test(text) ||
+    SAVED_FEATURE.test(text) ||
+    (LOADS_SETTINGS.test(text) && ANY_FEATURES.test(text))
   )
 }
 
@@ -100,6 +106,8 @@ describe("one business definition", () => {
       "settings.data?.capabilities.table_service",
       "const { capabilities } = x; capabilities?.trade_ins",
       "shopFeatures(settings.data?.capabilities)",
+      "useQuery(settingsQueryOptions()); const { delivery } = data.capabilities",
+      'useQuery(settingsQueryOptions()); show(data?.capabilities["delivery"])',
     ]) {
       expect(readsShopDirectly(source), source).toBe(true)
     }

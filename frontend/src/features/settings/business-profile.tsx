@@ -191,7 +191,7 @@ function ManagedShopProfile({
       onLogoSaved={(result: ShopSettings) => {
         // The logo shares the configuration version with the other rows.
         adopt({
-          business_id: saved.business_id,
+          ...saved,
           settings: {
             ...saved.settings,
             ...result,

@@ -16,9 +16,10 @@ import type {
 
 /**
  * What a kind of shop is called and how its screens differ. This file is the
- * only one that knows the types by name: a screen asks `useShop()` for the
- * fact it needs, so a new type is one entry here. Which features a type
- * starts with, and which it fixes, come from the server (`business_types`).
+ * only one that says so: a screen asks `useShop()` for the fact it needs, so
+ * a new type is its name in `BUSINESS_PROFILES` and one entry here. Which
+ * features a type starts with, and which it fixes, come from the server
+ * (`business_types`).
  */
 export type BusinessType = {
   label: MessageKey
