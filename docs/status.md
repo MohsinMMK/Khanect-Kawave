@@ -72,7 +72,6 @@ Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead s
 
 | Wave | Work |
 | --- | --- |
-| 1.1 | Migration 0127. Add `cafe` (whether items need a brand is set in both `business_type.rs` and `lib/business-type.ts`); starter data once in `business_setup.rs::save_with_access`; a later type change touches no records and keeps the owner's switches (`business_type::change` resets them today); refuse warranties on the server when off (WAR-2) |
 | 1.2 | Sign-up wizard, Add a shop and Your shops; waiting limit from 1 to 3 shops (`auth/lifecycle.rs`) |
 | 1.3 | Opening page and menu order per type (the same for every type until then, so `lib/business-type.ts` holds neither yet). Jobs: `users.job` (0128) and the job on an invitation (control 0023), permissions through `staff_permission_overrides` (no migration for a new key). Every route that completes a sale must check `sales_document_issue`: `POST /api/sales` checks only the role today. New `kitchen_update`, because moving a ticket shares `sales_document_write` with editing orders. Merge the duplicate role lists and Settings row styles |
 | 2.1 | Migration 0129. Shared open orders (`http/pos_held_carts.rs`, held-order check in `http/business.rs`; not invoice drafts). Live stream per shop: ids only, Tokio broadcast, no held database connection, ends on sign-out, shop switch and deploy; test through the production proxy; the 5-second refresh stays |
@@ -93,6 +92,7 @@ Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead s
 
 | ID | Item |
 | --- | --- |
+| CAFE-1 | A café starts with table service on, because Send to kitchen and daily order numbers need it. Hiding tables from a café that has none (the plan's “hidden unless turned on”) needs a second switch, or the Tables page to hide itself while the shop has no tables |
 | O3 | One payment model (Sell's running list) for invoice review, quote conversion and Money |
 | O4 | Print receipt as the primary action after a sale |
 | O5 | Blind till count at close |
@@ -207,7 +207,7 @@ Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead s
 | UNDO-1 | Undo (reverse) is offered on purchases the server always refuses (stock already sold); hiding it there needs a server flag, or show the server's reason first |
 | ORD-2 | Orders and quotes, from the combined review: a part-invoiced order cannot be closed; the order timeline leaves out holds; who may accept a quote differs between the screen and the server |
 | STK-3 | Stock and devices, from the combined review: opening balances give a generic error for an IMEI the shop already knows (see DEV-1); releasing a return hold is not one locked step; the stock-history device filter matches the exact IMEI only; `post_sale` still accepts an archived product's line; a trade-in cannot be cancelled |
-| WAR-2 | Warranties, from the combined review: with warranties turned off, device sales still get warranties; past-date device sales are refused in the screen though the server takes them; a device invoice's date is locked as if it were a warranty invoice; creating a claim has no duplicate protection; an N-day warranty covers N+1 days; the customer profile does not show the customer's warranties (FU-13) |
+| WAR-2 | Warranties, from the combined review: past-date device sales are refused in the screen though the server takes them; a device invoice's date is locked as if it were a warranty invoice; creating a claim has no duplicate protection; an N-day warranty covers N+1 days; the customer profile does not show the customer's warranties (FU-13) |
 | RPT-3 | Reports and accounting, from the combined review: the general ledger stops at 2,000 lines with no paging (the screen asks to narrow the dates); an expense can post to any postable account, not only expense accounts; the Money page's period labels still need cleaning up |
 | TILL-2 | `useDefaultSaleTill` (Sell) still handles more than one open till, a branch the database never allows (one open till per shop) |
 | SHELL-1 | Shell and session, from the combined review: the account menu loses the person's name after a shop switch; a save after the session ends does not go back to sign-in |

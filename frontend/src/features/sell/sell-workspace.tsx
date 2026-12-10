@@ -421,7 +421,8 @@ export function SellWorkspace({
     ),
     unsupportedReason: initialReplacementFor
       ? "Replacement sales can only use today’s date."
-      : lines.some((line) => line.kind === "device") || warrantyId
+      : features.warranties &&
+          (lines.some((line) => line.kind === "device") || warrantyId)
         ? "Device sales with a warranty can only use today’s date."
         : buildSettlements(settlement, true).some(
               (entry) =>

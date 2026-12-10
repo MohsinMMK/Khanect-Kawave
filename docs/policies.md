@@ -144,7 +144,7 @@ Owner decision of 18 October 2026:
 - Without a recipe or option ingredients, its sale posts revenue only: no stock event, lot use, cost of sales or inventory line. The line records the item's reference cost as its standard cost for margin reports; that cost never reaches the ledger, and an item without one costs zero.
 - Each sale line freezes `made_to_order` in its identity, so its return puts nothing back in stock and reverses no cost, whatever the item's mode is later.
 - An item becomes made to order only with no quantity, value, active hold or batch tracking left; its stock history stays. Switching back to counted is allowed unless the item has a recipe.
-- A restaurant's new menu items start made to order.
+- A restaurant's or café's new menu items start made to order.
 
 ## Recipes
 
@@ -247,6 +247,7 @@ Owner decision of 18 October 2026:
 Owner-approved fixes of 3 November 2026:
 
 - A warranty runs through its end date in the shop's time zone. The minute sweep marks active warranties whose end date has passed as `expired`; a claim on a warranty that has ended is refused even before the sweep runs.
+- With warranties turned off in Settings › Features, a sold device gets no warranty. Warranties already given keep running, and claims on them still open.
 - Cancelling or returning a sale voids its warranties (active or expired). Claims already opened stay on record.
 - A phone the shop sold, returned to its supplier or wrote off may be bought or taken in again. It keeps its device record and history: the new intake updates its model, condition, cost and location, adds identifiers it did not have (at most 2 IMEIs and one serial per maker) and voids any warranty still running. Notes are kept.
 - Every identifier entered for one phone must point at the same known phone, or at none. A phone already in stock cannot be taken in again, and one IMEI cannot appear twice in the same purchase.

@@ -31,6 +31,7 @@ import { useSalePosting } from "@/features/sell/use-sale-posting"
 import { promotionPreviewQueryRoot } from "@/features/sell/use-sale-totals"
 import { fetchOpenPeriods } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
+import { useShop } from "@/lib/business-type"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { INVOICE_DRAFT_POSTING_REJECTIONS } from "@/lib/invoice-drafts"
 import { moneyEqual, moneyPositive, zeroMoney } from "@/lib/money"
@@ -105,6 +106,7 @@ export function InvoiceReviewSheet({
   onRejected: (error: unknown) => void
 }) {
   const { user } = useAuth()
+  const { warranties } = useShop().features
   const queryClient = useQueryClient()
   // Price changes, packs and promotion replacement follow the per-person
   // price permission.
@@ -129,7 +131,7 @@ export function InvoiceReviewSheet({
       line.kind === "accessory" ? [line.variant_id] : []
     ),
     unsupportedReason:
-      hasDevice || state.warranty_policy_id
+      warranties && (hasDevice || state.warranty_policy_id)
         ? "Sales with warranty devices can only use today’s date."
         : buildSettlements(settlement, true).some(
               (entry) =>

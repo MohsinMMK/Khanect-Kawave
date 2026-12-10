@@ -273,8 +273,20 @@ pub async fn save_option_group(
     group_id: Option<&str>,
     write: OptionGroupWrite,
 ) -> Result<OptionGroup, AppError> {
-    let group = check_group(write)?;
     let mut tx = pool.begin().await?;
+    let saved = save_option_group_tx(&mut tx, user_id, group_id, write).await?;
+    tx.commit().await?;
+    Ok(saved)
+}
+
+/// `save_option_group` inside the caller's transaction.
+pub(crate) async fn save_option_group_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    group_id: Option<&str>,
+    write: OptionGroupWrite,
+) -> Result<OptionGroup, AppError> {
+    let group = check_group(write)?;
     let id = match group_id {
         Some(id) => {
             let updated = sqlx::query(
@@ -286,7 +298,7 @@ pub async fn save_option_group(
             .bind(&group.name)
             .bind(group.min_choices)
             .bind(group.max_choices)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(name_taken)?;
             if updated.rows_affected() == 0 {
@@ -305,7 +317,7 @@ pub async fn save_option_group(
             .bind(&group.name)
             .bind(group.min_choices)
             .bind(group.max_choices)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(name_taken)?;
             id
@@ -318,7 +330,7 @@ pub async fn save_option_group(
     )
     .bind(&id)
     .bind(&kept)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     if known != i64::try_from(kept.len()).unwrap_or(i64::MAX) {
         return Err(AppError::validation(
@@ -333,7 +345,7 @@ pub async fn save_option_group(
     )
     .bind(&id)
     .bind(&kept)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     sqlx::query(
         "UPDATE option_choices SET name = '~' || id, updated_at = now()
@@ -341,11 +353,11 @@ pub async fn save_option_group(
     )
     .bind(&id)
     .bind(&kept)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     // An item counted in whole units is used in whole units.
     for (ingredient, quantity) in group.choices.iter().filter_map(|c| c.ingredient.as_ref()) {
-        super::catalog_units::validate_ingredient_quantity(&mut tx, ingredient, *quantity).await?;
+        super::catalog_units::validate_ingredient_quantity(tx, ingredient, *quantity).await?;
     }
     for (position, choice) in group.choices.iter().enumerate() {
         let sort_order = i32::try_from(position).unwrap_or(i32::MAX);
@@ -363,7 +375,7 @@ pub async fn save_option_group(
                 .bind(sort_order)
                 .bind(choice.ingredient.as_ref().map(|(id, _)| id))
                 .bind(choice.ingredient.as_ref().map(|(_, quantity)| *quantity))
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await
                 .map_err(super::recipes::recipe_rule_error)?;
             }
@@ -381,7 +393,7 @@ pub async fn save_option_group(
                 .bind(sort_order)
                 .bind(choice.ingredient.as_ref().map(|(id, _)| id))
                 .bind(choice.ingredient.as_ref().map(|(_, quantity)| *quantity))
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await
                 .map_err(super::recipes::recipe_rule_error)?;
             }
@@ -391,7 +403,7 @@ pub async fn save_option_group(
     let products: i64 =
         sqlx::query_scalar("SELECT count(*) FROM products WHERE id = ANY($1) AND is_active")
             .bind(&group.product_ids)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await?;
     if products != i64::try_from(group.product_ids.len()).unwrap_or(i64::MAX) {
         return Err(AppError::validation(
@@ -400,7 +412,7 @@ pub async fn save_option_group(
     }
     sqlx::query("DELETE FROM product_option_groups WHERE group_id = $1")
         .bind(&id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     sqlx::query(
         "INSERT INTO product_option_groups (product_id, group_id, sort_order)
@@ -409,10 +421,10 @@ pub async fn save_option_group(
     )
     .bind(&group.product_ids)
     .bind(&id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
 
-    let saved = read_group(&mut tx, &id).await?;
+    let saved = read_group(tx, &id).await?;
     sqlx::query(
         "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
          VALUES ($1, $2, 'option_group.save', 'option_group', $3, $4)",
@@ -431,9 +443,8 @@ pub async fn save_option_group(
         })).collect::<Vec<_>>(),
         "product_ids": saved.product_ids,
     }))
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    tx.commit().await?;
     Ok(saved)
 }
 

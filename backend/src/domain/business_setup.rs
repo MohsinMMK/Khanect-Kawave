@@ -3,6 +3,7 @@ use crate::domain::business_access::{
     ManagedActor, lock_actor, receipt, replay, scoped_request_hash,
 };
 use crate::domain::settings::{SettingsPatch, ShopSettings, get_settings_tx, patch_settings_tx};
+use crate::domain::starter::{self, StarterPart};
 use crate::error::AppError;
 use serde::Deserialize;
 use serde_json::Value;
@@ -13,6 +14,10 @@ pub struct ConfigurationCommand {
     pub expected_version: i32,
     pub idempotency_key: String,
     pub settings: SettingsPatch,
+    /// The parts of the starter setup the owner kept; used only by the first
+    /// completion, and none are added when it is left out.
+    #[serde(default)]
+    pub starter: Vec<StarterPart>,
 }
 async fn sync_business_name(
     tx: &mut Transaction<'_, Postgres>,
@@ -54,11 +59,12 @@ pub async fn save_with_access(
     } else {
         "configuration.save"
     };
-    let hash = scoped_request_hash(
-        actor,
-        operation,
-        serde_json::json!({"expected_version":request.expected_version,"settings":request.settings}),
-    )?;
+    let mut hashed = serde_json::json!({"expected_version":request.expected_version,"settings":request.settings});
+    // Only when sent, so a request from before this field still matches.
+    if !request.starter.is_empty() {
+        hashed["starter"] = serde_json::json!(request.starter);
+    }
+    let hash = scoped_request_hash(actor, operation, hashed)?;
     let mut tx = actor.pool.begin().await?;
     lock_actor(&mut tx, actor, &[], true, None).await?;
     if let Some(body) = replay(&mut tx, actor, operation, &request.idempotency_key, &hash).await? {
@@ -91,6 +97,13 @@ pub async fn save_with_access(
             sqlx::query("UPDATE shop_settings SET starts_empty=TRUE WHERE id=1")
                 .execute(&mut *tx)
                 .await?;
+            starter::add_tx(
+                &mut tx,
+                &actor.meta.actor_user_id,
+                settings.business_profile,
+                &request.starter,
+            )
+            .await?;
         }
         // First completion instant is stable across later configuration saves.
         sqlx::query("UPDATE shop_settings SET onboarding_completed_at=COALESCE(onboarding_completed_at,clock_timestamp()) WHERE id=1")

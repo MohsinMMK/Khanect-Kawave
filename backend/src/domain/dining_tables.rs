@@ -4,7 +4,7 @@
 //! keep the table as text, so removing a table changes nothing they say.
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use crate::error::AppError;
 use crate::ids::new_id;
@@ -118,14 +118,25 @@ pub async fn create_dining_table(
     actor_id: &str,
     write: DiningTableWrite,
 ) -> Result<DiningTable, AppError> {
-    let checked = check(&write)?;
     let mut tx = pool.begin().await?;
+    let table = create_dining_table_tx(&mut tx, actor_id, write).await?;
+    tx.commit().await?;
+    Ok(table)
+}
+
+/// `create_dining_table` inside the caller's transaction.
+pub(crate) async fn create_dining_table_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    write: DiningTableWrite,
+) -> Result<DiningTable, AppError> {
+    let checked = check(&write)?;
     sqlx::query("LOCK TABLE dining_tables IN SHARE ROW EXCLUSIVE MODE")
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     let (count, next): (i64, i32) =
         sqlx::query_as("SELECT count(*), COALESCE(max(sort_order) + 1, 0) FROM dining_tables")
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await?;
     if count >= DINING_TABLES_MAX {
         return Err(AppError::validation(format!(
@@ -143,11 +154,11 @@ pub async fn create_dining_table(
     .bind(&checked.area)
     .bind(checked.seats)
     .bind(write.sort_order.unwrap_or(next))
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(map_write_error)?;
     audit_tx(
-        &mut tx,
+        tx,
         AUDIT_ENTITY,
         actor_id,
         "dining_table.create",
@@ -155,7 +166,6 @@ pub async fn create_dining_table(
         json!({"label": checked.label}),
     )
     .await?;
-    tx.commit().await?;
     map_table(&row)
 }
 

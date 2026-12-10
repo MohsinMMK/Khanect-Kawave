@@ -1109,24 +1109,27 @@ async fn historical_opening_and_unsupported_policy_roots_leave_no_partial_effect
     .execute(&f.base.pool)
     .await
     .unwrap();
-    let mut device = f.sale(
-        "default-warranty-reject",
-        "service",
-        "1",
-        "1.00",
-        "bank_transfer",
-        "1.00",
-    );
-    device.lines[0].kind = "device".into();
-    device.lines[0].device_id = Some("must-not-be-looked-up-before-policy-gate".into());
-    device.lines[0].service_id = None;
+    let device = || {
+        let mut device = f.sale(
+            "default-warranty-reject",
+            "service",
+            "1",
+            "1.00",
+            "bank_transfer",
+            "1.00",
+        );
+        device.lines[0].kind = "device".into();
+        device.lines[0].device_id = Some("must-not-be-looked-up-before-policy-gate".into());
+        device.lines[0].service_id = None;
+        device
+    };
     assert_eq!(
         crate::domain::sale::post_sale_authorized_dated(
             &f.base.pool,
             &f.base.actor,
             true,
             true,
-            device,
+            device(),
             past("2026-06-02")
         )
         .await
@@ -1134,6 +1137,23 @@ async fn historical_opening_and_unsupported_policy_roots_leave_no_partial_effect
         .code,
         "transaction_date_unsupported"
     );
+    // With warranties turned off there is none to date, so the sale goes on
+    // to look for its device.
+    sqlx::query("UPDATE shop_settings SET capability_warranties=FALSE WHERE id=1")
+        .execute(&f.base.pool)
+        .await
+        .unwrap();
+    let missing = crate::domain::sale::post_sale_authorized_dated(
+        &f.base.pool,
+        &f.base.actor,
+        true,
+        true,
+        device(),
+        past("2026-06-02"),
+    )
+    .await
+    .unwrap_err();
+    assert_ne!(missing.code, "transaction_date_unsupported", "{missing:?}");
     let customer=serde_json::from_value(serde_json::json!({"idempotency_key":"customer-purchase-reject","period_id":f.base.period,"party_id":f.party,"source":"individual","accessories":[],"settlements":[]})).unwrap();
     assert_eq!(
         crate::domain::purchase::post_purchase_dated(

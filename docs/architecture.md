@@ -57,6 +57,7 @@ Paths are relative to `backend/src/`.
 | `domain/business_access.rs`, `business_setup.rs`, `users.rs` | Team membership, onboarding configuration, staff |
 | `domain/reports.rs`, `operational_reports.rs`, `readiness.rs`, `home_summary.rs` | Financial and operational reports, readiness, Home figures |
 | `domain/business_type.rs` | Every shop type and what it is: starting switches, fixed switches and its wording. No other file asks which type a shop is |
+| `domain/starter.rs` | The starter sections, tables and options each shop type may add when setup is completed |
 | `domain/settings.rs`, `period.rs`, `warranty.rs` | Shop settings, accounting periods, warranties |
 | `domain/calendar.rs`, `calendar_activity.rs`, `http/calendar.rs` | The shared shop calendar: staff events, read-only app dates and the shop activity read from the audit log ([api](api.md#calendar)) |
 | `test_support.rs`, `live_tests*.rs` | Disposable-PostgreSQL integration tests (`#[ignore]`, listed in `scripts/ci-integration-shards.json` and run in parallel lanes, one PostgreSQL container per lane with a database per test) |

@@ -932,6 +932,10 @@
           "estimated_seconds": 2.5
         },
         {
+          "name": "live_tests_business_access::configuration::configuration_adds_the_kept_starter_parts_once",
+          "estimated_seconds": 7.0
+        },
+        {
           "name": "live_tests_business_access::context::legacy_login_context_matches_me_and_omitted_assertion_remains_compatible",
           "estimated_seconds": 2.1
         },
@@ -966,6 +970,10 @@
         {
           "name": "live_tests_capabilities::device_tracking_off_stops_new_devices_and_keeps_quantity_stock",
           "estimated_seconds": 1.6
+        },
+        {
+          "name": "live_tests_capabilities::warranties_off_sells_devices_without_one",
+          "estimated_seconds": 1.5
         },
         {
           "name": "live_tests_catalog_lookup::scan_to_fill_finds_shop_items_by_barcode_and_model_code",

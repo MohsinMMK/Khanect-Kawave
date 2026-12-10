@@ -47,7 +47,7 @@ Checked in `validate_date` after the cursor lock wait:
 Additional historical rejections (all 400 `transaction_date_unsupported`):
 
 - Any configured promotion (including ended or inactive rules), or accepted-order fulfillment.
-- Device sale with a selected warranty policy or any shop default warranty text/duration.
+- Device sale with a selected warranty policy or any shop default warranty text/duration, while warranties are turned on.
 - Lot/expiry tracking enabled, retained lot history, or intake lot fields (`supplier_lot_code`, `expiry_date`, `supplier_id`).
 - Cash, card or till-session tenders.
 

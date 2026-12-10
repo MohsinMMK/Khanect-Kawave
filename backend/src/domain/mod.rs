@@ -74,6 +74,7 @@ pub mod sales_work;
 pub mod settings;
 pub mod shop_export;
 pub mod staff_permissions;
+pub mod starter;
 pub mod stock;
 pub mod stock_movements;
 pub mod stocktakes;

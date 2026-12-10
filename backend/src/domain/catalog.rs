@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use crate::domain::business_type::{self, BusinessType};
 use crate::error::AppError;
@@ -757,11 +757,22 @@ pub async fn create_category(
     actor_id: &str,
     write: CatalogCategoryWrite,
 ) -> Result<CatalogCategory, AppError> {
+    let mut tx = pool.begin().await?;
+    let id = create_category_tx(&mut tx, actor_id, write).await?;
+    tx.commit().await?;
+    get_category(pool, &id).await
+}
+
+/// `create_category` inside the caller's transaction; returns the new id.
+pub(crate) async fn create_category_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    write: CatalogCategoryWrite,
+) -> Result<String, AppError> {
     require_name(&write.name, "category name")?;
     let colour = normalize_category_colour(write.colour.as_deref())?;
     let icon = normalize_category_icon(write.icon.as_deref())?;
     let id = new_id();
-    let mut tx = pool.begin().await?;
     // A new section goes last in the shop's menu order.
     sqlx::query(
         "INSERT INTO catalog_categories (id, name, colour, icon, sort_order)
@@ -772,18 +783,17 @@ pub async fn create_category(
     .bind(write.name.trim())
     .bind(colour)
     .bind(icon)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     crate::domain::catalog_media::audit(
-        &mut tx,
+        tx,
         actor_id,
         "catalog_category.create",
         "catalog_category",
         &id,
     )
     .await?;
-    tx.commit().await?;
-    get_category(pool, &id).await
+    Ok(id)
 }
 
 pub async fn update_category(

@@ -354,7 +354,7 @@ Owner-only `GET /api/readiness` (Settings → Setup checklist and the Home check
 
 | Step | Observed when |
 | --- | --- |
-| Catalog | An active variant exists: serialized for the electronics profile, quantity for general retail |
+| Catalog | An active variant exists: serialized for an electronics shop, quantity for every other type |
 | Team | An active non-owner staff account exists |
 | Period | An open accounting period covers today |
 | Stock | Unreversed posted stock activity exists (can start with a real purchase; does not verify opening balances) |

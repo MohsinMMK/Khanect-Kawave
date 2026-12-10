@@ -8,7 +8,7 @@ use crate::domain::catalog_import::{CatalogImportPreviewRequest, preview_import}
 use crate::domain::commerce::{AccessoryIntake, DeviceIntake, IdentifierInput, SettlementInput};
 use crate::domain::opening::{OpeningRequest, post_opening};
 use crate::domain::purchase::{PurchaseRequest, post_purchase};
-use crate::domain::sale::{SaleLineInput, SaleRequest};
+use crate::domain::sale::{SaleLineInput, SaleRequest, post_sale};
 use crate::domain::settings::{SettingsPatch, patch_settings};
 use crate::domain::trade_in::{TradeInRequest, post_trade_in};
 use crate::error::AppError;
@@ -425,27 +425,36 @@ async fn restaurant_turns_on_tables_and_never_tracks_devices() {
     assert!(!restaurant.capabilities.device_identity);
     assert!(!restaurant.capabilities.trade_ins && !restaurant.capabilities.warranties);
 
-    // Device tracking cannot come back on while the shop is a restaurant,
-    // through the API or straight in the database.
-    let refused = patch_settings(
-        &pool,
-        &actor_id,
-        settings_patch(serde_json::json!({
-            "capabilities": {"device_identity": true, "trade_ins": false,
-                             "warranties": false, "immediate_services": false},
-        })),
-    )
-    .await
-    .expect_err("restaurants never track devices");
-    assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{refused:?}");
-    assert!(
-        refused.message.starts_with("Restaurants don't track"),
-        "{refused:?}"
-    );
-    sqlx::query("UPDATE shop_settings SET capability_device_identity = TRUE WHERE id = 1")
-        .execute(&pool)
+    // Device tracking cannot come back on while the shop is a restaurant or a
+    // café, through the API or straight in the database.
+    for (kind, words) in [
+        ("restaurant", "Restaurants don't track"),
+        ("cafe", "Cafés don't track"),
+    ] {
+        patch_settings(
+            &pool,
+            &actor_id,
+            settings_patch(serde_json::json!({"business_profile": kind})),
+        )
         .await
-        .expect_err("the database refuses device tracking for a restaurant");
+        .expect(kind);
+        let refused = patch_settings(
+            &pool,
+            &actor_id,
+            settings_patch(serde_json::json!({
+                "capabilities": {"device_identity": true, "trade_ins": false,
+                                 "warranties": false, "immediate_services": false},
+            })),
+        )
+        .await
+        .expect_err(kind);
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{refused:?}");
+        assert!(refused.message.starts_with(words), "{refused:?}");
+        sqlx::query("UPDATE shop_settings SET capability_device_identity = TRUE WHERE id = 1")
+            .execute(&pool)
+            .await
+            .expect_err(kind);
+    }
 
     // A capabilities save without table_service keeps it; naming it changes it.
     let kept = patch_settings(
@@ -489,4 +498,91 @@ async fn restaurant_turns_on_tables_and_never_tracks_devices() {
     .await
     .expect("become electronics again");
     assert!(electronics.capabilities.device_identity && !electronics.capabilities.table_service);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn warranties_off_sells_devices_without_one() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (_router, pool) = postgres.router().await;
+    let actor_id = setup(&pool).await;
+    sqlx::raw_sql(
+        "UPDATE shop_settings SET warranty_terms_text = 'Shop cover', warranty_duration_days = 30
+          WHERE id = 1;
+         INSERT INTO warranty_policies (id, name, duration_days, coverage_text, is_active)
+         VALUES ('cap-policy', 'One year', 365, 'Full cover', TRUE);",
+    )
+    .execute(&pool)
+    .await
+    .expect("warranty terms");
+    post_purchase(
+        &pool,
+        &actor_id,
+        purchase(
+            "war-stock",
+            "cap-supplier",
+            "supplier",
+            vec![
+                phone("cap-phone", "990000000000401"),
+                phone("cap-phone", "990000000000402"),
+            ],
+            vec![],
+            "100.00",
+        ),
+    )
+    .await
+    .expect("device purchase");
+    let devices: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM devices WHERE variant_id = 'cap-phone' ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .expect("devices");
+    let sale = |key: &str, device: &str| {
+        let mut request = accessory_sale(key);
+        request.warranty_policy_id = Some("cap-policy".into());
+        request.lines[0].kind = "device".into();
+        request.lines[0].device_id = Some(device.into());
+        request.lines[0].variant_id = None;
+        request
+    };
+    let warranty = async |device: &str| -> (String, Option<chrono::NaiveDate>, String, bool) {
+        sqlx::query_as(
+            "SELECT status, starts_on, coverage_text, policy_id IS NOT NULL
+             FROM device_warranties WHERE device_id = $1",
+        )
+        .bind(device)
+        .fetch_one(&pool)
+        .await
+        .expect("warranty row")
+    };
+
+    post_sale(&pool, &actor_id, true, sale("war-on", &devices[0]))
+        .await
+        .expect("sale with warranties on");
+    let (status, starts_on, coverage, policy) = warranty(&devices[0]).await;
+    assert_eq!(status, "active");
+    assert!(starts_on.is_some() && policy);
+    assert_eq!(coverage, "Full cover");
+
+    // Switched off, a cart that still names a policy sells without one.
+    patch_settings(
+        &pool,
+        &actor_id,
+        settings_patch(serde_json::json!({
+            "capabilities": {"device_identity": true, "trade_ins": true,
+                             "warranties": false, "immediate_services": true},
+        })),
+    )
+    .await
+    .expect("turn warranties off");
+    post_sale(&pool, &actor_id, true, sale("war-off", &devices[1]))
+        .await
+        .expect("sale with warranties off");
+    assert_eq!(
+        warranty(&devices[1]).await,
+        ("none".to_owned(), None, String::new(), false)
+    );
+    // The warranty already given stays.
+    assert_eq!(warranty(&devices[0]).await.0, "active");
 }

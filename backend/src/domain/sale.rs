@@ -762,9 +762,13 @@ async fn post_sale_tx_inner(
             ));
         }
         if request.lines.iter().any(|line| line.kind == "device") {
-            let (coverage,duration): (String,Option<i32>) = sqlx::query_as("SELECT warranty_terms_text,warranty_duration_days FROM shop_settings WHERE id=1 FOR SHARE")
+            let (offered,coverage,duration): (bool,String,Option<i32>) = sqlx::query_as("SELECT capability_warranties,warranty_terms_text,warranty_duration_days FROM shop_settings WHERE id=1 FOR SHARE")
                 .fetch_one(&mut **tx).await?;
-            if request.warranty_policy_id.is_some() || !coverage.is_empty() || duration.is_some() {
+            if offered
+                && (request.warranty_policy_id.is_some()
+                    || !coverage.is_empty()
+                    || duration.is_some())
+            {
                 return Err(AppError::new(
                     axum::http::StatusCode::BAD_REQUEST,
                     "transaction_date_unsupported",
@@ -2053,14 +2057,23 @@ async fn snapshot_warranty(
     _actor_id: &str,
 ) -> Result<(), AppError> {
     let settings = sqlx::query(
-        "SELECT warranty_terms_text, warranty_duration_days FROM shop_settings WHERE id = 1",
+        "SELECT capability_warranties, warranty_terms_text, warranty_duration_days
+         FROM shop_settings WHERE id = 1",
     )
     .fetch_one(&mut **tx)
     .await?;
-    let mut coverage: String = settings.try_get("warranty_terms_text")?;
-    let mut duration: Option<i32> = settings.try_get("warranty_duration_days")?;
+    // With warranties turned off the device is sold without one, whatever an
+    // older cart or draft asked for. No start date either, so the invoice's
+    // date is not held by a warranty it does not have.
+    let offered: bool = settings.try_get("capability_warranties")?;
+    let mut coverage = String::new();
+    let mut duration: Option<i32> = None;
+    if offered {
+        coverage = settings.try_get("warranty_terms_text")?;
+        duration = settings.try_get("warranty_duration_days")?;
+    }
     let mut used_policy = None;
-    if let Some(policy_id) = policy_id {
+    if let Some(policy_id) = policy_id.filter(|_| offered) {
         let policy = sqlx::query(
             "SELECT id, coverage_text, duration_days, is_active FROM warranty_policies WHERE id = $1",
         )
@@ -2092,7 +2105,7 @@ async fn snapshot_warranty(
     .bind(device_id)
     .bind(used_policy)
     .bind(sale_document_id)
-    .bind(starts_on)
+    .bind(offered.then_some(starts_on))
     .bind(ends_on)
     .bind(coverage)
     .bind(status)

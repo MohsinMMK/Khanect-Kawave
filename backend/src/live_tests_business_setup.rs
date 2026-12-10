@@ -260,11 +260,11 @@ async fn configuration_audit_failure_rolls_back_completion_name_version_and_rece
     assert!(
         business_setup::save(
             &owner.actor,
-            command(
+            with_starter(command(
                 1,
                 "must-rollback",
-                serde_json::json!({"shop_name":"Must Roll Back"})
-            ),
+                serde_json::json!({"shop_name":"Must Roll Back","business_profile":"restaurant"})
+            )),
             true
         )
         .await
@@ -290,6 +290,156 @@ async fn configuration_audit_failure_rolls_back_completion_name_version_and_rece
         .await
         .unwrap();
     assert_eq!(periods, 0);
+    assert_eq!(starter_rows(&owner.actor.pool).await, (0, 0, 0, 0));
+}
+/// Every starter part, as a wizard that skips nothing sends them.
+fn with_starter(
+    mut command: business_setup::ConfigurationCommand,
+) -> business_setup::ConfigurationCommand {
+    command.starter =
+        serde_json::from_value(serde_json::json!(["sections", "tables", "options"])).unwrap();
+    command
+}
+/// Catalog sections, tables, option groups and option choices.
+async fn starter_rows(pool: &sqlx::PgPool) -> (i64, i64, i64, i64) {
+    sqlx::query_as(
+        "SELECT (SELECT count(*) FROM catalog_categories), (SELECT count(*) FROM dining_tables),
+                (SELECT count(*) FROM option_groups), (SELECT count(*) FROM option_choices)",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "owned disposable DB; coordinator slot required"]
+async fn configuration_adds_the_kept_starter_parts_once() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let pool = db.migrated_pool().await;
+    let state =
+        AppState::for_tests_with_url(crate::DatabaseState::Configured(pool.clone()), &db.url);
+    let biz = business(&state, "Starter restaurant").await;
+    let owner = fixture(
+        &state,
+        &biz,
+        "starter.restaurant@example.com",
+        CanonicalRole::Admin,
+    )
+    .await;
+    let shop = &owner.actor.pool;
+    // A name the shop already uses is kept, and does not stop the rest.
+    sqlx::query("INSERT INTO catalog_categories (id,name) VALUES ('own-mains','MAINS')")
+        .execute(shop)
+        .await
+        .unwrap();
+    // Saving without finishing adds nothing.
+    let restaurant = serde_json::json!({"business_profile":"restaurant"});
+    business_setup::save(
+        &owner.actor,
+        with_starter(command(1, "starter-save", restaurant.clone())),
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(starter_rows(shop).await, (1, 0, 0, 0));
+
+    let first = || with_starter(command(2, "starter-complete", restaurant.clone()));
+    let saved = business_setup::save(&owner.actor, first(), true)
+        .await
+        .unwrap();
+    // A restaurant has sections and tables; it has no starter option groups.
+    assert_eq!(starter_rows(shop).await, (5, 8, 0, 0));
+    let menu: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM catalog_categories WHERE id <> 'own-mains' ORDER BY sort_order",
+    )
+    .fetch_all(shop)
+    .await
+    .unwrap();
+    assert_eq!(menu, ["Starters", "Sides", "Desserts", "Drinks"]);
+    let tables: Vec<String> =
+        sqlx::query_scalar("SELECT label FROM dining_tables ORDER BY sort_order")
+            .fetch_all(shop)
+            .await
+            .unwrap();
+    assert_eq!(tables, ["1", "2", "3", "4", "5", "6", "7", "8"]);
+
+    // The same request again, finishing again, and a new type: nothing more.
+    let again = business_setup::save(&owner.actor, first(), true)
+        .await
+        .unwrap();
+    assert_eq!(saved, again);
+    let refused = business_setup::save(
+        &owner.actor,
+        command(2, "starter-complete", restaurant.clone()),
+        true,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code, "idempotency_mismatch");
+    business_setup::save(
+        &owner.actor,
+        with_starter(command(
+            3,
+            "starter-again",
+            serde_json::json!({"business_profile":"cafe"}),
+        )),
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(starter_rows(shop).await, (5, 8, 0, 0));
+
+    // Only the kept parts are added, and nothing when none are sent.
+    for (name, kind, parts, rows) in [
+        ("cafe", "cafe", Some(vec!["options"]), (0, 0, 2, 7)),
+        (
+            "cafe-sections",
+            "cafe",
+            Some(vec!["sections"]),
+            (5, 0, 0, 0),
+        ),
+        (
+            "electronics",
+            "electronics",
+            Some(vec!["sections", "tables", "options"]),
+            (2, 0, 0, 0),
+        ),
+        (
+            "general",
+            "general_retail",
+            Some(vec!["sections", "tables", "options"]),
+            (0, 0, 0, 0),
+        ),
+        ("skipped", "restaurant", None, (0, 0, 0, 0)),
+    ] {
+        let biz = business(&state, &format!("Starter {name}")).await;
+        let owner = fixture(
+            &state,
+            &biz,
+            &format!("starter.{name}@example.com"),
+            CanonicalRole::Admin,
+        )
+        .await;
+        let mut request = command(
+            1,
+            "starter-part",
+            serde_json::json!({"business_profile":kind}),
+        );
+        if let Some(parts) = parts {
+            request.starter = serde_json::from_value(serde_json::json!(parts)).unwrap();
+        }
+        business_setup::save(&owner.actor, request, true)
+            .await
+            .unwrap();
+        assert_eq!(starter_rows(&owner.actor.pool).await, rows, "{name}");
+    }
+    assert!(
+        serde_json::from_value::<business_setup::ConfigurationCommand>(serde_json::json!({
+            "expected_version":1,"idempotency_key":"starter-unknown","settings":{},
+            "starter":["rooms"],
+        }))
+        .is_err()
+    );
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "owned disposable DB; coordinator slot required"]
