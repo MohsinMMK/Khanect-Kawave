@@ -3,6 +3,7 @@ import {
   formatMoney,
   moneyAtLeast,
   moneyDecimalsRule,
+  moneyEqual,
   moneyPositive,
   parseStaffMoney,
   subMoney,
@@ -170,4 +171,73 @@ export function saleCashChange(
   )
     return null
   return subMoney(canonicalReceived, canonicalAmount)
+}
+
+/**
+ * The checkout's payment as typed: what is left to pay, the next payment's
+ * amount and the settlement it makes, the payment typed but not yet added
+ * (Complete sale adds it first), and the settlement the sale would post.
+ */
+export function salePaymentDraft({
+  draftNet,
+  settlement,
+  nextPaymentAmount,
+  paymentMethod,
+  cashReceived,
+  checkoutStep,
+}: {
+  draftNet: string | null
+  settlement: SettlementDraft
+  nextPaymentAmount: string | null
+  paymentMethod: SalePaymentMethod
+  cashReceived: string
+  checkoutStep: number
+}) {
+  const remainingBalance = remainingSaleBalance(draftNet, settlement)
+  const nextAmount =
+    nextPaymentAmount ??
+    (remainingBalance && moneyPositive(remainingBalance)
+      ? remainingBalance
+      : zeroMoney())
+  const nextSettlement = applySalePayment(settlement, paymentMethod, nextAmount)
+  const canApplyPayment = Boolean(
+    nextSettlement &&
+    remainingBalance &&
+    moneyAtLeast(remainingBalance, nextAmount) &&
+    (paymentMethod !== "card" || settlement.terminal_reference.trim()) &&
+    (paymentMethod !== "cash" ||
+      !cashReceived.trim() ||
+      moneyAtLeast(cashReceived, nextAmount))
+  )
+  const pendingPayment: Omit<SaleAppliedPayment, "id"> | null =
+    canApplyPayment && nextSettlement
+      ? {
+          method: paymentMethod,
+          amount: parseStaffMoney(nextAmount)!,
+          ...(paymentMethod === "cash" && cashReceived.trim()
+            ? {
+                change: saleCashChange(cashReceived, nextAmount) ?? zeroMoney(),
+              }
+            : {}),
+        }
+      : null
+  const paymentForReview =
+    draftNet !== null && moneyEqual(draftNet, zeroMoney())
+      ? settlement
+      : canApplyPayment
+        ? nextSettlement!
+        : !nextAmount.trim() || moneyEqual(nextAmount, zeroMoney())
+          ? settlement
+          : null
+  const postingSettlement =
+    checkoutStep === 1 && paymentForReview ? paymentForReview : settlement
+  return {
+    remainingBalance,
+    nextAmount,
+    nextSettlement,
+    canApplyPayment,
+    pendingPayment,
+    paymentForReview,
+    postingSettlement,
+  }
 }

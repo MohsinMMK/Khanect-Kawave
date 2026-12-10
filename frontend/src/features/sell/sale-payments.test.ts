@@ -12,6 +12,7 @@ import {
   manualDiscountReplacementError,
   remainingSaleBalance,
   saleCashChange,
+  salePaymentDraft,
   salePromotionRunning,
   saleSentReasons,
   saleTillLabel,
@@ -222,5 +223,43 @@ describe("Manual discount against a running promotion", () => {
     })
     expect(sent).not.toHaveProperty("manual_discount_reason")
     expect(sent).not.toHaveProperty("credit_override_reason")
+  })
+})
+
+describe("salePaymentDraft", () => {
+  const typed = {
+    draftNet: "100.00",
+    settlement: EMPTY_SETTLEMENT,
+    nextPaymentAmount: null,
+    paymentMethod: "cash" as const,
+    cashReceived: "",
+    checkoutStep: 1,
+  }
+
+  it("offers the whole balance as the next payment and posts it on review", () => {
+    const draft = salePaymentDraft(typed)
+    expect(draft.remainingBalance).toBe("100.00")
+    expect(draft.nextAmount).toBe("100.00")
+    expect(draft.canApplyPayment).toBe(true)
+    expect(draft.pendingPayment).toEqual({ method: "cash", amount: "100.00" })
+    expect(draft.postingSettlement.cash).toBe("100.00")
+  })
+
+  it("keeps the change from cash handed over", () => {
+    const draft = salePaymentDraft({ ...typed, cashReceived: "120" })
+    expect(draft.pendingPayment?.change).toBe("20.00")
+  })
+
+  it("holds a card payment without its terminal reference", () => {
+    const draft = salePaymentDraft({ ...typed, paymentMethod: "card" })
+    expect(draft.canApplyPayment).toBe(false)
+    expect(draft.pendingPayment).toBeNull()
+    expect(draft.paymentForReview).toBeNull()
+    expect(draft.postingSettlement).toBe(EMPTY_SETTLEMENT)
+  })
+
+  it("posts the settlement as it is before review", () => {
+    const draft = salePaymentDraft({ ...typed, checkoutStep: 0 })
+    expect(draft.postingSettlement).toBe(EMPTY_SETTLEMENT)
   })
 })

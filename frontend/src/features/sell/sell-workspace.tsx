@@ -130,13 +130,11 @@ import {
   shouldSubmitKeyboardWedge,
 } from "@/lib/keyboard-wedge"
 import {
-  moneyAtLeast,
   addMoney,
   formatMoney,
   moneyEqual,
   moneyPositive,
   multiplyMoneyByQuantity,
-  parseStaffMoney,
   subMoney,
   zeroMoney,
 } from "@/lib/money"
@@ -285,12 +283,10 @@ import { useCartBeside } from "./use-cart-beside"
 import { SellItemsPin, SellSalePanes } from "./sell-sale-panes"
 import { SellCatalogGrid } from "./sell-catalog-grid"
 import {
-  applySalePayment,
   manualDiscountReasonNeeded,
   manualDiscountReplacementError,
-  remainingSaleBalance,
-  saleCashChange,
   saleDiscountError,
+  salePaymentDraft,
   salePaymentLabels,
   salePromotionRunning,
   saleSentReasons,
@@ -2571,45 +2567,22 @@ export function SellWorkspace({
     cash.isPending ||
     settings.isPending
 
-  const remainingBalance = remainingSaleBalance(draftNet, settlement)
-  const nextAmount =
-    nextPaymentAmount ??
-    (remainingBalance && moneyPositive(remainingBalance)
-      ? remainingBalance
-      : zeroMoney())
-  const nextSettlement = applySalePayment(settlement, paymentMethod, nextAmount)
-  const canApplyPayment = Boolean(
-    nextSettlement &&
-    remainingBalance &&
-    moneyAtLeast(remainingBalance, nextAmount) &&
-    (paymentMethod !== "card" || settlement.terminal_reference.trim()) &&
-    (paymentMethod !== "cash" ||
-      !cashReceived.trim() ||
-      moneyAtLeast(cashReceived, nextAmount))
-  )
-  // The payment typed but not yet added; Complete sale adds it first.
-  const pendingPayment: Omit<SaleAppliedPayment, "id"> | null =
-    canApplyPayment && nextSettlement
-      ? {
-          method: paymentMethod,
-          amount: parseStaffMoney(nextAmount)!,
-          ...(paymentMethod === "cash" && cashReceived.trim()
-            ? {
-                change: saleCashChange(cashReceived, nextAmount) ?? zeroMoney(),
-              }
-            : {}),
-        }
-      : null
-  const paymentForReview =
-    draftNet !== null && moneyEqual(draftNet, zeroMoney())
-      ? settlement
-      : canApplyPayment
-        ? nextSettlement!
-        : !nextAmount.trim() || moneyEqual(nextAmount, zeroMoney())
-          ? settlement
-          : null
-  const postingSettlement =
-    checkoutStep === 1 && paymentForReview ? paymentForReview : settlement
+  const {
+    remainingBalance,
+    nextAmount,
+    nextSettlement,
+    canApplyPayment,
+    pendingPayment,
+    paymentForReview,
+    postingSettlement,
+  } = salePaymentDraft({
+    draftNet,
+    settlement,
+    nextPaymentAmount,
+    paymentMethod,
+    cashReceived,
+    checkoutStep,
+  })
   const tenderTotal = settlementsDraftTotal(postingSettlement, true)
   const zeroNet = draftNet !== null && moneyEqual(draftNet, zeroMoney())
   const hasOnAccount = Boolean(postingSettlement.on_account.trim())
