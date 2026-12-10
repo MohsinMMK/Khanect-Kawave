@@ -10,6 +10,7 @@ import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vite-plus/test"
 
+import { shopFrom } from "@/lib/business-type"
 import { GettingStartedGuide } from "./getting-started-guide"
 
 const paths = [
@@ -49,6 +50,7 @@ function renderGuide(role: "owner" | "accountant" | "cashier") {
               open
               onOpenChange={() => undefined}
               role={role}
+              features={shopFrom(undefined).features}
             />
           ),
         })

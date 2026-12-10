@@ -64,12 +64,8 @@ export type NavDestination = {
   label: MessageKey
   icon: typeof Home01Icon
   roles: Role[]
-  capability?: keyof RetailCapabilities
-  /**
-   * The capability is off unless the shop turned it on (table service), so
-   * the page stays hidden until the shop's settings say it is on.
-   */
-  optIn?: true
+  /** The shop feature the page needs. */
+  feature?: keyof RetailCapabilities
   /** False keeps the page out of its section's phone dock. */
   dock?: false
 }
@@ -173,15 +169,14 @@ export const NAV_PANELS: NavPanel[] = [
         label: "nav.kitchen",
         icon: ChefHatIcon,
         roles: ALL_ROLES,
-        capability: "table_service",
-        optIn: true,
+        feature: "table_service",
       },
       {
         to: "/warranties",
         label: "nav.warranties",
         icon: Shield01Icon,
         roles: ALL_ROLES,
-        capability: "warranties",
+        feature: "warranties",
       },
       {
         to: "/customers",
@@ -213,7 +208,7 @@ export const NAV_PANELS: NavPanel[] = [
         label: "nav.tradeIns",
         icon: CardExchange01Icon,
         roles: BOOKS_ROLES,
-        capability: "trade_ins",
+        feature: "trade_ins",
       },
       {
         to: "/suppliers",
@@ -239,7 +234,7 @@ export const NAV_PANELS: NavPanel[] = [
         label: "nav.devices",
         icon: SmartPhone01Icon,
         roles: ALL_ROLES,
-        capability: "device_identity",
+        feature: "device_identity",
       },
       {
         to: "/stocktakes",
@@ -362,13 +357,12 @@ export function pathIsInPanelGroup(pathname: string): boolean {
 export function dockDestinations(
   section: DockSection,
   role: Role | undefined,
-  capabilities?: RetailCapabilities
+  features: RetailCapabilities
 ): NavDestination[] {
   const panel = NAV_PANELS.find((entry) => entry.id === section)
   if (!panel || !role) return []
   return panelDestinations(panel).filter(
-    (item) =>
-      item.dock !== false && canAccessDestination(item, role, capabilities)
+    (item) => item.dock !== false && canAccessDestination(item, role, features)
   )
 }
 
@@ -558,14 +552,11 @@ export function dockVisible(
 export function canAccessDestination(
   destination: NavDestination,
   role: Role,
-  capabilities?: RetailCapabilities
+  features: RetailCapabilities
 ): boolean {
   return (
     canRole(role, destination.roles) &&
-    (!destination.capability ||
-      (destination.optIn
-        ? capabilities?.[destination.capability] === true
-        : capabilities?.[destination.capability] !== false))
+    (!destination.feature || features[destination.feature])
   )
 }
 

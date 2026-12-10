@@ -85,6 +85,8 @@ export type ShopSettings = {
   allow_backdated_posting: boolean
   business_profile: BusinessProfile
   capabilities: RetailCapabilities
+  /** Every type a shop can be; the Features page offers them. */
+  business_types?: BusinessTypeOption[]
   warranty_terms_text: string
   warranty_duration_days: number | null
   updated_at: string
@@ -192,6 +194,15 @@ export type RetailCapabilities = {
   delivery: boolean
   /** Tables, order types and kitchen tickets on the till (0115). */
   table_service: boolean
+}
+
+/** One shop type as the server offers it. */
+export type BusinessTypeOption = {
+  value: BusinessProfile
+  /** The features choosing the type turns on. */
+  defaults: RetailCapabilities
+  /** The features the type fixes at their default. */
+  locked: (keyof RetailCapabilities)[]
 }
 
 export type InventoryLocation = {

@@ -1,4 +1,5 @@
 import { toast } from "@/lib/toast"
+import { businessTypesFixture } from "@/test/shop-settings-fixtures"
 import type { ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
@@ -133,6 +134,7 @@ const baseSettings: ShopSettings = {
   allow_retrospective_recosting: false,
   allow_backdated_posting: false,
   business_profile: "electronics",
+  business_types: businessTypesFixture,
   capabilities: {
     device_identity: true,
     trade_ins: true,
@@ -282,7 +284,7 @@ function renderSettings({
             >
               <CommandPalette
                 role="owner"
-                capabilities={baseSettings.capabilities}
+                features={baseSettings.capabilities}
               />
             </NewSaleContext.Provider>
           ) : null}

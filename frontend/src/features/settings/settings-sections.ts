@@ -18,13 +18,12 @@ import {
   UserGroupIcon,
   WorkflowSquare04Icon,
 } from "@hugeicons/core-free-icons"
-import { useQuery } from "@tanstack/react-query"
 
 import { needsFirstPassword } from "@/features/auth/first-password"
 import { waitingForAccess } from "@/features/auth/shop-access"
 import { useAuth } from "@/lib/auth"
+import { useShop } from "@/lib/business-type"
 import type { MessageKey } from "@/lib/i18n/i18n"
-import { settingsQueryOptions } from "@/lib/settings-query"
 
 import { settingsSectionVisible, type SettingsSection } from "./settings-model"
 
@@ -169,10 +168,7 @@ export function useSettingsSections() {
   // to create a first password, reads nothing yet.
   const open =
     Boolean(user) && !waitingForAccess(user) && !needsFirstPassword(user)
-  const settings = useQuery({ ...settingsQueryOptions(), enabled: open })
-  const warrantiesEnabled = settings.data
-    ? settings.data.capabilities.warranties
-    : undefined
+  const { features, pending } = useShop({ enabled: open })
   const visible = SECTION_OPTIONS.filter((section) => {
     if (!user) {
       if (
@@ -181,7 +177,7 @@ export function useSettingsSections() {
         section.value === "data"
       )
         return false
-      if (section.value === "warranty") return warrantiesEnabled !== false
+      if (section.value === "warranty") return features.warranties
       if (section.value === "tables") return false
       if (section.value === "delivery-apps") return false
       return true
@@ -189,10 +185,10 @@ export function useSettingsSections() {
     return settingsSectionVisible(section.value, {
       role: user.role,
       capabilities: user.capabilities,
-      warrantiesEnabled,
+      warrantiesEnabled: features.warranties,
       managed: user.identity?.kind === "managed",
-      tableServiceEnabled: settings.data?.capabilities.table_service,
-      deliveryEnabled: settings.data?.capabilities.delivery,
+      tableServiceEnabled: features.table_service,
+      deliveryEnabled: features.delivery,
     })
   })
   const sectionsIn = (group: SectionGroupName) =>
@@ -205,6 +201,6 @@ export function useSettingsSections() {
   return {
     groups,
     visible: groups.flatMap((group) => group.sections),
-    warrantyPending: settings.isPending,
+    warrantyPending: pending,
   }
 }

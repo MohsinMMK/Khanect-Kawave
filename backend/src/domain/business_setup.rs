@@ -31,9 +31,7 @@ pub async fn get(actor: &ManagedActor) -> Result<Value, AppError> {
     lock_actor(&mut tx, actor, &[], true, None).await?;
     let settings = get_settings_tx(&mut tx, false).await?;
     tx.commit().await?;
-    Ok(
-        serde_json::json!({"business_id":actor.meta.business_id,"settings":settings,"business_types":crate::domain::business_type::options()}),
-    )
+    Ok(serde_json::json!({"business_id":actor.meta.business_id,"settings":settings}))
 }
 pub async fn save(
     actor: &ManagedActor,

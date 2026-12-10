@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vite-plus/test"
 
-import {
-  capabilityLocked,
-  lockedHint,
-  shopTypeFor,
-  withCapability,
-} from "./shop-types"
+import { capabilityLocked, shopTypeChoices, withCapability } from "./shop-types"
+import { businessTypesFixture } from "@/test/shop-settings-fixtures"
+
+const [electronics, generalRetail, restaurant] =
+  shopTypeChoices(businessTypesFixture)
 
 const NONE = {
   device_identity: false,
@@ -37,21 +36,25 @@ describe("shop types", () => {
   })
 
   it("locks IMEI tracking only for electronics", () => {
-    expect(capabilityLocked("electronics", "device_identity")).toBe(true)
-    expect(capabilityLocked("electronics", "trade_ins")).toBe(false)
-    expect(capabilityLocked("general_retail", "device_identity")).toBe(false)
-    expect(shopTypeFor("general_retail")?.features.device_identity).toBe(false)
-    expect(shopTypeFor("pending")).toBeUndefined()
+    expect(capabilityLocked(electronics, "device_identity")).toBe(true)
+    expect(capabilityLocked(electronics, "trade_ins")).toBe(false)
+    expect(capabilityLocked(generalRetail, "device_identity")).toBe(false)
+    expect(generalRetail.defaults.device_identity).toBe(false)
   })
 
   it("turns tables on and device features off for a restaurant", () => {
-    const restaurant = shopTypeFor("restaurant")
-    expect(restaurant?.features).toEqual({ ...NONE, table_service: true })
+    expect(restaurant.defaults).toEqual({ ...NONE, table_service: true })
     for (const key of ["device_identity", "trade_ins", "warranties"] as const)
-      expect(capabilityLocked("restaurant", key)).toBe(true)
-    expect(capabilityLocked("restaurant", "table_service")).toBe(false)
-    expect(lockedHint("restaurant")).toBe(
+      expect(capabilityLocked(restaurant, key)).toBe(true)
+    expect(capabilityLocked(restaurant, "table_service")).toBe(false)
+    expect(restaurant.lockedReason).toBe(
       "settings.capabilities.restaurantNoDevices"
     )
+  })
+
+  it("leaves out a type it has no words for", () => {
+    const unknown = { ...electronics, value: "pending" as "electronics" }
+    expect(shopTypeChoices([unknown])).toEqual([])
+    expect(shopTypeChoices(undefined)).toEqual([])
   })
 })

@@ -1,6 +1,5 @@
 import { useRef, useState } from "react"
-import { useShopCapabilities } from "@/lib/settings-query"
-import type { OrderType } from "@/lib/types"
+import type { OrderType, RetailCapabilities } from "@/lib/types"
 import type { CartLine } from "./sell-cart"
 
 const ORDER_TYPES_SHOWN: readonly OrderType[] = [
@@ -11,12 +10,10 @@ const ORDER_TYPES_SHOWN: readonly OrderType[] = [
 
 /** Table service facts of the sale: its order type, table, guests, charges and
  * what the kitchen already has. */
-export function useSaleOrder(
-  capabilities: ReturnType<typeof useShopCapabilities>
-) {
+export function useSaleOrder(features: RetailCapabilities) {
   // Table service: the order's type and table travel with the held cart, and
   // "Send to kitchen" prints what changed since the order was last saved.
-  const tableService = capabilities.table_service
+  const tableService = features.table_service
   // Untouched (null), a table service order is dine in; settings may load
   // after the till mounts, so the default is derived, not stored.
   const [orderTypeChoice, setOrderType] = useState<OrderType | "" | null>(null)
@@ -36,7 +33,7 @@ export function useSaleOrder(
   // Delivery shows only when it is on, or when a resumed order already says so.
   const orderTypes = ORDER_TYPES_SHOWN.filter(
     (type) =>
-      type !== "delivery" || capabilities.delivery || orderType === "delivery"
+      type !== "delivery" || features.delivery || orderType === "delivery"
   )
 
   return {

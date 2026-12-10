@@ -243,7 +243,7 @@ async function renderPalette({
             Open palette
           </button>
           <ShellBlocker />
-          <CommandPalette role={role} capabilities={capabilities} />
+          <CommandPalette role={role} features={capabilities} />
         </>
       ),
     })

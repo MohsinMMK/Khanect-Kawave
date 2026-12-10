@@ -45,6 +45,7 @@ import {
   fetchOpenPeriods,
   fetchPeriods,
 } from "@/lib/api"
+import { shopFrom } from "@/lib/business-type"
 import { useAuth } from "@/lib/auth"
 import { useT } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
@@ -167,7 +168,7 @@ export function HomePage() {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [alertsOpen, setAlertsOpen] = useState(false)
   const settings = useQuery(settingsQueryOptions())
-  const devicesOn = settings.data?.capabilities.device_identity !== false
+  const devicesOn = shopFrom(settings.data).features.device_identity
   const periods = useQuery({
     queryKey: keys.openPeriods,
     queryFn: fetchOpenPeriods,

@@ -107,7 +107,7 @@ import {
   GENERIC_FAILURE_MESSAGE,
   UNCERTAIN_OUTCOME_MESSAGE,
 } from "@/lib/plain-messages"
-import { useShopCapabilities } from "@/lib/settings-query"
+import { useShop } from "@/lib/business-type"
 import { formatShop } from "@/lib/shop-time"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
@@ -2259,7 +2259,7 @@ function CardAmountRow({
  * out from the till. Its own component so settings load only for this form.
  */
 function TipPayoutItem() {
-  const tableService = useShopCapabilities().table_service
+  const tableService = useShop().features.table_service
   return tableService ? (
     <ToggleGroupItem value="tip_payout">Pay out tips</ToggleGroupItem>
   ) : null

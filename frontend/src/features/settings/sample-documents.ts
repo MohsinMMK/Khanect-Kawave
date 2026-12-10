@@ -1,3 +1,4 @@
+import { shopFrom, type BusinessType } from "@/lib/business-type"
 import type { QuoteRevision } from "@/lib/quote-approval"
 import { shopToday, shopWallToUtc } from "@/lib/shop-time"
 import type { DocumentIdentity, RenderDocument } from "@/lib/render-document"
@@ -34,7 +35,7 @@ export type SampleDocumentSource = {
   /** The shop's book currency and its minor units (O17). */
   currency: string
   moneyScale: number
-  businessProfile: ShopSettings["business_profile"]
+  sampleLines: BusinessType["sampleLines"]
   paymentDetails: string
   footerText: string
   returnPolicy: string
@@ -77,7 +78,7 @@ export function sampleDocumentSource(
     taxStatus: settings.tax_status,
     currency: settings.base_currency,
     moneyScale: settings.money_scale,
-    businessProfile: settings.business_profile,
+    sampleLines: shopFrom(settings).type.sampleLines,
     paymentDetails: (
       documents?.payment_details_text ??
       settings.payment_details_text ??
@@ -137,97 +138,96 @@ type SampleLine = Omit<SampleLineSeed, "unitPrice"> & {
 }
 
 /** Example shop lines; prices follow the shop's currency decimals. */
-const SAMPLE_LINES: Record<ShopSettings["business_profile"], SampleLineSeed[]> =
-  {
-    electronics: [
-      {
-        name: "Samsung Galaxy A55",
-        variant: "128 GB · Navy",
-        sku: "SM-A556",
-        kind: "device",
-        quantity: "1",
-        unitPrice: 1299,
-        unit: "pc",
-        imei: "356938035643809",
-      },
-      {
-        name: "USB-C fast charger",
-        variant: "25 W",
-        sku: "CHG-25W",
-        kind: "accessory",
-        quantity: "2",
-        unitPrice: 59,
-        unit: "pc",
-      },
-      {
-        name: "Tempered glass screen protector",
-        variant: null,
-        sku: "SP-A55",
-        kind: "accessory",
-        quantity: "1",
-        unitPrice: 35,
-        unit: "pc",
-      },
-    ],
-    general_retail: [
-      {
-        name: "Arabic coffee",
-        variant: "Cardamom · 500 g",
-        sku: "COF-500",
-        kind: "accessory",
-        quantity: "4",
-        unitPrice: 38.5,
-        unit: "pack",
-      },
-      {
-        name: "Dates gift box",
-        variant: "Khalas · 1 kg",
-        sku: "DAT-1KG",
-        kind: "accessory",
-        quantity: "2",
-        unitPrice: 95,
-        unit: "box",
-      },
-      {
-        name: "Serving tray",
-        variant: null,
-        sku: "TRY-01",
-        kind: "accessory",
-        quantity: "1",
-        unitPrice: 120,
-        unit: "pc",
-      },
-    ],
-    restaurant: [
-      {
-        name: "Chicken machboos",
-        variant: "Family platter",
-        sku: "MCH-FAM",
-        kind: "accessory",
-        quantity: "1",
-        unitPrice: 85,
-        unit: "plate",
-      },
-      {
-        name: "Fresh lemon mint",
-        variant: "Large",
-        sku: "LMN-L",
-        kind: "accessory",
-        quantity: "3",
-        unitPrice: 18,
-        unit: "cup",
-      },
-      {
-        name: "Karak tea",
-        variant: null,
-        sku: "KRK-01",
-        kind: "accessory",
-        quantity: "4",
-        unitPrice: 5,
-        unit: "cup",
-      },
-    ],
-  }
+const SAMPLE_LINES: Record<BusinessType["sampleLines"], SampleLineSeed[]> = {
+  devices: [
+    {
+      name: "Samsung Galaxy A55",
+      variant: "128 GB · Navy",
+      sku: "SM-A556",
+      kind: "device",
+      quantity: "1",
+      unitPrice: 1299,
+      unit: "pc",
+      imei: "356938035643809",
+    },
+    {
+      name: "USB-C fast charger",
+      variant: "25 W",
+      sku: "CHG-25W",
+      kind: "accessory",
+      quantity: "2",
+      unitPrice: 59,
+      unit: "pc",
+    },
+    {
+      name: "Tempered glass screen protector",
+      variant: null,
+      sku: "SP-A55",
+      kind: "accessory",
+      quantity: "1",
+      unitPrice: 35,
+      unit: "pc",
+    },
+  ],
+  goods: [
+    {
+      name: "Arabic coffee",
+      variant: "Cardamom · 500 g",
+      sku: "COF-500",
+      kind: "accessory",
+      quantity: "4",
+      unitPrice: 38.5,
+      unit: "pack",
+    },
+    {
+      name: "Dates gift box",
+      variant: "Khalas · 1 kg",
+      sku: "DAT-1KG",
+      kind: "accessory",
+      quantity: "2",
+      unitPrice: 95,
+      unit: "box",
+    },
+    {
+      name: "Serving tray",
+      variant: null,
+      sku: "TRY-01",
+      kind: "accessory",
+      quantity: "1",
+      unitPrice: 120,
+      unit: "pc",
+    },
+  ],
+  menu: [
+    {
+      name: "Chicken machboos",
+      variant: "Family platter",
+      sku: "MCH-FAM",
+      kind: "accessory",
+      quantity: "1",
+      unitPrice: 85,
+      unit: "plate",
+    },
+    {
+      name: "Fresh lemon mint",
+      variant: "Large",
+      sku: "LMN-L",
+      kind: "accessory",
+      quantity: "3",
+      unitPrice: 18,
+      unit: "cup",
+    },
+    {
+      name: "Karak tea",
+      variant: null,
+      sku: "KRK-01",
+      kind: "accessory",
+      quantity: "4",
+      unitPrice: 5,
+      unit: "cup",
+    },
+  ],
+}
 
 const SAMPLE_CUSTOMER: DocumentIdentity = {
   entity_type: "company",
@@ -255,7 +255,7 @@ function scaledLines(source: SampleDocumentSource): {
   const factor = 10 ** scale
   const text = (minor: number) => (minor / factor).toFixed(scale)
   let totalMinor = 0
-  const lines = SAMPLE_LINES[source.businessProfile].map((line) => {
+  const lines = SAMPLE_LINES[source.sampleLines].map((line) => {
     const priceMinor = Math.round(line.unitPrice * factor)
     const amountMinor = priceMinor * Number(line.quantity)
     totalMinor += amountMinor

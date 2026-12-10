@@ -43,7 +43,8 @@ import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { addMoney, moneyEqual, subMoney, zeroMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
-import { settingsQueryOptions, useShopCapabilities } from "@/lib/settings-query"
+import { useShop } from "@/lib/business-type"
+import { settingsQueryOptions } from "@/lib/settings-query"
 import { STALE } from "@/lib/query-policy"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
@@ -206,8 +207,8 @@ export function SellWorkspace({
   // The form staff opened to enter an item by hand, or null when the page
   // shows its section (keys, cards, or a form when the shop has neither).
   const [entry, setEntry] = useState<SaleEntry | null>(null)
-  const capabilities = useShopCapabilities()
-  const saleOrder = useSaleOrder(capabilities)
+  const features = useShop().features
+  const saleOrder = useSaleOrder(features)
   const {
     tableService,
     orderType,
@@ -224,7 +225,7 @@ export function SellWorkspace({
     invalidNotes,
   } = saleOrder
   const itemTab = useSellItemTab({
-    capabilities,
+    features,
     entry,
     setEntry,
   })
@@ -315,7 +316,7 @@ export function SellWorkspace({
   const warranties = useQuery({
     queryKey: keys.warranties,
     queryFn: fetchWarrantyPolicies,
-    enabled: open && checkoutStep >= 1 && capabilities.warranties,
+    enabled: open && checkoutStep >= 1 && features.warranties,
   })
   const settings = useQuery(settingsQueryOptions())
   const isPhone = useIsMobile()
@@ -329,7 +330,7 @@ export function SellWorkspace({
   const salesChannels = useQuery({
     queryKey: keys.salesChannels,
     queryFn: fetchSalesChannels,
-    enabled: open && tableService && capabilities.delivery,
+    enabled: open && tableService && features.delivery,
   })
   const saleChannel = effectiveSaleChannel({
     choiceId: channelChoice,
@@ -1212,7 +1213,7 @@ export function SellWorkspace({
       // An app order resumes On account; the channels are read only when the
       // cart has one, and a failed read leaves the restored method.
       const resumedChannels =
-        cart.content.channel_id && tableService && capabilities.delivery
+        cart.content.channel_id && tableService && features.delivery
           ? await queryClient
               .fetchQuery({
                 queryKey: keys.salesChannels,
@@ -1307,7 +1308,7 @@ export function SellWorkspace({
       return
     }
     const clear = () => search.type("")
-    if (capabilities.device_identity) {
+    if (features.device_identity) {
       const device = await addDevice(code)
       if (device === "added") {
         clear()
@@ -1347,7 +1348,7 @@ export function SellWorkspace({
   const pageScanPending = deviceAddPending || barcodeScanPending
   const pageScanField = (
     <SellPageScanField
-      deviceIdentity={capabilities.device_identity}
+      deviceIdentity={features.device_identity}
       isPhone={isPhone}
       value={search.value}
       onFocus={search.onFocus}
@@ -1369,7 +1370,7 @@ export function SellWorkspace({
   // accessory in place, with no dialog over the sale sheet.
   const accessoryBarcodeField = (
     <SellBarcodeScanField
-      deviceIdentity={capabilities.device_identity}
+      deviceIdentity={features.device_identity}
       value={barcodeScan}
       onValueChange={(value) => {
         setBarcodeScan(value)
@@ -1548,7 +1549,7 @@ export function SellWorkspace({
               shown={checkoutStep === 0 || wide}
               disabled={held.pending || held.uncertain || resumePending}
               onOpenEntry={openEntry}
-              deviceIdentity={capabilities.device_identity}
+              deviceIdentity={features.device_identity}
               taxApplied={settings.data?.tax_applied}
               forms={
                 <SellItemForms
@@ -1563,7 +1564,7 @@ export function SellWorkspace({
                   cartEditPending={cartEditPending}
                   lookupError={lookupError}
                   setLookupError={setLookupError}
-                  deviceIdentity={capabilities.device_identity}
+                  deviceIdentity={features.device_identity}
                   canViewSuppliers={booksRole}
                   barcodeField={accessoryBarcodeField}
                   onShowAllDevices={() => setEntry({ kind: "device" })}
@@ -1615,7 +1616,7 @@ export function SellWorkspace({
               lines={lines}
               promotionReviewRequired={promotionReviewRequired}
               lineEdits={lineEdits}
-              devicesShown={capabilities.device_identity}
+              devicesShown={features.device_identity}
               variantImages={variantImages}
               addonItems={addonItems}
               addons={addons}
@@ -1666,7 +1667,7 @@ export function SellWorkspace({
                     }}
                     openPeriodOptions={openPeriodOptions}
                     reviewPeriodLabel={reviewPeriodLabel}
-                    warrantiesOn={capabilities.warranties}
+                    warrantiesOn={features.warranties}
                     warrantyPolicies={warranties.data}
                     checkoutPending={checkoutPending}
                     canPost={canPost}

@@ -3,6 +3,7 @@ import { renderHook, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
+import { shopFrom } from "@/lib/business-type"
 import type {
   AuthUser,
   OperationalAlert,
@@ -124,7 +125,9 @@ describe("navAttentionPaths", () => {
     )
     // Settings not loaded yet: the default is on, like the rest of the app.
     expect(
-      navAttentionPaths(claims, "owner", undefined).has("/warranties")
+      navAttentionPaths(claims, "owner", shopFrom(undefined).features).has(
+        "/warranties"
+      )
     ).toBe(true)
   })
 

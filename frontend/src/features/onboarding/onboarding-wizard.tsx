@@ -74,19 +74,17 @@ import {
 } from "./onboarding-model"
 import {
   SHOP_NAME_MESSAGES,
-  capabilitiesError,
   shopNameError,
 } from "@/features/settings/settings-model"
 import {
   CAPABILITY_ROWS,
-  SHOP_TYPES,
+  capabilitiesError,
   capabilityLocked,
-  lockedHint,
-  shopTypeFor,
+  shopTypeChoices,
   withCapability,
 } from "@/features/settings/shop-types"
 import { LocationPreview } from "./location-preview"
-import { BUSINESS_PROFILES } from "@/lib/types"
+import { businessTypeFor } from "@/lib/business-type"
 import { SetupAccessSteps, SetupNextSteps } from "./setup-done"
 
 type Operation = {
@@ -132,10 +130,6 @@ function savedPlace(settings: {
   }
 }
 
-function knownProfile(value: string) {
-  return (BUSINESS_PROFILES as readonly string[]).includes(value)
-}
-
 /** The first required step before `before` that StepFlow will not leave. */
 function firstUnmetStep(
   before: number,
@@ -144,7 +138,7 @@ function firstUnmetStep(
 ): number | null {
   if (before > SHOP_STEP && (shopNameError(shop.name) || shop.personError))
     return SHOP_STEP
-  if (before > PROFILE_STEP && !knownProfile(profile)) return PROFILE_STEP
+  if (before > PROFILE_STEP && !businessTypeFor(profile)) return PROFILE_STEP
   return null
 }
 
@@ -647,13 +641,15 @@ function WizardEditor({
     !personError &&
     location !== null &&
     !(blocked && step === SHOP_STEP)
+  const shopTypes = shopTypeChoices(saved.business_types)
+  const chosenType = shopTypes.find((choice) => choice.value === profile)
   const profileValid =
-    knownProfile(profile) &&
-    !capabilitiesError(profile, features) &&
+    Boolean(businessTypeFor(profile)) &&
+    !capabilitiesError(chosenType, features) &&
     !(blocked && step === PROFILE_STEP)
   const contactValid = !emailError && !(blocked && step === CONTACT_STEP)
   const documentsValid = !(blocked && step === DOCUMENTS_STEP)
-  const savedShopType = shopTypeFor(saved.settings.business_profile)
+  const savedShopType = businessTypeFor(saved.settings.business_profile)
   const savedShopLabel = savedShopType
     ? t(savedShopType.label)
     : saved.settings.business_profile
@@ -865,14 +861,16 @@ function WizardEditor({
                 value={profile}
                 disabled={frozen}
                 onValueChange={(value) => {
-                  const shopType = shopTypeFor(String(value))
+                  const shopType = shopTypes.find(
+                    (choice) => choice.value === value
+                  )
                   if (!shopType) return
                   // A type brings its suggested features, as in Settings.
                   setProfile(shopType.value)
-                  setFeatures({ ...shopType.features })
+                  setFeatures({ ...shopType.defaults })
                 }}
               >
-                {SHOP_TYPES.map((shopType) => {
+                {shopTypes.map((shopType) => {
                   const id = `onboarding-${shopType.value.replace("_", "-")}`
                   return (
                     <FieldLabel key={shopType.value} htmlFor={id}>
@@ -909,7 +907,7 @@ function WizardEditor({
               <FieldGroup density="form-compact">
                 {CAPABILITY_ROWS.map((capability) => {
                   const id = `onboarding-feature-${capability.key}`
-                  const locked = capabilityLocked(profile, capability.key)
+                  const locked = capabilityLocked(chosenType, capability.key)
                   return (
                     <Field
                       key={capability.key}
@@ -921,9 +919,10 @@ function WizardEditor({
                           {t(capability.label)}
                         </FieldLabel>
                         <FieldDescription>
-                          {locked
-                            ? t(lockedHint(profile))
-                            : t(capability.description)}
+                          {t(
+                            (locked && chosenType?.lockedReason) ||
+                              capability.description
+                          )}
                         </FieldDescription>
                       </FieldContent>
                       <Switch

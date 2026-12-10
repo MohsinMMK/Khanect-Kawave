@@ -6,7 +6,7 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 import { CatalogBrandTile } from "@/features/catalog/catalog-registers"
-import { useShopCapabilities } from "@/lib/settings-query"
+import { useShop } from "@/lib/business-type"
 import type { CatalogAttribute } from "@/lib/types"
 import { BrandMark } from "./sale-brand-mark"
 import {
@@ -48,7 +48,7 @@ const NO_FILTERS: AccessoryFilters = { type: "", brand: "" }
  * device tracking (a café, a grocer) sells plain items.
  */
 function useStockNoun(): { one: string; many: string } {
-  return useShopCapabilities().device_identity
+  return useShop().features.device_identity
     ? { one: "accessory", many: "accessories" }
     : { one: "item", many: "items" }
 }

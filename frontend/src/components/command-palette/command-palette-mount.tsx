@@ -6,10 +6,9 @@ import {
   type ComponentProps,
   type ComponentType,
 } from "react"
-import { useQuery } from "@tanstack/react-query"
 
 import { useAuth } from "@/lib/auth"
-import { settingsQueryOptions } from "@/lib/settings-query"
+import { useShop } from "@/lib/business-type"
 import { sessionRuntime } from "@/lib/session-runtime"
 import type { CommandPalette as LoadedPalette } from "./command-palette"
 import {
@@ -55,11 +54,8 @@ export function CommandPaletteMount() {
     () => sessionRuntime.getSnapshot().epoch,
     () => 0
   )
-  const settings = useQuery({
-    ...settingsQueryOptions(),
-    enabled: Boolean(user),
-  })
   const signedIn = Boolean(user)
+  const { features } = useShop({ enabled: signedIn })
   useEffect(() => {
     if (!signedIn) return
     function onKeyDown(event: KeyboardEvent) {
@@ -85,7 +81,7 @@ export function CommandPaletteMount() {
       <CommandPalette
         key={epoch}
         role={user.role}
-        capabilities={settings.data?.capabilities}
+        features={features}
         granted={user.capabilities}
         managed={user.identity?.kind === "managed"}
       />

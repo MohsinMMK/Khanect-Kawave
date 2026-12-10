@@ -10,6 +10,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
+import { shopFrom } from "@/lib/business-type"
 import { useT, type Translate } from "@/lib/i18n/i18n"
 import { taxStatusLabel } from "@/lib/tax-status"
 import type { ShopSettings } from "@/lib/types"
@@ -38,10 +39,9 @@ function accessoryValuation(
       label: t("settings.system.averageCost"),
       // Phones are costed one by one, so only a shop that tracks them
       // averages "accessories"; elsewhere every item is averaged.
-      description:
-        settings.capabilities?.device_identity === false
-          ? t("settings.system.averageCostHelpItems")
-          : t("settings.system.averageCostHelp"),
+      description: shopFrom(settings).features.device_identity
+        ? t("settings.system.averageCostHelp")
+        : t("settings.system.averageCostHelpItems"),
     }
   return { label: formatStatusLabel(settings.accessory_cost_method) }
 }

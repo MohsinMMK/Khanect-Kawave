@@ -40,7 +40,7 @@ import type {
   Variant,
 } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
-import { useIsRestaurant, useShopCapabilities } from "@/lib/settings-query"
+import { useShop } from "@/lib/business-type"
 
 import {
   CATALOG_BRAND_VIEWS_STORAGE_KEY,
@@ -144,7 +144,7 @@ function useProductProperties<R>(
   const [adding, setAdding] = useState(false)
   // A café's menu item may have no brand, and has an Arabic name, a
   // station and Sold out (owner decision D5).
-  const restaurant = useIsRestaurant()
+  const { brandOptional, menuCatalog } = useShop().type
   const brands = useQuery({
     queryKey: keys.brands,
     queryFn: fetchBrands,
@@ -162,7 +162,7 @@ function useProductProperties<R>(
   const brandName = productBrandName(product)
   // An archived brand stays a choice while this product still uses it.
   const brandOptions = [
-    ...(restaurant ? [{ value: "", label: "No brand" }] : []),
+    ...(brandOptional ? [{ value: "", label: "No brand" }] : []),
     ...(!brandId && brandName
       ? [{ value: LEGACY_BRAND, label: brandName }]
       : []),
@@ -248,7 +248,7 @@ function useProductProperties<R>(
           )
         )
       ),
-      ...(restaurant
+      ...(menuCatalog
         ? [
             ownColumn<R>(
               "local_name",
@@ -409,8 +409,8 @@ export function ItemProperties({
       : []),
   ]
 
-  const devices = useShopCapabilities().device_identity
-  const restaurant = useIsRestaurant()
+  const shop = useShop()
+  const devices = shop.features.device_identity
   const [title, ...rest] = catalogItemColumns({ cost: true, devices })
   const columns: DatabaseColumn<CatalogItemRow>[] = [
     title,
@@ -518,7 +518,7 @@ export function ItemProperties({
     // A menu item made when it sells holds no stock (owner decision D1).
     // The server refuses the switch while stock, holds or batches remain.
     // "Made fresh": two words fit the 120px phone label column (DESIGN.md).
-    ...(restaurant && counted
+    ...(shop.type.menuCatalog && counted
       ? [
           ownColumn<CatalogItemRow>(
             "made_to_order",

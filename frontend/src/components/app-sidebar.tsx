@@ -147,7 +147,7 @@ export function AppSidebar({
   email,
   shopName,
   shopLogo,
-  capabilities,
+  features,
   onSignOut,
 }: {
   role: Role
@@ -158,7 +158,7 @@ export function AppSidebar({
   email?: string | null
   shopName?: string
   shopLogo?: string | null
-  capabilities?: RetailCapabilities
+  features: RetailCapabilities
   onSignOut: () => Promise<void>
 }) {
   const { isMobile, setOpenMobile } = useSidebar()
@@ -223,9 +223,7 @@ export function AppSidebar({
     )
     return (
       destinations.length === 0 ||
-      destinations.some((item) =>
-        canAccessDestination(item, role, capabilities)
-      )
+      destinations.some((item) => canAccessDestination(item, role, features))
     )
   })
   // Home shows the first few pins, the current one, then Show all (9 Dec 2026).
@@ -244,7 +242,7 @@ export function AppSidebar({
   })
   const visiblePanels = NAV_PANELS.filter((panel) =>
     panelDestinations(panel).some((item) =>
-      canAccessDestination(item, role, capabilities)
+      canAccessDestination(item, role, features)
     )
   )
   // A rail icon dots when any page of its section does, even one the person
@@ -252,7 +250,7 @@ export function AppSidebar({
   const panelNeedsAttention = (panel: NavPanel) =>
     panelDestinations(panel).some(
       (item) =>
-        attention.has(item.to) && canAccessDestination(item, role, capabilities)
+        attention.has(item.to) && canAccessDestination(item, role, features)
     )
   const shownPanel =
     visiblePanels.find((panel) => panel.id === shownPanelId) ?? visiblePanels[0]
@@ -264,11 +262,11 @@ export function AppSidebar({
     memory.isRowHidden(pageRowId(item.to)) &&
     !pathIsActive(pathname, item.to)
   const accessibleItems = shownPanel.items.filter((item) =>
-    canAccessDestination(item, role, capabilities)
+    canAccessDestination(item, role, features)
   )
   const accessibleGroupItems =
     shownPanel.group?.items.filter((item) =>
-      canAccessDestination(item, role, capabilities)
+      canAccessDestination(item, role, features)
     ) ?? []
   const panelItems = accessibleItems.filter((item) => !pageHidden(item))
   const groupItems = accessibleGroupItems.filter((item) => !pageHidden(item))
@@ -302,7 +300,7 @@ export function AppSidebar({
     .flatMap(panelDestinations)
     .filter(
       (item) =>
-        canAccessDestination(item, role, capabilities) &&
+        canAccessDestination(item, role, features) &&
         pathIsActive(pathname, item.to)
     )
     .sort((first, second) => second.to.length - first.to.length)[0]
@@ -872,9 +870,7 @@ export function AppSidebar({
                     {shownPanel.id === "home" ? (
                       <>
                         <SellPanelGroup
-                          servicesOn={
-                            capabilities?.immediate_services !== false
-                          }
+                          servicesOn={features.immediate_services}
                           canArrange={can(user, "catalog_write")}
                           canAddBrand={
                             (user?.role === "owner" ||
@@ -1044,7 +1040,7 @@ export function AppSidebar({
           open={guideOpen}
           onOpenChange={setGuideOpen}
           role={role}
-          capabilities={capabilities}
+          features={features}
         />
       </Suspense>
     </>

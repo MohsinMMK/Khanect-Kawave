@@ -150,7 +150,7 @@ import {
 } from "./add-item-model"
 import { PriceRow, ProductSearch } from "./add-item-fields"
 import { shopPriceRule } from "./catalog-utils"
-import { useIsRestaurant, useShopCapabilities } from "@/lib/settings-query"
+import { useShop } from "@/lib/business-type"
 
 type BarcodeSource = "shop" | "box"
 
@@ -301,9 +301,10 @@ export function useAddItem({
   const allVariants = useMemo(() => variants.data ?? [], [variants.data])
 
   // With IMEI and serial number tracking off, nothing new is a device.
-  const devicesOn = useShopCapabilities().device_identity
+  const shop = useShop()
+  const devicesOn = shop.features.device_identity
   // A café's menu item may have no brand (owner decision D5).
-  const brandOptional = useIsRestaurant()
+  const { brandOptional, menuCatalog } = shop.type
 
   /**
    * The kind a request starts on. Add item opens straight on the form, so a
@@ -1561,7 +1562,7 @@ export function useAddItem({
           // D1); the item's record switches it back to counted stock. An
           // item added while buying is stock the shop receives, so it stays
           // counted.
-          ...(brandOptional && kind === "accessory" && purpose !== "purchase"
+          ...(menuCatalog && kind === "accessory" && purpose !== "purchase"
             ? { stock_mode: "made_to_order" as const }
             : {}),
         })

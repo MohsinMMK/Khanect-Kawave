@@ -51,7 +51,7 @@ const PALETTE_MONEY_IDS: ReadonlySet<string> = new Set([
 
 export function shortcutDefs(
   role: Role,
-  capabilities?: RetailCapabilities,
+  features: RetailCapabilities,
   granted?: readonly string[]
 ): ShortcutDef[] {
   const books = isBooksRole(role)
@@ -73,7 +73,7 @@ export function shortcutDefs(
         }
       )
     }
-    if (capabilities?.trade_ins !== false && allows("purchase_record")) {
+    if (features.trade_ins && allows("purchase_record")) {
       defs.push({
         id: "start-trade-in",
         label: "Start trade-in",
@@ -144,7 +144,7 @@ export type SettingDef = {
  */
 export function settingDefs(
   role: Role,
-  capabilities?: RetailCapabilities,
+  features: RetailCapabilities,
   granted?: readonly string[],
   managed?: boolean
 ): SettingDef[] {
@@ -166,17 +166,15 @@ export function settingDefs(
     { value: "data", label: "Your data" },
     { value: "system", label: "About & checks" },
   ]
-  const warrantiesEnabled =
-    capabilities === undefined ? undefined : capabilities.warranties !== false
   return sections
     .filter((section) =>
       settingsSectionVisible(section.value, {
         role,
         capabilities: granted,
-        warrantiesEnabled,
+        warrantiesEnabled: features.warranties,
         managed,
-        tableServiceEnabled: capabilities?.table_service,
-        deliveryEnabled: capabilities?.delivery,
+        tableServiceEnabled: features.table_service,
+        deliveryEnabled: features.delivery,
       })
     )
     .map((section) => ({

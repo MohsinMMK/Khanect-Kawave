@@ -1,4 +1,4 @@
-import { queryOptions, useQuery } from "@tanstack/react-query"
+import { queryOptions } from "@tanstack/react-query"
 
 import { fetchSettings } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
@@ -79,32 +79,4 @@ export function settingsQueryOptions() {
     queryFn: async () => requireSettings(await fetchSettings()),
     staleTime: STALE.reference,
   })
-}
-
-/**
- * The shop's feature switches (Settings, Features). Until settings load, the
- * switches read as their defaults so a screen never hides a tab the shop
- * uses; delivery is off by default. The server refuses anything switched off.
- */
-export function useShopCapabilities(): RetailCapabilities {
-  const settings = useQuery(settingsQueryOptions())
-  const capabilities = settings.data?.capabilities
-  return {
-    device_identity: capabilities?.device_identity !== false,
-    trade_ins: capabilities?.trade_ins !== false,
-    warranties: capabilities?.warranties !== false,
-    immediate_services: capabilities?.immediate_services !== false,
-    delivery: capabilities?.delivery === true,
-    table_service: capabilities?.table_service === true,
-  }
-}
-
-/**
- * True for a restaurant or café (owner decision D5): menu items need no
- * brand, the catalog opens on menu sections and Sell shows menu facts.
- * False until settings load.
- */
-export function useIsRestaurant(): boolean {
-  const settings = useQuery(settingsQueryOptions())
-  return settings.data?.business_profile === "restaurant"
 }

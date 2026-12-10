@@ -2,9 +2,8 @@ import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { fetchPosQuickKeys, fetchSellVariants } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
-import { useShopCapabilities } from "@/lib/settings-query"
 import { STALE } from "@/lib/query-policy"
-import type { SellVariant } from "@/lib/types"
+import type { RetailCapabilities, SellVariant } from "@/lib/types"
 import { useSellCatalogView } from "./sell-page-slot"
 import { KEYS_SECTION, SERVICES_SECTION } from "./sell-catalog"
 import type { SaleEntry, SellItemTab } from "./sale-entry"
@@ -12,11 +11,11 @@ import type { SaleEntry, SellItemTab } from "./sale-entry"
 /** The till's items and quick keys, and which of the Sell page's bodies shows:
  * the keys, the cards, or a form for entering an item by hand. */
 export function useSellItemTab({
-  capabilities,
+  features,
   entry,
   setEntry,
 }: {
-  capabilities: ReturnType<typeof useShopCapabilities>
+  features: RetailCapabilities
   entry: SaleEntry | null
   setEntry: (entry: SaleEntry | null) => void
 }) {
@@ -29,7 +28,7 @@ export function useSellItemTab({
   })
   // With Services switched off (Settings, Features) the Service tab is gone
   // and so are service keys; a resumed sale keeps the service lines it has.
-  const servicesOn = capabilities.immediate_services
+  const servicesOn = features.immediate_services
   const quickKeyPages = useMemo(
     () =>
       (quickKeys.data?.pages ?? [])
@@ -86,10 +85,10 @@ export function useSellItemTab({
   // the keys are; either falls back to the item form.
   const shownItemTab: SellItemTab =
     chosenItemTab === "keys" && !hasQuickKeys
-      ? capabilities.device_identity
+      ? features.device_identity
         ? "device"
         : "accessory"
-      : (chosenItemTab === "device" && !capabilities.device_identity) ||
+      : (chosenItemTab === "device" && !features.device_identity) ||
           (chosenItemTab === "service" && !servicesOn)
         ? "accessory"
         : chosenItemTab

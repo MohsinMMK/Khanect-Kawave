@@ -1,3 +1,4 @@
+import { businessTypeFor } from "@/lib/business-type"
 import { useMemo } from "react"
 
 import type { AppearanceLanguage } from "@/lib/appearance"
@@ -230,18 +231,9 @@ export function memberStatusLabel(
   return t(MEMBER_STATUS_KEYS[status])
 }
 
-const BUSINESS_TYPE_KEYS = {
-  electronics: "console.businessType.electronics",
-  general_retail: "console.businessType.generalRetail",
-  restaurant: "console.businessType.restaurant",
-} as const
-
-export function businessTypeLabel(
-  profile: keyof typeof BUSINESS_TYPE_KEYS,
-  t: Translate
-): string {
-  const key = BUSINESS_TYPE_KEYS[profile]
-  return key ? t(key) : profile
+export function businessTypeLabel(profile: string, t: Translate): string {
+  const type = businessTypeFor(profile)
+  return type ? t(type.consoleLabel) : profile
 }
 
 const APPROVED_VIA_KEYS = {

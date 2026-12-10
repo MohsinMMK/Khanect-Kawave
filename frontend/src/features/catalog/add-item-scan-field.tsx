@@ -17,7 +17,7 @@ import {
   shouldSubmitKeyboardWedge,
 } from "@/lib/keyboard-wedge"
 import { labelCodeOf, type LabelCode } from "@/lib/label-codes"
-import { useShopCapabilities } from "@/lib/settings-query"
+import { useShop } from "@/lib/business-type"
 
 /** The scan input's id, which the add form refocuses when it is rebuilt. */
 export const SCAN_FIELD_ID = "new-item-scan"
@@ -70,7 +70,7 @@ export function AddItemScanField({
   inputRef?: Ref<HTMLInputElement>
 }) {
   const [cameraOpen, setCameraOpen] = useState(false)
-  const devicesOn = useShopCapabilities().device_identity
+  const devicesOn = useShop().features.device_identity
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing || event.repeat) return

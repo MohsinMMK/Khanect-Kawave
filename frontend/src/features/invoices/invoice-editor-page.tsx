@@ -8,6 +8,7 @@ import {
   Delete02Icon,
   Invoice01Icon,
 } from "@hugeicons/core-free-icons"
+import { shopFrom } from "@/lib/business-type"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
@@ -271,7 +272,7 @@ export function InvoiceEditorPage({
 
   const hasDevice = state.lines.some((line) => line.kind === "device")
   const warrantiesEnabled =
-    settings.data?.capabilities?.warranties !== false && hasDevice
+    shopFrom(settings.data).features.warranties && hasDevice
   const warranties = useQuery({
     queryKey: keys.warranties,
     queryFn: fetchWarrantyPolicies,

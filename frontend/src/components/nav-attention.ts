@@ -5,8 +5,8 @@ import { needsFirstPassword } from "@/features/auth/first-password"
 import { waitingForAccess } from "@/features/auth/shop-access"
 import { fetchOperationalAlerts } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
+import { useShop } from "@/lib/business-type"
 import { keys } from "@/lib/query-keys"
-import { settingsQueryOptions } from "@/lib/settings-query"
 import type { OperationalAlert, RetailCapabilities, Role } from "@/lib/types"
 
 const NO_ATTENTION: ReadonlySet<string> = new Set()
@@ -34,7 +34,7 @@ const ALERT_DESTINATIONS: Record<string, string> = {
 export function navAttentionPaths(
   alerts: readonly OperationalAlert[] | undefined,
   role: Role | undefined,
-  capabilities: RetailCapabilities | undefined
+  features: RetailCapabilities
 ): ReadonlySet<string> {
   if (!alerts || !role) return NO_ATTENTION
   const paths = new Set<string>()
@@ -42,7 +42,7 @@ export function navAttentionPaths(
     const destination = ALERT_DESTINATIONS[alert.id]
     if (!destination || alert.count <= 0) continue
     if (alert.id === "overdue-receivables" && role === "cashier") continue
-    if (alert.id === "warranty" && capabilities?.warranties === false) continue
+    if (alert.id === "warranty" && !features.warranties) continue
     paths.add(destination)
   }
   return paths
@@ -62,7 +62,7 @@ export function useNavAttention(): ReadonlySet<string> {
   const { user } = useAuth()
   const signedIn =
     Boolean(user) && !waitingForAccess(user) && !needsFirstPassword(user)
-  const settings = useQuery({ ...settingsQueryOptions(), enabled: signedIn })
+  const { features } = useShop({ enabled: signedIn })
   const alerts = useQuery({
     queryKey: keys.operationalAlerts,
     queryFn: fetchOperationalAlerts,
@@ -70,9 +70,8 @@ export function useNavAttention(): ReadonlySet<string> {
   })
   const role = user?.role
   const alertData = alerts.isError ? undefined : alerts.data
-  const capabilities = settings.data?.capabilities
   return useMemo(
-    () => navAttentionPaths(alertData, role, capabilities),
-    [alertData, role, capabilities]
+    () => navAttentionPaths(alertData, role, features),
+    [alertData, role, features]
   )
 }

@@ -26,7 +26,7 @@ import {
   updateVariant,
 } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
-import { useShopCapabilities } from "@/lib/settings-query"
+import { useShop } from "@/lib/business-type"
 import type { Variant } from "@/lib/types"
 import {
   changedVariantFields,
@@ -48,7 +48,7 @@ export function VariantEditSheet({
 }) {
   const client = useQueryClient()
   const [draft, setDraft] = useState(() => variantWrite(variant))
-  const devicesOn = useShopCapabilities().device_identity
+  const devicesOn = useShop().features.device_identity
   const optionParts = splitCapacityName(variant.name)
   const memory = optionParts?.memory ?? ""
   const [color, setColor] = useState(optionParts?.rest ?? "")

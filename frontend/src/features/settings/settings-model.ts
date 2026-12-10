@@ -1,9 +1,4 @@
-import type {
-  RetailCapabilities,
-  Role,
-  ShopSettings,
-  UserRecord,
-} from "@/lib/types"
+import type { Role, UserRecord } from "@/lib/types"
 import type { MessageKey } from "@/lib/i18n/i18n"
 import { MAX_WARRANTY_DAYS } from "@/lib/settings-query"
 import { isRecord } from "@/lib/utils"
@@ -109,31 +104,6 @@ export function settingsSectionVisible(
 export type EditorStage = "edit" | "review" | "success"
 export type RoleFilter = "all" | Role
 export type StatusFilter = "all" | "active" | "inactive"
-
-/** Why a shop type and feature set cannot be saved together. */
-export type CapabilitiesProblem =
-  | "electronicsNeedsIdentity"
-  | "restaurantNoDevices"
-  | "needsIdentity"
-
-export function capabilitiesError(
-  profile: ShopSettings["business_profile"],
-  capabilities: RetailCapabilities
-): CapabilitiesProblem | undefined {
-  if (profile === "electronics" && !capabilities.device_identity) {
-    return "electronicsNeedsIdentity"
-  }
-  if (profile === "restaurant" && capabilities.device_identity) {
-    return "restaurantNoDevices"
-  }
-  if (
-    !capabilities.device_identity &&
-    (capabilities.trade_ins || capabilities.warranties)
-  ) {
-    return "needsIdentity"
-  }
-  return undefined
-}
 
 export function requireUsers(value: UserRecord[]): UserRecord[] {
   const candidate: unknown = value

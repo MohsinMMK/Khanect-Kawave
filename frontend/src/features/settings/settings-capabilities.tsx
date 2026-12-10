@@ -19,38 +19,29 @@ import {
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Switch } from "@/components/ui/switch"
 import { patchSettings } from "@/lib/api"
-import { useT, type MessageKey } from "@/lib/i18n/i18n"
+import { useT } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
 import type { RetailCapabilities, ShopSettings } from "@/lib/types"
 
 import { useReportSettingsDirty } from "./settings-dirty"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
-import {
-  capabilitiesError,
-  errorMessage,
-  type CapabilitiesProblem,
-} from "./settings-model"
+import { errorMessage } from "./settings-model"
 import {
   CAPABILITY_ROWS,
-  SHOP_TYPES,
+  capabilitiesError,
   capabilityLocked,
+  shopTypeChoices,
   withCapability,
-  type Profile,
-  type ShopType,
+  type ShopTypeChoice,
 } from "./shop-types"
 
-const validationMessageKeys: Record<CapabilitiesProblem, MessageKey> = {
-  electronicsNeedsIdentity: "settings.capabilities.electronicsNeedsIdentity",
-  restaurantNoDevices: "settings.capabilities.restaurantNoDevices",
-  needsIdentity: "settings.capabilities.needsIdentity",
-}
-
 /**
- * Settings › Features: the shop type (one choice card per `SHOP_TYPES`
- * entry) and feature switches are rows saved together with the page save bar. They do not apply instantly, because
- * choosing a shop type rewrites the switches and IMEI tracking, trade-ins
- * and warranties move together (`withCapability`).
+ * Settings › Features: the shop type (one choice card per type the server
+ * offers) and feature switches are rows saved together with the page save
+ * bar. They do not apply instantly, because choosing a shop type rewrites the
+ * switches and IMEI tracking, trade-ins and warranties move together
+ * (`withCapability`).
  */
 export function CapabilitiesSection({
   settings,
@@ -63,7 +54,8 @@ export function CapabilitiesSection({
   const t = useT()
   const choiceId = useId()
 
-  const [profile, setProfile] = useState<Profile>(settings.business_profile)
+  const choices = shopTypeChoices(settings.business_types)
+  const [profile, setProfile] = useState(settings.business_profile)
   const [capabilities, setCapabilities] = useState<RetailCapabilities>(
     settings.capabilities
   )
@@ -95,10 +87,9 @@ export function CapabilitiesSection({
   const [saved, setSaved] = useState(false)
   const receiptRef = useRef<HTMLParagraphElement>(null)
   const queryClient = useQueryClient()
-  const validationError = capabilitiesError(profile, capabilities)
-  const validationMessage = validationError
-    ? t(validationMessageKeys[validationError])
-    : undefined
+  const chosen = choices.find((choice) => choice.value === profile)
+  const validationError = capabilitiesError(chosen, capabilities)
+  const validationMessage = validationError ? t(validationError) : undefined
   const changeCount =
     (profile !== settings.business_profile ? 1 : 0) +
     CAPABILITY_ROWS.filter(
@@ -113,9 +104,9 @@ export function CapabilitiesSection({
     if (saved) receiptRef.current?.focus()
   }, [saved])
 
-  function chooseProfile(shopType: ShopType) {
+  function chooseProfile(shopType: ShopTypeChoice) {
     setProfile(shopType.value)
-    setCapabilities({ ...shopType.features })
+    setCapabilities({ ...shopType.defaults })
     setRequestError(null)
     setSaved(false)
   }
@@ -185,14 +176,14 @@ export function CapabilitiesSection({
               value={profile}
               disabled={frozen}
               onValueChange={(value) => {
-                const shopType = SHOP_TYPES.find(
+                const shopType = choices.find(
                   (candidate) => candidate.value === value
                 )
                 if (shopType) chooseProfile(shopType)
               }}
               className="@md/field-group:grid-cols-2"
             >
-              {SHOP_TYPES.map((shopType) => {
+              {choices.map((shopType) => {
                 const id = `${choiceId}-${shopType.value}`
                 return (
                   <FieldLabel key={shopType.value} htmlFor={id}>
@@ -229,7 +220,7 @@ export function CapabilitiesSection({
         note={t("settings.capabilities.note")}
       >
         {CAPABILITY_ROWS.map((capability) => {
-          const disabled = frozen || capabilityLocked(profile, capability.key)
+          const disabled = frozen || capabilityLocked(chosen, capability.key)
           const id = `capability-${capability.key}`
           return (
             <SettingsRow

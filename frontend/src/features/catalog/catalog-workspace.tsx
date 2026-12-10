@@ -98,7 +98,7 @@ import {
 } from "./catalog-option-database"
 import { CatalogOptionGroupSheet } from "./catalog-option-group-sheet"
 import { customQueryKey } from "@/components/database/database-custom-query"
-import { useIsRestaurant, useShopCapabilities } from "@/lib/settings-query"
+import { useShop } from "@/lib/business-type"
 import {
   CATALOG_LEGACY_FILTER_KEYS,
   CATALOG_REGISTER_WORDS,
@@ -381,10 +381,11 @@ export function CatalogWorkspace({
   const register = catalogRegisterOf(filters)
   // A restaurant's Catalog opens on its menu sections (owner decision D5),
   // once per visit: Show → Catalog still reaches the tree afterwards.
-  const restaurant = useIsRestaurant()
+  const shop = useShop()
+  const { menuCatalog } = shop.type
   const openedOnMenu = useRef(false)
   useEffect(() => {
-    if (!restaurant || openedOnMenu.current) return
+    if (!menuCatalog || openedOnMenu.current) return
     openedOnMenu.current = true
     // One-time default on first visit; the filters may be owned by the parent,
     // so this cannot be an initial state.
@@ -392,7 +393,7 @@ export function CatalogWorkspace({
     if (filters.view === undefined) changeFilters({ view: "categories" })
     // changeFilters is a fresh function each render; this runs once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restaurant, filters.view])
+  }, [menuCatalog, filters.view])
 
   const [addRequest, setAddRequest] = useState<AddItemRequest>({ key: 0 })
   const [addingItem, setAddingItem] = useState(false)
@@ -684,7 +685,7 @@ export function CatalogWorkspace({
       icon: ViewIcon,
       // Options are a restaurant's (owner decision D3).
       submenu: REGISTERS.filter(
-        (choice) => choice !== "options" || restaurant
+        (choice) => choice !== "options" || menuCatalog
       ).map((choice) => ({
         label: CATALOG_REGISTER_WORDS[choice].title,
         disabled: choice === register,
@@ -743,8 +744,8 @@ export function CatalogWorkspace({
   )
   const categoryRows = useMemo(
     () =>
-      catalogCategoryRows(categoryList, productList, variantList, restaurant),
-    [categoryList, productList, variantList, restaurant]
+      catalogCategoryRows(categoryList, productList, variantList, menuCatalog),
+    [categoryList, productList, variantList, menuCatalog]
   )
   const optionRows = useMemo(
     () =>
@@ -770,7 +771,7 @@ export function CatalogWorkspace({
     () => catalogItemGroups(brandList, productList, categoryList),
     [brandList, productList, categoryList]
   )
-  const devicesOn = useShopCapabilities().device_identity
+  const devicesOn = shop.features.device_identity
   // Every role that sells may read the reference cost (owner decision,
   // 12 Nov 2026).
   const builtInProductColumns = useMemo(
@@ -815,9 +816,9 @@ export function CatalogWorkspace({
     () =>
       catalogCategoryColumns(
         editing,
-        restaurant ? { categories: categoryList } : undefined
+        menuCatalog ? { categories: categoryList } : undefined
       ),
-    [editing, restaurant, categoryList]
+    [editing, menuCatalog, categoryList]
   )
   const customCategories = useCustomProperties({
     kind: "catalog_category",

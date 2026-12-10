@@ -148,20 +148,20 @@ const stages = [
       {
         to: "/devices",
         title: "Devices",
-        capability: "device_identity",
+        feature: "device_identity",
         text: "Search by IMEI or serial number. Open a device to see its status, location and purchase or sale history.",
       },
       {
         to: "/trade-ins",
         title: "Trade-ins",
-        capability: "trade_ins",
+        feature: "trade_ins",
         booksOnly: true,
         text: "Record the customer’s device and its IMEI or serial number, agree its value, then check the linked purchase and sale before saving.",
       },
       {
         to: "/warranties",
         title: "Warranties",
-        capability: "warranties",
+        feature: "warranties",
         text: "Find the original device or sale, check coverage, then record and follow up a claim. Check the claim status and next step.",
       },
       {
@@ -177,9 +177,9 @@ const stages = [
 /** Copy without IMEI words when the shop has device tracking off. */
 function guideText(
   entry: { text: string; textWithoutDevices?: string },
-  capabilities?: RetailCapabilities
+  features: RetailCapabilities
 ) {
-  return capabilities?.device_identity === false && entry.textWithoutDevices
+  return !features.device_identity && entry.textWithoutDevices
     ? entry.textWithoutDevices
     : entry.text
 }
@@ -187,12 +187,11 @@ function guideText(
 function canShowGuideLink(
   link: (typeof stages)[number]["links"][number],
   role: Role,
-  capabilities?: RetailCapabilities
+  features: RetailCapabilities
 ) {
   if ("ownerOnly" in link && role !== "owner") return false
   if ("booksOnly" in link && role === "cashier") return false
-  if ("capability" in link && capabilities?.[link.capability] === false)
-    return false
+  if ("feature" in link && !features[link.feature]) return false
   return true
 }
 
@@ -200,19 +199,19 @@ export function GettingStartedGuide({
   open,
   onOpenChange,
   role,
-  capabilities,
+  features,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   role: Role
-  capabilities?: RetailCapabilities
+  features: RetailCapabilities
 }) {
   const visibleStages = stages
     .filter((stage) => (stage.roles as readonly string[]).includes(role))
     .map((stage) => ({
       ...stage,
       links: stage.links.filter((link) =>
-        canShowGuideLink(link, role, capabilities)
+        canShowGuideLink(link, role, features)
       ),
     }))
     .filter((stage) => stage.links.length > 0)
@@ -250,7 +249,7 @@ export function GettingStartedGuide({
             </CollapsibleTrigger>
             <CollapsibleContent variant="guide-stage">
               <p className="mb-4 text-sm text-muted-foreground">
-                {guideText(stage, capabilities)}
+                {guideText(stage, features)}
               </p>
               <div className="flex flex-col gap-4">
                 {stage.links.map((link) => (
@@ -266,7 +265,7 @@ export function GettingStartedGuide({
                       {link.title}
                     </Link>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      {guideText(link, capabilities)}
+                      {guideText(link, features)}
                     </p>
                   </div>
                 ))}

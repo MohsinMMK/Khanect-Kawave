@@ -57,7 +57,7 @@ import {
 import { can } from "@/lib/permissions"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
-import { useShopCapabilities } from "@/lib/settings-query"
+import { useShop } from "@/lib/business-type"
 import {
   buildSettlements,
   EMPTY_SETTLEMENT,
@@ -160,7 +160,7 @@ export function NewPurchaseSheet({
   const [quickPartyOpen, setQuickPartyOpen] = useState(false)
   const [itemKind, setItemKind] = useState<"device" | "accessory">("device")
   // With IMEI and serial number tracking off the bill takes items only.
-  const devicesOn = useShopCapabilities().device_identity
+  const devicesOn = useShop().features.device_identity
   const shownItemKind = devicesOn ? itemKind : "accessory"
   const [newItemOpen, setNewItemOpen] = useState(false)
   const [newItemKey, setNewItemKey] = useState(0)

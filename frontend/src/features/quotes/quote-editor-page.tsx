@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
+import { shopFrom } from "@/lib/business-type"
 import { toast } from "@/lib/toast"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
@@ -234,7 +235,7 @@ export function QuoteEditorPage({
   // on each device line; the quote document itself does not print it.
   const hasDevice = draft.lines.some((line) => line.kind === "device")
   const warrantiesEnabled =
-    settings.data?.capabilities?.warranties !== false && hasDevice
+    shopFrom(settings.data).features.warranties && hasDevice
   const warranties = useQuery({
     queryKey: keys.warranties,
     queryFn: fetchWarrantyPolicies,

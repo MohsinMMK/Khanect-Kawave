@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 
+import { shopFrom } from "@/lib/business-type"
 import { roleCapabilities } from "@/test/permission-fixtures"
 import { canGoTo, settingDefs, shortcutDefs } from "./shortcut-defs"
 
@@ -123,7 +124,9 @@ describe("settingDefs", () => {
       "settings-readiness",
       "settings-system",
     ])
-    expect(settingDefs("owner").map((item) => item.id)).toEqual(ids)
+    expect(
+      settingDefs("owner", shopFrom(undefined).features).map((item) => item.id)
+    ).toEqual(ids)
 
     expect(
       settingDefs("cashier", FULL_CAPABILITIES, []).map((item) => item.id)

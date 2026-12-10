@@ -1,77 +1,21 @@
-import {
-  Restaurant01Icon,
-  SmartPhone01Icon,
-  Store01Icon,
-} from "@hugeicons/core-free-icons"
-import type { IconSvgElement } from "@hugeicons/react"
-
+import { businessTypeFor, type BusinessType } from "@/lib/business-type"
 import type { MessageKey } from "@/lib/i18n/i18n"
-import type { RetailCapabilities, ShopSettings } from "@/lib/types"
+import type { BusinessTypeOption, RetailCapabilities } from "@/lib/types"
 
-export type Profile = ShopSettings["business_profile"]
-
-export type ShopType = {
-  value: Profile
-  label: MessageKey
-  description: MessageKey
-  icon: IconSvgElement
-  /** The features choosing this type turns on; they stay editable before saving. */
-  features: RetailCapabilities
-}
+/** A shop type to choose: the server's rules with this app's words. */
+export type ShopTypeChoice = BusinessTypeOption & BusinessType
 
 /**
- * Every shop type Settings › Features and first-run setup offer, in display
- * order. Each entry is one choice card, so adding a business type is one
- * entry here once the server accepts its value (`business_profile` in
- * `ShopSettings`). `features` match the server's defaults for the type.
+ * The shop types Settings › Features and first-run setup offer, in the
+ * server's order. A type this version has no words for is left out.
  */
-export const SHOP_TYPES: readonly ShopType[] = [
-  {
-    value: "electronics",
-    label: "settings.capabilities.profile.electronics",
-    description: "settings.capabilities.profile.electronicsHelp",
-    icon: SmartPhone01Icon,
-    features: {
-      device_identity: true,
-      trade_ins: true,
-      warranties: true,
-      immediate_services: true,
-      delivery: false,
-      table_service: false,
-    },
-  },
-  {
-    value: "general_retail",
-    label: "settings.capabilities.profile.generalRetail",
-    description: "settings.capabilities.profile.generalRetailHelp",
-    icon: Store01Icon,
-    features: {
-      device_identity: false,
-      trade_ins: false,
-      warranties: false,
-      immediate_services: true,
-      delivery: false,
-      table_service: false,
-    },
-  },
-  {
-    value: "restaurant",
-    label: "settings.capabilities.profile.restaurant",
-    description: "settings.capabilities.profile.restaurantHelp",
-    icon: Restaurant01Icon,
-    features: {
-      device_identity: false,
-      trade_ins: false,
-      warranties: false,
-      immediate_services: false,
-      delivery: false,
-      table_service: true,
-    },
-  },
-]
-
-export function shopTypeFor(profile: string): ShopType | undefined {
-  return SHOP_TYPES.find((shopType) => shopType.value === profile)
+export function shopTypeChoices(
+  offered: readonly BusinessTypeOption[] | undefined
+): ShopTypeChoice[] {
+  return (offered ?? []).flatMap((option) => {
+    const words = businessTypeFor(option.value)
+    return words ? [{ ...words, ...option }] : []
+  })
 }
 
 export const CAPABILITY_ROWS: ReadonlyArray<{
@@ -111,28 +55,31 @@ export const CAPABILITY_ROWS: ReadonlyArray<{
   },
 ]
 
-/**
- * Switches the shop type fixes, matching the server: electronics always
- * tracks phones by IMEI, and a restaurant never does, so its device-based
- * features stay off.
- */
+/** True when the shop type fixes this switch, so nobody can turn it. */
 export function capabilityLocked(
-  profile: Profile,
+  choice: ShopTypeChoice | undefined,
   key: keyof RetailCapabilities
 ): boolean {
-  if (profile === "electronics") return key === "device_identity"
-  if (profile === "restaurant")
-    return (
-      key === "device_identity" || key === "trade_ins" || key === "warranties"
-    )
-  return false
+  return choice?.locked.includes(key) ?? false
 }
 
-/** Why a fixed switch cannot change, for the shop type that fixes it. */
-export function lockedHint(profile: Profile): MessageKey {
-  return profile === "restaurant"
-    ? "settings.capabilities.restaurantNoDevices"
-    : "settings.capabilities.electronicsNeedsIdentity"
+/** Why a shop type and feature set cannot be saved together. */
+export function capabilitiesError(
+  choice: ShopTypeChoice | undefined,
+  capabilities: RetailCapabilities
+): MessageKey | undefined {
+  if (
+    choice &&
+    capabilityLocked(choice, "device_identity") &&
+    capabilities.device_identity !== choice.defaults.device_identity
+  )
+    return choice.lockedReason
+  if (
+    !capabilities.device_identity &&
+    (capabilities.trade_ins || capabilities.warranties)
+  )
+    return "settings.capabilities.needsIdentity"
+  return undefined
 }
 
 /**

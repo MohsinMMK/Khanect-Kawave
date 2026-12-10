@@ -32,6 +32,7 @@ import { useAuth } from "@/lib/auth"
 import { useAppearance } from "@/lib/appearance-context"
 import type { AppearanceLanguage } from "@/lib/appearance"
 import { useDirectionSetting } from "@/lib/direction-context"
+import { shopFrom } from "@/lib/business-type"
 import { settingsQueryOptions } from "@/lib/settings-query"
 import { BOOKS_ROLES, canRole } from "@/lib/roles"
 import { AppSidebar } from "@/components/app-sidebar"
@@ -146,15 +147,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     hasPermissionGatedPageHeader
   const rtl = direction === "rtl"
   const dark = resolvedTheme === "dark"
-  const capabilities = settings.data?.capabilities
-  const salesItems = dockDestinations("sales", user?.role, capabilities)
-  const purchasingItems = dockDestinations(
-    "purchasing",
-    user?.role,
-    capabilities
-  )
-  const inventoryItems = dockDestinations("inventory", user?.role, capabilities)
-  const financeItems = dockDestinations("finance", user?.role, capabilities)
+  const { features } = shopFrom(settings.data)
+  const salesItems = dockDestinations("sales", user?.role, features)
+  const purchasingItems = dockDestinations("purchasing", user?.role, features)
+  const inventoryItems = dockDestinations("inventory", user?.role, features)
+  const financeItems = dockDestinations("finance", user?.role, features)
   const hasMobileDock =
     dockVisible("sales", salesItems, pathname) ||
     dockVisible("purchasing", purchasingItems, pathname) ||
@@ -212,7 +209,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   email={user.identity?.email}
                   shopName={settings.data?.shop_name}
                   shopLogo={settings.data ? savedLogoSrc(settings.data) : null}
-                  capabilities={settings.data?.capabilities}
+                  features={features}
                   onSignOut={signOut}
                 />
               }

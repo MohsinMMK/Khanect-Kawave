@@ -151,12 +151,12 @@ function Hint({ children }: { children: string }) {
 
 export function CommandPalette({
   role,
-  capabilities,
+  features,
   granted,
   managed,
 }: {
   role: Role
-  capabilities?: RetailCapabilities
+  features: RetailCapabilities
   /** Session capabilities such as `member_manage`. Owners do not need this list. */
   granted?: readonly string[]
   /** Signed in with an email account, so Contact support and Your data apply. */
@@ -344,12 +344,12 @@ export function CommandPalette({
   }, [navigate, open, pathname, role])
 
   const shortcuts = useMemo(
-    () => shortcutDefs(role, capabilities, granted),
-    [role, capabilities, granted]
+    () => shortcutDefs(role, features, granted),
+    [role, features, granted]
   )
   const settings = useMemo(
-    () => settingDefs(role, capabilities, granted, managed),
-    [role, capabilities, granted, managed]
+    () => settingDefs(role, features, granted, managed),
+    [role, features, granted, managed]
   )
 
   const trimmedQuery = query.trim()
@@ -381,7 +381,7 @@ export function CommandPalette({
   // cancels obsolete requests when the query changes or the palette closes.
   // Freshness is derived during render by comparing each group's answered
   // query, never by a synchronous setState.
-  const devicesAllowed = capabilities?.device_identity !== false
+  const devicesAllowed = features.device_identity
   useEffect(() => {
     const search = debouncedQuery.trim()
     if (!open || !search) {

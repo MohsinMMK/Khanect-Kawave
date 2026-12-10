@@ -27,13 +27,19 @@ import {
   NAV_PANELS,
   panelDestinations,
 } from "@/components/shell-nav"
-import { capabilitiesError } from "@/features/settings/settings-model"
-import { capabilityLocked, SHOP_TYPES } from "@/features/settings/shop-types"
+import {
+  capabilitiesError,
+  capabilityLocked,
+  shopTypeChoices,
+} from "@/features/settings/shop-types"
+import { shopFrom, useShop } from "@/lib/business-type"
 import { keys } from "@/lib/query-keys"
-import { useIsRestaurant, useShopCapabilities } from "@/lib/settings-query"
 import type { RetailCapabilities, Role, ShopSettings } from "@/lib/types"
 import types from "@/test/business-types.json"
-import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
+import {
+  businessTypesFixture,
+  shopSettingsFixture,
+} from "@/test/shop-settings-fixtures"
 
 // What each kind of shop shows, hides and refuses, written out by hand. A
 // change to a shop type has to change this file too, so none changes a screen
@@ -69,6 +75,8 @@ function settingsFor(state: State): ShopSettings | undefined {
   })
 }
 
+const choices = shopTypeChoices(businessTypesFixture)
+
 /** Every mix of the six switches. */
 const everyMix = Array.from(
   { length: 64 },
@@ -85,14 +93,14 @@ function destinationShown(
   role: Role,
   state: State
 ) {
-  return canAccessDestination(item, role, settingsFor(state)?.capabilities)
+  return canAccessDestination(item, role, shopFrom(settingsFor(state)).features)
 }
 
 function dockPaths(role: Role, state: State): string[] {
-  const capabilities = settingsFor(state)?.capabilities
+  const { features } = shopFrom(settingsFor(state))
   return (["sales", "purchasing", "inventory", "finance"] as const).flatMap(
     (section) =>
-      dockDestinations(section, role, capabilities).map((item) => item.to)
+      dockDestinations(section, role, features).map((item) => item.to)
   )
 }
 
@@ -107,12 +115,12 @@ function attentionPaths(role: Role, state: State): string[] {
     action_href: "/",
   }))
   return [
-    ...navAttentionPaths(alerts, role, settingsFor(state)?.capabilities),
+    ...navAttentionPaths(alerts, role, shopFrom(settingsFor(state)).features),
   ].sort()
 }
 
 function shortcutIds(role: Role, state: State): string[] {
-  return shortcutDefs(role, settingsFor(state)?.capabilities).map(
+  return shortcutDefs(role, shopFrom(settingsFor(state)).features).map(
     (item) => item.id
   )
 }
@@ -120,7 +128,7 @@ function shortcutIds(role: Role, state: State): string[] {
 function settingIds(role: Role, state: State): string[] {
   return settingDefs(
     role,
-    settingsFor(state)?.capabilities,
+    shopFrom(settingsFor(state)).features,
     undefined,
     true
   ).map((item) => item.id)
@@ -132,17 +140,22 @@ function guide(role: Role, state: State): ReactNode {
       open
       onOpenChange={() => undefined}
       role={role}
-      capabilities={settingsFor(state)?.capabilities}
+      features={shopFrom(settingsFor(state)).features}
     />
   )
 }
 
 function useShopFacts() {
-  return { features: useShopCapabilities(), restaurant: useIsRestaurant() }
+  const { features, type } = useShop()
+  return { features, restaurant: type.menuCatalog && type.brandOptional }
 }
 
 function problem(profile: Profile, capabilities: RetailCapabilities) {
-  return capabilitiesError(profile, capabilities)
+  const choice = choices.find((entry) => entry.value === profile)
+  return capabilitiesError(choice, capabilities)?.replace(
+    "settings.capabilities.",
+    ""
+  )
 }
 
 // ---- What the app has to answer. ----
@@ -274,17 +287,17 @@ describe("shop types", () => {
   })
 
   it("offers every type the server lists, with its switches and locks", () => {
-    expect(SHOP_TYPES.map((type) => type.value)).toEqual(
+    expect(choices.map((type) => type.value)).toEqual(
       types.map((type) => type.value)
     )
     for (const type of types) {
-      const value = type.value as Profile
-      expect(
-        SHOP_TYPES.find((entry) => entry.value === value)?.features
-      ).toEqual(type.defaults)
-      expect(SWITCHES.filter((key) => capabilityLocked(value, key))).toEqual(
+      const choice = choices.find((entry) => entry.value === type.value)
+      expect(choice?.defaults).toEqual(type.defaults)
+      expect(SWITCHES.filter((key) => capabilityLocked(choice, key))).toEqual(
         type.locked
       )
+      // Anyone who cannot turn a switch is told why.
+      if (type.locked.length > 0) expect(choice?.lockedReason).toBeDefined()
     }
   })
 

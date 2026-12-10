@@ -1,4 +1,8 @@
-import type { ShopSettings } from "@/lib/types"
+import type { BusinessTypeOption, ShopSettings } from "@/lib/types"
+import types from "@/test/business-types.json"
+
+/** The shop types the server offers, as every settings answer lists them. */
+export const businessTypesFixture = types as BusinessTypeOption[]
 
 /** A complete `GET /api/settings` answer that passes `requireSettings`. */
 export function shopSettingsFixture(
@@ -31,6 +35,7 @@ export function shopSettingsFixture(
       delivery: false,
       table_service: false,
     },
+    business_types: businessTypesFixture,
     warranty_terms_text: "",
     warranty_duration_days: null,
     updated_at: "2026-10-01T00:00:00Z",

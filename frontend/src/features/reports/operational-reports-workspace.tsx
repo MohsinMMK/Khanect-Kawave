@@ -37,7 +37,7 @@ import { useBusinessToday } from "@/lib/use-business-today"
 import { sumMoney, zeroMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
-import { useShopCapabilities } from "@/lib/settings-query"
+import { useShop } from "@/lib/business-type"
 import type {
   OperationalReport,
   OperationalReportKind,
@@ -205,8 +205,7 @@ export function OperationalReportsWorkspace({
   const { user } = useAuth()
   const navigate = useNavigate()
   const books = Boolean(user && isBooksRole(user.role))
-  const capabilities = useShopCapabilities()
-  const delivery = capabilities.delivery
+  const delivery = useShop().features.delivery
   const reports = useMemo(
     () =>
       REPORT_VIEWS.filter(

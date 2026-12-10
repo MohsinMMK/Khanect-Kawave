@@ -42,7 +42,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 
 import { newInvoiceForItemLink } from "@/features/invoices/invoice-links"
-import { useShopCapabilities } from "@/lib/settings-query"
+import { useShop } from "@/lib/business-type"
 
 import {
   catalogItemColumns,
@@ -417,7 +417,7 @@ function ProductSections({
   onOpenItem: (variantId: string) => void
   onAddItem: (productId: string) => void
 }) {
-  const devicesOn = useShopCapabilities().device_identity
+  const devicesOn = useShop().features.device_identity
   const product = summary.product
   // In the order they were added (the server's), so sizes read Small,
   // Medium, Large rather than A to Z.

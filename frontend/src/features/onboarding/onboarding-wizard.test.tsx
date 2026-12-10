@@ -17,6 +17,7 @@ import {
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test"
 
+import { businessTypesFixture } from "@/test/shop-settings-fixtures"
 import { ThemeProvider } from "@/components/theme-provider"
 import { loadMessages } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
@@ -123,6 +124,7 @@ beforeAll(() => loadMessages("settings", "en"))
 function configuration(settings: Partial<Settings> = {}) {
   return {
     business_id: "b1",
+    business_types: businessTypesFixture,
     settings: {
       shop_name: "Khanect shop",
       business_profile: "electronics" as const,
@@ -207,7 +209,7 @@ function installFetch(
       }
       if (path.endsWith("/complete")) sessionComplete = true
       current = {
-        business_id: "b1",
+        ...current,
         settings: {
           ...current.settings,
           ...body?.settings,
@@ -792,7 +794,7 @@ describe("OnboardingWizard", () => {
     )
     api.failNext(() =>
       json({
-        business_id: "b1",
+        ...configuration(),
         settings: {
           ...configuration().settings,
           shop_name: "Overwritten",

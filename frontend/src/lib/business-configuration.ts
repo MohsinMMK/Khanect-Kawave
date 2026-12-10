@@ -1,5 +1,9 @@
 import { apiRequest } from "./http"
-import type { ShopLocationPatch, ShopSettings } from "./types"
+import type {
+  BusinessTypeOption,
+  ShopLocationPatch,
+  ShopSettings,
+} from "./types"
 import type { DocumentTemplate } from "./render-document"
 export type BusinessConfigurationSettings = ShopSettings & {
   configuration_version: number
@@ -13,6 +17,8 @@ export type BusinessConfigurationSettings = ShopSettings & {
 export type BusinessConfiguration = {
   business_id: string
   settings: BusinessConfigurationSettings
+  /** Every type a shop can be, for setup to offer. */
+  business_types?: BusinessTypeOption[]
 }
 /**
  * The profile form always edits the full set. `business_profile` and

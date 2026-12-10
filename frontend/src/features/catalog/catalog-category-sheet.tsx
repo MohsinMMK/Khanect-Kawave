@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/select"
 import { createCatalogCategory, updateCatalogCategory } from "@/lib/api"
 import type { CatalogCategory, CategoryColour } from "@/lib/types"
-import { useIsRestaurant } from "@/lib/settings-query"
+import { useShop } from "@/lib/business-type"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import {
   MENU_SECTION_COLOURS,
@@ -62,7 +62,7 @@ export function CatalogCategorySheet({
   const [colour, setColour] = useState<CategoryColour | null>(savedColour)
   const [icon, setIcon] = useState<string | null>(savedIcon)
   // Only a café shows menu sections, so only it picks a colour and icon.
-  const restaurant = useIsRestaurant()
+  const { categoryExample, menuCatalog } = useShop().type
   const unchanged =
     name.trim() === savedName && colour === savedColour && icon === savedIcon
   const [submitted, setSubmitted] = useState(false)
@@ -132,9 +132,7 @@ export function CatalogCategorySheet({
               value={name}
               autoComplete="off"
               dir="auto"
-              placeholder={
-                restaurant ? "Hot Drinks or Desserts" : "Phones or Chargers"
-              }
+              placeholder={categoryExample}
               disabled={create.isPending}
               aria-invalid={nameProblem ? true : undefined}
               aria-describedby={
@@ -148,7 +146,7 @@ export function CatalogCategorySheet({
               </FieldError>
             ) : null}
           </RecordFieldRow>
-          {restaurant ? (
+          {menuCatalog ? (
             <>
               <RecordFieldRow label="Colour" htmlFor="catalog-category-colour">
                 <Select
