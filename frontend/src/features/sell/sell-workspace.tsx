@@ -1006,10 +1006,13 @@ export function SellWorkspace({
 
   const {
     draftGross,
-    draftNet: itemsNet,
+    draftNet: previewedNet,
     cartSettled,
     promotionPreview,
   } = useSaleTotals({ lines, partyId, discount })
+  // Until the price preview catches up with a changed cart, its net is the
+  // old cart's: Payment shows "Checking total…" instead of working from it.
+  const itemsNet = cartSettled ? previewedNet : null
   // The shop's service charge offers itself on table service orders that
   // qualify: dine in, or any order type when it is not dine-in only.
   const shopServiceChargePercent = settings.data?.service_charge_percent ?? null

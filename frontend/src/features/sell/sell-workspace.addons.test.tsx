@@ -1,5 +1,5 @@
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
-import { screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import {
@@ -9,6 +9,7 @@ import {
   sellVariantList,
   openCart,
   openEntry,
+  reviewBack,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -459,5 +460,39 @@ describe("sell add-on panel", () => {
     await within(grid).findByRole("button", {
       name: /^Increase quantity for Water/,
     })
+  })
+})
+
+describe("sell payment total", () => {
+  it("waits for the new total after the cart changes instead of using the old one", async () => {
+    stubCafe({ tableService: true })
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    const grid = await browse(user)
+    for (const name of ["Add Flat white", "Add Water"])
+      await user.click(await within(grid).findByRole("button", { name }))
+    await openCart(user, 2)
+    const next = () =>
+      screen.getByRole("button", { name: "Continue to payment" })
+    const due = () => screen.getByText("Amount due").parentElement!
+    await waitFor(() => expect(next()).toBeEnabled())
+    await user.click(next())
+    await waitFor(() => expect(due()).toHaveTextContent("19.00"))
+    await user.click(reviewBack())
+
+    // Nothing waits between the change and Payment, so the preview still
+    // belongs to the old cart.
+    fireEvent.click(screen.getByRole("button", { name: "Remove Flat white" }))
+    fireEvent.click(next())
+    expect(due()).toHaveTextContent("Checking total…")
+    expect(screen.queryByRole("button", { name: "Split the bill" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Add payment" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Complete sale" })).toBeDisabled()
+
+    await waitFor(() => expect(due()).toHaveTextContent("3.00"))
+    expect(
+      screen.getByRole("button", { name: "Split the bill" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Add payment" })).toBeEnabled()
   })
 })
