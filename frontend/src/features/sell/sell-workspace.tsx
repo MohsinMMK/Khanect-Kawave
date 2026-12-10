@@ -82,7 +82,6 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import { PostingReview } from "@/components/posting-review"
 import { ErrorAlert } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -214,7 +213,6 @@ import {
   isStalePromotionPreview,
   lineAmount,
   saleCanPost,
-  plainPercent,
   saleChargeAmounts,
   saleChargesInput,
   saleReviewItems,
@@ -236,7 +234,10 @@ import { SaleDeviceFinder } from "./sale-device-finder"
 import { DeviceSalePreview } from "./device-sale-preview"
 import { variantTitle } from "@/features/sales-documents/use-item-lookup"
 import { QuantityStepper } from "@/components/quantity-stepper"
-import { SellCheckoutCustomer } from "./sell-checkout-sections"
+import {
+  SellCheckoutCustomer,
+  SellPostingReview,
+} from "./sell-checkout-sections"
 import { SaleChargeFields } from "./sale-charge-fields"
 import { SaleSplitBill } from "./sale-split-bill"
 import { SalePaymentFields } from "./sale-payment-fields"
@@ -4925,131 +4926,23 @@ export function SellWorkspace({
                         </div>
                       </CollapsibleContent>
                     </Collapsible>
-                    <PostingReview
-                      items={
-                        attemptedReview ?? [
-                          {
-                            label: "Date",
-                            value: transactionDate.reviewDate,
-                          },
-                          {
-                            label: "Accounting period",
-                            value:
-                              openPeriodOptions.find(
-                                (period) => period.value === periodId
-                              )?.label ??
-                              reviewPeriodLabel ??
-                              "Not chosen",
-                          },
-                          {
-                            label: "Customer",
-                            value:
-                              customerOptions.find(
-                                (customer) => customer.value === partyId
-                              )?.label ?? "Walk-in customer",
-                          },
-                          {
-                            label: "Lines",
-                            value:
-                              lines.length === 0
-                                ? "Empty cart"
-                                : `${lines.length} line${lines.length === 1 ? "" : "s"}`,
-                          },
-                          ...lines
-                            .filter(
-                              (
-                                line
-                              ): line is Extract<
-                                CartLine,
-                                { kind: "accessory" }
-                              > =>
-                                line.kind === "accessory" &&
-                                Boolean(line.conversion)
-                            )
-                            .map((line) => ({
-                              label: `Conversion · ${line.label}`,
-                              value: `${line.conversion!.transaction_quantity} ${line.transaction_unit_symbol} → ${line.conversion!.stock_quantity} ${line.base_unit_symbol ?? "stock"}`,
-                            })),
-                          {
-                            label: "Subtotal",
-                            value: draftGross ? (
-                              <MoneyText value={draftGross} />
-                            ) : (
-                              "—"
-                            ),
-                          },
-                          ...(chargeAmounts?.serviceCharge
-                            ? [
-                                {
-                                  label: `Service charge ${plainPercent(shopServiceChargePercent ?? "")}%`,
-                                  value: (
-                                    <MoneyText
-                                      value={chargeAmounts.serviceCharge}
-                                    />
-                                  ),
-                                },
-                              ]
-                            : []),
-                          ...(chargeAmounts?.tip
-                            ? [
-                                {
-                                  label: "Tip",
-                                  value: (
-                                    <MoneyText value={chargeAmounts.tip} />
-                                  ),
-                                },
-                              ]
-                            : []),
-                          {
-                            label: "Total",
-                            value: draftNet ? (
-                              <MoneyText value={draftNet} />
-                            ) : (
-                              "—"
-                            ),
-                          },
-                          {
-                            label: "Payment total",
-                            value: tenderTotal ? (
-                              <MoneyText value={tenderTotal} />
-                            ) : (
-                              "Check the payment amounts"
-                            ),
-                          },
-                          ...paymentReviewItems,
-                          {
-                            label: "Payment matches total",
-                            value:
-                              draftNet &&
-                              tenderTotal &&
-                              moneyEqual(draftNet, tenderTotal) ? (
-                                <Badge variant="secondary">Yes</Badge>
-                              ) : (
-                                <Badge variant="outline">Not yet</Badge>
-                              ),
-                          },
-                        ]
-                      }
-                      warning={
-                        !attemptedReview && !canPost ? (
-                          <p className="text-sm text-muted-foreground">
-                            {!periodId
-                              ? "Choose an open accounting period before completing the sale. "
-                              : null}
-                            {lines.length === 0
-                              ? "Add at least one line before completing the sale. "
-                              : null}
-                            {draftNet &&
-                            tenderTotal &&
-                            !moneyEqual(draftNet, tenderTotal)
-                              ? "Payment must match the total. "
-                              : null}
-                            {hasOnAccount && !partyId
-                              ? "Customer required for on-account sale."
-                              : null}
-                          </p>
-                        ) : undefined
-                      }
+                    <SellPostingReview
+                      attemptedReview={attemptedReview}
+                      reviewDate={transactionDate.reviewDate}
+                      openPeriodOptions={openPeriodOptions}
+                      periodId={periodId}
+                      reviewPeriodLabel={reviewPeriodLabel}
+                      customerOptions={customerOptions}
+                      partyId={partyId}
+                      lines={lines}
+                      draftGross={draftGross}
+                      chargeAmounts={chargeAmounts}
+                      serviceChargePercent={shopServiceChargePercent}
+                      draftNet={draftNet}
+                      tenderTotal={tenderTotal}
+                      paymentReviewItems={paymentReviewItems}
+                      canPost={canPost}
+                      hasOnAccount={hasOnAccount}
                     />
                     {!uncertain &&
                     !promotionReviewRequired &&
