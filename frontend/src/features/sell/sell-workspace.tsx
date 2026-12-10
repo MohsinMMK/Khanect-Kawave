@@ -154,7 +154,6 @@ import {
 } from "@/lib/settlement"
 import type {
   DocumentView,
-  OptionGroup,
   OrderType,
   Party,
   PosQuickKey,
@@ -176,7 +175,6 @@ import {
   productOptionGroups,
   withChangedOptions,
   withOptionsPrice,
-  type AddonDraft,
   type CartLineOption,
 } from "./item-options"
 import { SellAddonPanel } from "./sell-addon-panel"
@@ -215,6 +213,7 @@ import {
 } from "./scale-label-scan"
 import { useAccessoryDraft, type ScaleLabelDraft } from "./use-accessory-draft"
 import { useServiceDraft } from "./use-service-draft"
+import { useAddonsPanel, type AddonsOpen } from "./use-addons-panel"
 import { useSalePosting } from "./use-sale-posting"
 import { promotionPreviewQueryRoot, useSaleTotals } from "./use-sale-totals"
 import {
@@ -326,37 +325,6 @@ type SaleEntryKind = "device" | "accessory" | "service"
  * so adding asks nothing more unless the menu now needs a choice.
  */
 type QuickKeyPreset = { options: CartLineOption[]; quantity?: string }
-/**
- * An open add-on panel (owner decision, 4 Dec 2026): under a card's row, at
- * the top of the page for a quick key or the item form, or inside a cart
- * line to change its add-ons. Only one is open; `cancel` settles whoever is
- * waiting for it, `confirm` adds.
- */
-type AddonsOpen = {
-  token: number
-  place: "card" | "page" | "line"
-  productId: string
-  /** The card whose panel is open: a product's id, or a key's card id. */
-  cardId?: string
-  /** The cart line a line's panel changes. */
-  lineKey?: string
-  /** Why the line's last save was refused. */
-  message?: string | null
-  title: string
-  basePrice: string | null
-  groups: OptionGroup[]
-  draft: AddonDraft
-  withQuantity: boolean
-  confirm: (options: CartLineOption[], quantity: string) => void
-  cancel: () => void
-  /**
-   * A key the panel adds: tapped again on Add, so the add reads the customer
-   * and the cart as they are then, not as they were when the panel opened.
-   */
-  quickKey?: PosQuickKey
-  /** Whether the panel has taken focus since it opened. */
-  focused: boolean
-}
 type SaleEntry = {
   kind: SaleEntryKind
   /** A device item whose card was tapped: the form lists only its units. */
@@ -856,50 +824,14 @@ export function SellWorkspace({
       ),
     [variants.data, cardAddons]
   )
-  const [addons, setAddons] = useState<AddonsOpen | null>(null)
-  const addonsRef = useRef<AddonsOpen | null>(null)
-  const addonsToken = useRef(0)
-  /** The open panel has taken focus, so drawn again it does not. */
-  const markAddonsFocused = useCallback(() => {
-    const current = addonsRef.current
-    if (!current || current.focused) return
-    const next = { ...current, focused: true }
-    addonsRef.current = next
-    setAddons(next)
-  }, [])
-  /**
-   * Opens a panel (closing any other, whose waiter hears a cancel) or with
-   * null closes the open one. `settled` closes without a cancel, after an
-   * add.
-   */
-  function showAddons(
-    next: Omit<AddonsOpen, "token" | "focused"> | null,
-    settled = false
-  ) {
-    const previous = addonsRef.current
-    addonsToken.current += 1
-    const opened = next
-      ? { ...next, token: addonsToken.current, focused: false }
-      : null
-    addonsRef.current = opened
-    setAddons(opened)
-    if (previous && !settled) previous.cancel()
-    // Closing a card's or line's panel puts the keyboard back on its
-    // chevron, unless something else (another panel, the cart) has taken it
-    // meanwhile.
-    const toggle =
-      previous?.place === "card"
-        ? `sell-addons-toggle-${previous.cardId}`
-        : previous?.place === "line"
-          ? `sell-line-addons-toggle-${previous.lineKey}`
-          : null
-    if (!next && toggle)
-      requestAnimationFrame(() => {
-        const active = document.activeElement
-        if (active && active !== document.body && active.isConnected) return
-        document.getElementById(toggle)?.focus({ preventScroll: true })
-      })
-  }
+  const {
+    addons,
+    setAddons,
+    addonsRef,
+    markAddonsFocused,
+    showAddons,
+    changeAddonDraft,
+  } = useAddonsPanel()
   /**
    * A panel's Add: closes it, then adds (`add`, else its key) or answers its
    * waiting form. While the cart is changing it stays open and says so, so
@@ -925,15 +857,6 @@ export function SellWorkspace({
     else if (open.quickKey) tapQuickKey(open.quickKey, { options, quantity })
     else open.confirm(options, quantity)
   }
-  function changeAddonDraft(draft: AddonDraft) {
-    const current = addonsRef.current
-    if (!current) return
-    const next = { ...current, draft, message: null }
-    addonsRef.current = next
-    setAddons(next)
-  }
-  // Leaving Sell answers a waiting form with a cancel.
-  useEffect(() => () => addonsRef.current?.cancel(), [])
   // The committed cart, read after an await so a slow add never works from
   // the cart as it was when the add started.
   const committedLines = useRef<CartLine[]>(lines)
