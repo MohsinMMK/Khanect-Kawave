@@ -72,7 +72,6 @@ Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead s
 
 | Wave | Work |
 | --- | --- |
-| 0.1 | Split `sell-workspace.tsx` and `app-shell.tsx` (SELL-2, SHELL-2). Move code only; tests and screenshots unchanged |
 | 0.2 | One business definition: a test of today's switches first; `domain/business_type.rs` takes the defaults and locks from `domain/settings.rs` (device check becomes "any type that locks tracking off"); the API sends resolved switches and the type list; `lib/business-type.ts` with one `useShop()` replaces the defaults in `settings-query.ts`, `shell-nav.ts` (`canAccessDestination`) and `getting-started-guide.tsx`. Until settings load, normal features show, and delivery and tables stay hidden. Guard test; product.md and DESIGN.md stop saying phone shops |
 | 0.3 | Room to grow: raise the tenant pool limits (PERF-5, check the database limit first), security headers (BE-17), secret scanning, dependency alerts |
 | 1.1 | Migration 0127. Add `cafe`; starter data once in `business_setup.rs::save_with_access`; a later type change touches no records and keeps the owner's switches (`settings.rs` resets them today); refuse warranties on the server when off (WAR-2) |
@@ -198,7 +197,6 @@ Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead s
 | BE-20 | Simplify follow-ups: `PATCH /api/variants/{id}/base-unit` and `GET /api/inventory/lot-alerts` have no screen caller, but live tests still call them, so removing them means moving those tests first; an item has no image count cap; a few draft and held-cart helpers stay separate because their types differ |
 | MON-3 | Split `MoneyWorkspace` (about 2,360 lines) into one component per task |
 | CAT-5 | Split `catalog-workspace.tsx` per register (filters, columns, download) behind one URL model |
-| SELL-2 | `sell-workspace.tsx` is still about 4,240 lines: the entry forms, scan fields, checkout sections, dialogs and table service have their own files, while the sale's flows, the layout of the cart and payment steps and the held-sales list are still in `SellWorkspace` |
 | SELL-1 | The New sale device finder needs partial IMEI/serial search: `/api/devices/page` matches `imei` and `serial` exactly (see BE-13, FU-03) |
 | EDT-1 | One shared document editor shell for New invoice and quote editing (header, More details latch, draft handoff, conflict dialog, autosave flush), from the two copies in `invoice-editor-page.tsx` and `quote-editor-page.tsx` |
 | FE-1 | Frontend shared pieces: workspaces repeat the `?create=true` request guard (a `useDeferredRequest(ready, run)` hook once each area accepts the rerun change); ⌘K handlers repeat per page; `useBusinessToday` does not read the business date again after midnight while a screen stays open; report presets are fetched twice when a report opens |
