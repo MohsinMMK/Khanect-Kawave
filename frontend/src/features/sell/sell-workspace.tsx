@@ -28,7 +28,6 @@ import { ErrorAlert } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Toggle } from "@/components/ui/toggle"
-import { Spinner } from "@/components/ui/spinner"
 import {
   fetchCashSessions,
   fetchParties,
@@ -42,13 +41,7 @@ import {
 import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
-import {
-  addMoney,
-  moneyEqual,
-  moneyPositive,
-  subMoney,
-  zeroMoney,
-} from "@/lib/money"
+import { addMoney, moneyEqual, subMoney, zeroMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { settingsQueryOptions, useShopCapabilities } from "@/lib/settings-query"
 import { STALE } from "@/lib/query-policy"
@@ -110,9 +103,7 @@ import { useCartBeside } from "./use-cart-beside"
 import { SellSalePanes } from "./sell-sale-panes"
 import {
   salePaymentDraft,
-  salePaymentLabels,
   saleSentReasons,
-  saleTillLabel,
   type SaleAppliedPayment,
 } from "./sale-payments"
 import { useSaleShortcuts } from "./use-sale-shortcuts"
@@ -122,7 +113,6 @@ import { heldCartContent, resumeHeldCart } from "./held-cart-content"
 import { tableTitle } from "./kitchen-note"
 import { printKitchenTickets } from "./kitchen-ticket"
 import { useHeldCart, heldCartConflict } from "./use-held-cart"
-import { HeldCartsList } from "./held-carts-list"
 import { useHeldCartPages } from "./use-held-cart-pages"
 import { type SaleEntry, type SaleEntryKind } from "./sale-entry"
 import { useSaleDetails } from "./use-sale-details"
@@ -145,6 +135,11 @@ import { useSaleLineEdits } from "./use-sale-line-edits"
 import { useSaleItemEntry } from "./use-sale-item-entry"
 import { useQuickKeys } from "./use-quick-keys"
 import { useSellAddonPanels } from "./use-sell-addon-panels"
+import { SellHeldList } from "./sell-held-list"
+import {
+  saleBlockedReason,
+  salePaymentReviewItems,
+} from "./sale-payment-review"
 
 export function SellWorkspace({
   open,
@@ -947,55 +942,29 @@ export function SellWorkspace({
     (total, payment) => addMoney(total, payment.change ?? zeroMoney()),
     zeroMoney()
   )
-  const reviewBlockedReason = discountError
-    ? "Fix the manual discount under More details to complete the sale."
-    : checkoutPending
-      ? "Finish the current sale action before continuing."
-      : canPost
-        ? null
-        : !periodId || periodUnavailable
-          ? "Choose an open period under More details to continue."
-          : !transactionDate.canPost
-            ? "Check the date under More details before continuing."
-            : postingSettlement.cash.trim() && cash.isFetching
-              ? "Refreshing open tills…"
-              : cashTillSelectionMissing
-                ? "Choose a till above to continue."
-                : hasOnAccount && !partyId
-                  ? "Choose a customer for the on-account payment."
-                  : paymentForReview === null
-                    ? "Check the amount paid, cash handed over and card reference."
-                    : promotionPreview.isPending || !cartSettled
-                      ? "Checking the sale total…"
-                      : "Check the items and match payments to the amount due before continuing."
+  const reviewBlockedReason = saleBlockedReason({
+    discountError: Boolean(discountError),
+    checkoutPending,
+    canPost,
+    periodId,
+    periodUnavailable,
+    dateCanPost: transactionDate.canPost,
+    refreshingTills: Boolean(postingSettlement.cash.trim()) && cash.isFetching,
+    cashTillSelectionMissing,
+    hasOnAccount,
+    partyId,
+    paymentReady: paymentForReview !== null,
+    checkingTotal: promotionPreview.isPending || !cartSettled,
+  })
   const selectedTill = cash.data?.find(
     (session) => session.id === settlement.cash_session_id
   )
-  const reviewPayments: Omit<SaleAppliedPayment, "id">[] = pendingPayment
-    ? [...appliedPayments, pendingPayment]
-    : appliedPayments
-  const reviewChangeDue = reviewPayments.reduce(
-    (total, payment) => addMoney(total, payment.change ?? zeroMoney()),
-    zeroMoney()
-  )
-  const paymentReviewItems = [
-    ...reviewPayments.map((payment, index) => ({
-      label: `Payment ${index + 1} · ${salePaymentLabels[payment.method]}`,
-      value: (
-        <>
-          <MoneyText value={payment.amount} />
-          {payment.method === "cash"
-            ? ` · ${selectedTill ? saleTillLabel(selectedTill) : settlement.cash_session_id ? "Selected till unavailable" : "No till selected"}`
-            : payment.method === "card" && settlement.terminal_reference.trim()
-              ? ` · ${settlement.terminal_reference.trim()}`
-              : ""}
-        </>
-      ),
-    })),
-    ...(moneyPositive(reviewChangeDue)
-      ? [{ label: "Change", value: <MoneyText value={reviewChangeDue} /> }]
-      : []),
-  ]
+  const paymentReviewItems = salePaymentReviewItems({
+    appliedPayments,
+    pendingPayment,
+    selectedTill,
+    settlement,
+  })
 
   function applyNextPayment() {
     if (!pendingPayment || !nextSettlement) return
@@ -1472,37 +1441,20 @@ export function SellWorkspace({
             </Button>
           }
         >
-          {resumeError ? (
-            <>
-              <ErrorAlert error={resumeError} />
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setResumeError(null)
-                  void heldPages.refetch()
-                }}
-              >
-                Reload held sales
-              </Button>
-            </>
-          ) : null}
-          {resumePending ? (
-            <p role="status" className="flex items-center gap-2">
-              <Spinner />
-              Opening held sale…
-            </p>
-          ) : null}
-          <HeldCartsList
+          <SellHeldList
+            resumeError={resumeError}
+            resumePending={resumePending}
+            onReload={() => {
+              setResumeError(null)
+              void heldPages.refetch()
+            }}
             booksRole={booksRole}
             tables={tableService}
             locked={checkoutPending}
             isLocked={heldActionsLocked}
             onResume={requestResume}
-            activeId={held.active?.id}
-            activeVersion={held.active?.version}
-            onDiscarded={(id) => {
-              if (id === held.active?.id) onStartAnother()
-            }}
+            active={held.active}
+            onActiveDiscarded={onStartAnother}
           />
         </SellPageSurface>
         {resumeConfirmation}
