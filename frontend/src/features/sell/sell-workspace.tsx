@@ -41,7 +41,7 @@ import {
   type KeyboardEvent,
 } from "react"
 import { flushSync } from "react-dom"
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
+import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Add01Icon,
   ArrowDown01Icon,
@@ -52,10 +52,7 @@ import {
   CircleQuestionMarkIcon,
   Invoice01Icon,
   KeyboardIcon,
-  Motorbike01Icon,
   PauseIcon,
-  Restaurant01Icon,
-  ShoppingBag01Icon,
   ShoppingCart01Icon,
 } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -170,7 +167,7 @@ import {
 } from "./item-options"
 import { SellAddonPanel } from "./sell-addon-panel"
 import { SellQuickKeys } from "./sell-quick-keys"
-import { SellTablePicker } from "./sell-table-picker"
+import { SellTableService } from "./sell-table-service"
 import {
   accessoryLineAtPrice,
   ARCHIVED_PRODUCT_ITEM_MESSAGE,
@@ -210,7 +207,6 @@ import { useSalePosting } from "./use-sale-posting"
 import { promotionPreviewQueryRoot, useSaleTotals } from "./use-sale-totals"
 import {
   buildSaleCommand,
-  MAX_SALE_GUESTS,
   parseSaleGuests,
   saleService,
   clearResolvedRepeats,
@@ -240,8 +236,7 @@ import { SaleDeviceFinder } from "./sale-device-finder"
 import { DeviceSalePreview } from "./device-sale-preview"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { variantTitle } from "@/features/sales-documents/use-item-lookup"
-import { CountStepper, QuantityStepper } from "@/components/quantity-stepper"
-import { SegmentedChoice } from "@/components/segmented-choice"
+import { QuantityStepper } from "@/components/quantity-stepper"
 import { SaleCustomerBalance } from "./sale-customer-balance"
 import { SaleChargeFields } from "./sale-charge-fields"
 import { SaleSplitBill } from "./sale-split-bill"
@@ -296,7 +291,6 @@ import { tableTitle } from "./kitchen-note"
 import {
   kitchenTicketChanges,
   printKitchenTickets,
-  ORDER_TYPE_LABELS,
   printKitchenTicket,
 } from "./kitchen-ticket"
 import { useHeldCart, heldCartConflict } from "./use-held-cart"
@@ -330,13 +324,6 @@ const ORDER_TYPES_SHOWN: readonly OrderType[] = [
   "takeaway",
   "delivery",
 ]
-
-/** The order tiles' icons, above their words. */
-const ORDER_TYPE_ICONS: Readonly<Record<OrderType, IconSvgElement>> = {
-  dine_in: Restaurant01Icon,
-  takeaway: ShoppingBag01Icon,
-  delivery: Motorbike01Icon,
-}
 
 export function SellWorkspace({
   open,
@@ -4529,115 +4516,35 @@ export function SellWorkspace({
           cart={
             <div className="flex min-w-0 flex-col gap-4">
               {checkoutStep === 0 && tableService ? (
-                <div className="flex min-w-0 flex-col gap-3">
-                  {/* Dine in, Takeaway, Delivery as tiles, icon over word
-                      (owner direction, 5 Dec 2026). */}
-                  <SegmentedChoice
-                    label="Order"
-                    size="tile"
-                    fill
-                    value={orderType}
-                    options={orderTypes.map((type) => ({
-                      value: type,
-                      text: ORDER_TYPE_LABELS[type],
-                      icon: ORDER_TYPE_ICONS[type],
-                      disabled: held.pending || resumePending,
-                    }))}
-                    onValueChange={(value) => {
-                      const next = orderTypes.find((type) => type === value)
-                      if (!next) return
-                      if (next !== "delivery") switchChannel(null)
-                      setOrderType(next)
-                    }}
-                  />
-                  {orderType === "delivery" && channelsOffered.length ? (
-                    <Field>
-                      <FieldLabel htmlFor="sell-channel">
-                        Delivered by
-                      </FieldLabel>
-                      <AppSelect
-                        id="sell-channel"
-                        value={saleChannel?.id ?? ""}
-                        placeholder="Choose"
-                        clearLabel="No app"
-                        disabled={held.pending || resumePending}
-                        options={channelsOffered.map((channel) => ({
-                          value: channel.id,
-                          label: channel.name,
-                        }))}
-                        onChange={(value) =>
-                          switchChannel(
-                            channelsOffered.find(
-                              (channel) => channel.id === value
-                            ) ?? null
-                          )
-                        }
-                      />
-                    </Field>
-                  ) : null}
-                  {orderType === "dine_in" || tableLabel ? (
-                    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_8rem] items-end gap-3">
-                      <Field className="min-w-0">
-                        <FieldLabel htmlFor="sell-table-label">
-                          Table
-                        </FieldLabel>
-                        <SellTablePicker
-                          id="sell-table-label"
-                          value={tableLabel}
-                          disabled={held.pending || resumePending}
-                          openOrders={openTableOrders}
-                          onOpen={() => void heldPages.refetch()}
-                          onChange={setTableLabel}
-                        />
-                      </Field>
-                      {orderType === "dine_in" ? (
-                        <Field>
-                          <FieldLabel id="sell-guests-label">Guests</FieldLabel>
-                          <CountStepper
-                            label="Guests"
-                            counts
-                            size="field"
-                            removes={false}
-                            min={0}
-                            count={guests || "–"}
-                            disabled={held.pending || resumePending}
-                            onStep={(direction) =>
-                              setGuests((current) => {
-                                const next = (Number(current) || 0) + direction
-                                return next < 1
-                                  ? ""
-                                  : String(Math.min(next, MAX_SALE_GUESTS))
-                              })
-                            }
-                          />
-                        </Field>
-                      ) : null}
-                    </div>
-                  ) : null}
-                  {kitchenSent.length ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="self-start"
-                      disabled={held.pending || resumePending}
-                      onClick={() =>
-                        void printKitchenTicket({
-                          changes: kitchenTicketChanges([], kitchenSent),
-                          tableLabel,
-                          orderType,
-                          title: "Kitchen · reprint",
-                          customerName: partyId
-                            ? customerOptions.find(
-                                (customer) => customer.value === partyId
-                              )?.label
-                            : undefined,
-                        })
-                      }
-                    >
-                      Reprint ticket
-                    </Button>
-                  ) : null}
-                </div>
+                <SellTableService
+                  disabled={held.pending || resumePending}
+                  orderType={orderType}
+                  orderTypes={orderTypes}
+                  onOrderTypeChange={setOrderType}
+                  channelsOffered={channelsOffered}
+                  saleChannel={saleChannel}
+                  switchChannel={switchChannel}
+                  tableLabel={tableLabel}
+                  onTableLabelChange={setTableLabel}
+                  openTableOrders={openTableOrders}
+                  onTablesOpen={() => void heldPages.refetch()}
+                  guests={guests}
+                  setGuests={setGuests}
+                  canReprint={kitchenSent.length > 0}
+                  onReprint={() =>
+                    void printKitchenTicket({
+                      changes: kitchenTicketChanges([], kitchenSent),
+                      tableLabel,
+                      orderType,
+                      title: "Kitchen · reprint",
+                      customerName: partyId
+                        ? customerOptions.find(
+                            (customer) => customer.value === partyId
+                          )?.label
+                        : undefined,
+                    })
+                  }
+                />
               ) : null}
               {checkoutStep === 0 && partyId ? (
                 <div className="flex min-w-0 items-center justify-between gap-3">
