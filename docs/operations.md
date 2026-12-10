@@ -126,12 +126,12 @@ Every automatic deploy takes a pre-release backup, and `khanect-kawave-backup` k
 Every CI job runs on a fresh GitHub-hosted `ubuntu-24.04` runner. No CI job runs on the VPS or the owner's Mac.
 
 - Ubuntu 24.04 is the VPS's release, so the release binaries built there use the same glibc (2.39) and run on the VPS.
-- Each job installs its own tools: Rust 1.99.1 from `dtolnay/rust-toolchain`; pnpm (from `packageManager`) and Node (from `frontend/.node-version`) from `pnpm/setup`; a prebuilt `cargo-audit` from `taiki-e/install-action`. Docker and Google Chrome (`/opt/google/chrome/chrome`) come with the runner image; the integration job fails first if Chrome is missing or a symlink.
+- Each job installs its own tools: Rust 1.99.1 from `dtolnay/rust-toolchain`; pnpm (from `packageManager`) and Node (from `frontend/.node-version`) from `pnpm/setup`; a prebuilt `cargo-audit` from `taiki-e/install-action`. Docker and Google Chrome (`/opt/google/chrome/chrome`) come with the runner image; each integration shard fails first if Chrome is missing or a symlink.
 - Caches: Rust build output (`Swatinem/rust-cache`) and the pnpm store. Only `main` saves them; pull requests restore `main`'s and save nothing. GitHub keeps 10 GB per repository and evicts the least recently used.
 - Jobs hand build outputs to each other only as artifacts of the same run: `frontend-dist-<sha>` and `release-binaries-<sha>` (kept a day), and the release `kawave-linux-<sha>` (30 days), which the [automatic deployer](#automatic-deploys) downloads from GitHub. Nothing stays on a runner between jobs.
 - Jobs get only the run's own `GITHUB_TOKEN`, read-only (`plan` may also read Actions runs), and checkouts do not keep it in the repository's git config (`persist-credentials: false`). No job receives production credentials or reaches the VPS.
 - Third-party actions are pinned to full commit SHAs; Dependabot proposes updates weekly in one pull request ([development](development.md#ci-workflow)).
-- While the repository is private, hosted runners have 2 CPUs and 7 GB and use the account's monthly Actions minutes, so batch pushes. Public repositories get 4 CPUs and 16 GB with free minutes. The workflow reads `nproc` and available memory: with 12 GiB or more the test builds use every CPU and the integration job runs three lanes; on smaller runners it builds one crate at a time with the default two lanes.
+- While the repository is private, hosted runners have 2 CPUs and 7 GB and use the account's monthly Actions minutes, so batch pushes. Public repositories get 4 CPUs and 16 GB with free minutes. The workflow reads `nproc` and available memory: with 12 GiB or more the test builds use every CPU and each integration shard runs three lanes; on smaller runners it builds one crate at a time with the default two lanes.
 
 ### Manual release
 

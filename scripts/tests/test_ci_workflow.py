@@ -2,6 +2,7 @@
 release that moves its build outputs between runners as GitHub artifacts."""
 
 import importlib.util
+import json
 import re
 from pathlib import Path
 import unittest
@@ -32,8 +33,13 @@ def steps(block):
     return re.split(r"\n(?=      - )", block.split("\n    steps:\n", 1)[1])
 
 
-def ci_shards():
-    spec = importlib.util.spec_from_file_location("ci_shards", ROOT / "scripts/ci-shards.py")
+def matrix(block, key):
+    """The literal numbers a job's matrix runs."""
+    return [int(value) for value in re.search(rf"\n        {key}: \[([\d, ]+)\]\n", block).group(1).split(", ")]
+
+
+def load_script(name):
+    spec = importlib.util.spec_from_file_location(name.removesuffix(".py").replace("-", "_"), ROOT / "scripts" / name)
     loaded = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(loaded)
     return loaded
@@ -41,11 +47,11 @@ def ci_shards():
 
 class HostedWorkflowTests(unittest.TestCase):
     def test_check_names_and_triggers_stay_stable(self):
-        self.assertEqual(list(JOBS), ["plan", "backend", "frontend", "python", "security", "integration",
-                                      "verify", "release-build", "release"])
+        self.assertEqual(list(JOBS), ["plan", "backend", "frontend", "frontend-tests", "python", "security",
+                                      "integration", "verify", "release-build", "release"])
         for trigger in ("push:", "pull_request:", "merge_group:", "workflow_dispatch:"):
             self.assertIn(f"\n  {trigger}", WORKFLOW)
-        self.assertIn("needs: [plan, backend, frontend, python, security, integration]", JOBS["verify"])
+        self.assertIn("needs: [plan, backend, frontend, frontend-tests, python, security, integration]", JOBS["verify"])
         self.assertIn("if: always()", JOBS["verify"])
 
     def test_every_job_runs_on_a_github_hosted_runner(self):
@@ -59,17 +65,20 @@ class HostedWorkflowTests(unittest.TestCase):
         for lane in ("backend-format", "backend-lint"):
             self.assertIn(f"run: bash scripts/ci-checks.sh {lane}\n", backend)
         # The test step is a script: it guards CARGO_BUILD_JOBS, then runs the lane as its last line.
-        self.assertTrue(backend.endswith("\n          bash scripts/ci-checks.sh backend-test\n"))
+        tests, checked = steps(backend)[-2:]
+        self.assertTrue(tests.endswith("\n          bash scripts/ci-checks.sh backend-test"))
+        # Last, on the tests just compiled: the targets the integration shards leave out.
+        self.assertTrue(checked.endswith("\n        run: python3 scripts/ci-shards.py check-inventory\n"))
         self.assertIn("timeout-minutes: 20\n", backend)
 
     def test_test_builds_fit_the_runner_memory(self):
         library = "run: cargo build --locked --lib --manifest-path backend/Cargo.toml\n"
         for name, step in (("backend", "bash scripts/ci-checks.sh backend-test"),
-                           ("integration", "python3 scripts/ci-shards.py prepare")):
+                           ("integration", "python3 scripts/ci-shards.py prepare --library-only")):
             block = JOBS[name]
-            self.assertIn(library, block, name)
             test_step = block.index(step)
-            self.assertLess(block.index(library), test_step, name)
+            if name == "backend":  # Its bin tests need the library as well as the library's own tests.
+                self.assertLess(block.index(library), test_step, name)
             # Only the test compile is guarded: serial below 12 GiB available, otherwise cargo's default.
             self.assertIn(SERIAL_GUARD, block[block.rindex("- name:", 0, test_step):test_step], name)
             self.assertNotIn("CARGO_BUILD_JOBS: ", block, name)
@@ -78,7 +87,7 @@ class HostedWorkflowTests(unittest.TestCase):
 
     def test_integration_lanes_scale_with_the_runner(self):
         block = JOBS["integration"]
-        step = block[block.index("- name: Run every selected exact integration test"):]
+        step = block[block.index("- name: Run this shard's selected exact integration tests"):]
         step = step[:step.index("- name: Preserve owned renderer evidence")]
         self.assertIn('if [ "$(nproc)" -ge 4 ] && [ "${mem_kb:-0}" -ge 12582912 ]; then export KAWAVE_INTEGRATION_LANES=3; fi', step)
         self.assertIn("Integration lanes:", step)
@@ -89,7 +98,7 @@ class HostedWorkflowTests(unittest.TestCase):
 
     def test_postgres_image_is_prefetched_and_matches_the_lanes(self):
         pulled = re.findall(r"docker pull -q (\S+) >/dev/null 2>&1 &", JOBS["integration"])
-        self.assertEqual(pulled, [ci_shards().POSTGRES_IMAGE])
+        self.assertEqual(pulled, [load_script("ci-shards.py").POSTGRES_IMAGE])
         self.assertIn("(docker pull", JOBS["integration"])  # backgrounded in a subshell
 
     def test_every_action_is_pinned_to_a_full_commit(self):
@@ -112,7 +121,7 @@ class HostedWorkflowTests(unittest.TestCase):
     def test_checkouts_keep_no_credentials(self):
         checkouts = [step for block in JOBS.values() for step in steps(block) if "actions/checkout@" in step]
         self.assertEqual(len(checkouts), WORKFLOW.count("actions/checkout@"))
-        self.assertEqual(len(checkouts), 9)
+        self.assertEqual(len(checkouts), 10)
         for step in checkouts:
             self.assertIn("persist-credentials: false", step)
         self.assertEqual(WORKFLOW.count("persist-credentials: false"), len(checkouts))
@@ -121,20 +130,53 @@ class HostedWorkflowTests(unittest.TestCase):
         for name in ("python", "security"):
             self.assertNotIn("needs:", JOBS[name], name)
             self.assertNotIn("needs.plan", JOBS[name], name)
-        self.assertIn("needs: [plan, backend, frontend, python, security, integration]", JOBS["verify"])
+        self.assertIn("needs: [plan, backend, frontend, frontend-tests, python, security, integration]", JOBS["verify"])
         for name in ("python", "security"):
             self.assertIn(f'"{name}": {{"result": "${{{{ needs.{name}.result }}}}"}}', JOBS["verify"])
-        gate = (ROOT / "scripts/ci-gate.py").read_text()
-        self.assertIn('expected = {"plan", "backend", "frontend", "python", "security", "integration"}', gate)
+
+    def test_gate_waits_for_every_check(self):
+        """The jobs `verify` needs, the results it hands over and the jobs the gate expects are one list, and
+        each job runs exactly when the plan flag the gate reads for it is set."""
+        flags = load_script("ci-gate.py").JOB_FLAGS
+        wanted = ["plan", *flags]
+        needs = re.search(r"\n    needs: \[([^\]]+)\]", JOBS["verify"]).group(1).split(", ")
+        handed = re.findall(r'"([\w-]+)": \{"result": "\$\{\{ needs\.([\w-]+)\.result \}\}"\}', JOBS["verify"])
+        self.assertEqual(needs, wanted)
+        self.assertEqual(handed, [(name, name) for name in wanted])
+        self.assertEqual([name for name in JOBS if name not in ("verify", "release-build", "release")], wanted)
+        for name, flag in flags.items():
+            condition = re.search(r"\n    if: (.*)", JOBS[name])
+            if name in ("python", "security"):  # Always selected.
+                self.assertIsNone(condition, name)
+            else:
+                self.assertEqual(condition.group(1), f"needs.plan.outputs.{flag} == 'true'", name)
+        self.assertNotIn("continue-on-error", "".join(JOBS[name] for name in wanted))
 
     def test_job_time_limits(self):
         limits = {name: int(re.search(r"\n    timeout-minutes: (\d+)", block).group(1)) for name, block in JOBS.items()}
-        self.assertEqual(limits, {"plan": 5, "backend": 20, "frontend": 20, "python": 5, "security": 20,
-                                  "integration": 35, "verify": 5, "release-build": 25, "release": 15})
+        self.assertEqual(limits, {"plan": 5, "backend": 20, "frontend": 20, "frontend-tests": 20, "python": 5,
+                                  "security": 20, "integration": 35, "verify": 5, "release-build": 25, "release": 15})
 
     def test_plan_has_no_matrix_output(self):
-        self.assertNotIn("matrix", WORKFLOW)
+        self.assertNotIn("fromJSON", WORKFLOW)
         self.assertNotIn("matrix", (ROOT / "scripts/ci-plan.py").read_text())
+
+    def test_shards_cover_every_test(self):
+        """A matrix that misses a part would leave its tests out of a passing run."""
+        self.assertEqual([name for name, block in JOBS.items() if "matrix:" in block], ["frontend-tests", "integration"])
+        shards = json.loads((ROOT / "scripts/ci-integration-shards.json").read_text())["shards"]
+        integration = JOBS["integration"]
+        self.assertEqual(matrix(integration, "shard"), [shard["index"] for shard in shards])
+        self.assertIn("ci-shards.py run-lanes --shard ${{ matrix.shard }} ", integration)
+        self.assertIn("renderer-evidence-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.shard }}\n", integration)
+        frontend = JOBS["frontend-tests"]
+        parts = int(re.search(r"ci-checks\.sh frontend-tests \$\{\{ matrix\.part \}\}/(\d+)\n", frontend).group(1))
+        self.assertEqual(matrix(frontend, "part"), list(range(1, parts + 1)))
+        for block in (integration, frontend):
+            self.assertIn("fail-fast: false", block)
+            self.assertNotRegex(block, r"(?m)^\s+(exclude|include|max-parallel):")
+        # The rest of the frontend checks, so the two jobs together run the whole lane.
+        self.assertIn("run: bash scripts/ci-checks.sh frontend-checks\n", JOBS["frontend"])
 
     def test_least_privilege(self):
         self.assertIn("permissions:\n  contents: read\n", WORKFLOW)
@@ -146,6 +188,7 @@ class HostedWorkflowTests(unittest.TestCase):
             self.assertIn("Swatinem/rust-cache@", JOBS[name], name)
             self.assertIn("save-if: ${{ github.ref == 'refs/heads/main' }}", JOBS[name], name)
         self.assertIn("save-cache: ${{ github.ref == 'refs/heads/main' }}", JOBS["frontend"])
+        self.assertIn("save-cache: false\n", JOBS["frontend-tests"])
 
     def test_no_runner_machine_state_is_shared(self):
         for retired in ("kawave-ci-handoff", "ci-runner.py", "$HOME", "nice ", "runs_on"):

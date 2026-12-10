@@ -282,8 +282,8 @@ class GateTests(unittest.TestCase):
     @staticmethod
     def needs(plan):
         return {"plan": {"result": "success"}, **{
-            key: {"result": "success" if plan[key] else "skipped"}
-            for key in ("backend", "frontend", "python", "security", "integration")
+            job: {"result": "success" if plan[flag] else "skipped"}
+            for job, flag in gate.JOB_FLAGS.items()
         }}
 
     def test_selected_success_and_intentional_skips(self):
@@ -295,7 +295,8 @@ class GateTests(unittest.TestCase):
 
     def test_failure_cancel_missing_classifier_unexpected_skip_and_trusted_downgrade(self):
         plan = planner.classify([], trusted=True)
-        for job in ("plan", "backend", "frontend", "python", "security", "integration"):
+        self.assertEqual(list(gate.JOB_FLAGS), ["backend", "frontend", "frontend-tests", "python", "security", "integration"])
+        for job in ("plan", *gate.JOB_FLAGS):
             for outcome in ("failure", "cancelled", "skipped"):
                 with self.subTest(job=job, outcome=outcome):
                     needs = self.needs(plan)
@@ -338,8 +339,8 @@ class GateTests(unittest.TestCase):
         workflow = (planner.ROOT / ".github/workflows/verify.yml").read_text()
         self.assertNotIn("toJSON(needs)", workflow)
         template = workflow.split("CI_NEEDS_JSON: >-\n", 1)[1].split("\n      CI_EVENT_NAME", 1)[0]
-        rendered = re.sub(r"\$\{\{ needs\.(\w+)\.result \}\}", "success", " ".join(template.split()))
-        self.assertEqual(set(json.loads(rendered)), {"plan", "backend", "frontend", "python", "security", "integration"})
+        rendered = re.sub(r"\$\{\{ needs\.([\w-]+)\.result \}\}", "success", " ".join(template.split()))
+        self.assertEqual(set(json.loads(rendered)), {"plan", *gate.JOB_FLAGS})
 
     def run_gate(self, plan, needs, summary):
         """The gate's exit code with GITHUB_STEP_SUMMARY set to `summary` (None leaves it unset)."""
@@ -413,7 +414,7 @@ class ShardTests(unittest.TestCase):
         plan["integration_tests"] = names
         return plan
 
-    def run_lanes_with(self, plan, outputs, lanes=2):
+    def run_lanes_with(self, plan, outputs, lanes=2, shard=None):
         """Run lanes with fake containers and fake test processes; returns the tests that ran."""
         ran = self.ran = []
 
@@ -442,10 +443,11 @@ class ShardTests(unittest.TestCase):
              patch.object(shards.subprocess, "Popen", side_effect=FakeProcess), \
              patch.dict(os.environ, {"GITHUB_ACTIONS": "false"}):
             try:
-                shards.run_lanes(Path("/unused"), plan, lanes)
+                shards.run_lanes(Path("/unused"), plan, lanes, shard=shard)
             finally:
                 self.assertEqual(sorted(removed), sorted(f"{shards.OWNED_PREFIX}lane{index}" for index in started))
-                orphans.assert_called_once_with()
+                if started:
+                    orphans.assert_called_once_with()
         return ran
 
     def test_lanes_run_every_selected_test_once_longest_first(self):
@@ -457,6 +459,59 @@ class ShardTests(unittest.TestCase):
         self.assertEqual(ran, [tests[0]["name"], tests[1]["name"], tests[-1]["name"]])
         self.assertEqual(sorted(self.run_lanes_with(self.lane_plan(names), lambda _name: ok, lanes=3)),
                          sorted(names))
+
+    def test_shards_together_run_every_selected_test_once(self):
+        ok = (0, "test result: ok. 1 passed; 0 failed; 0 ignored;\n")
+        indices = range(len(self.manifest["shards"]))
+        full = planner.classify([], trusted=True)
+        ran = [self.run_lanes_with(full, lambda _name: ok, shard=index) for index in indices]
+        self.assertEqual(sorted(name for names in ran for name in names), sorted(self.names))
+        for index, names in zip(indices, ran):
+            self.assertEqual(set(names), {test["name"] for test in self.manifest["shards"][index]["tests"]})
+        media = planner.classify([entry("backend/src/domain/catalog_media.rs")])
+        ran = [name for index in indices for name in self.run_lanes_with(media, lambda _name: ok, shard=index)]
+        self.assertEqual(sorted(ran), media["integration_tests"])
+
+    def test_only_a_narrow_plan_can_leave_a_shard_empty(self):
+        ok = (0, "test result: ok. 1 passed; 0 failed; 0 ignored;\n")
+        one = self.manifest["shards"][1]["tests"][0]["name"]
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / "summary.md"
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
+                self.assertEqual(self.run_lanes_with(self.lane_plan([one]), lambda _name: ok, shard=0), [])
+            self.assertIn("Shard 0: the plan selects none of its tests", summary.read_text())
+        self.assertEqual(self.run_lanes_with(self.lane_plan([one]), lambda _name: ok, shard=1), [one])
+        # A plan that selects nothing at all, a shard that does not exist and an empty full shard all fail.
+        with self.assertRaises(ValueError):
+            self.run_lanes_with(self.lane_plan([]), lambda _name: ok, shard=0)
+        for outside in (-1, len(self.manifest["shards"])):
+            with self.assertRaisesRegex(ValueError, "not one of"):
+                self.run_lanes_with(self.lane_plan([one]), lambda _name: ok, shard=outside)
+        with self.assertRaisesRegex(ValueError, "selects no integration tests"):
+            shards.selected_tests({"full": True, "integration_tests": [one]}, self.manifest, 0)
+
+    def test_only_the_shards_may_compile_the_library_alone(self):
+        doctests = []
+
+        def compiled(command, **_):
+            artifact = {"reason": "compiler-artifact", "profile": {"test": True}, "target": {"kind": ["lib"]}, "executable": "/library"}
+            self.command = command
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(artifact) + "\n")
+
+        with patch.object(shards.subprocess, "run", side_effect=compiled), \
+             patch.object(shards, "inventory", return_value=sorted(self.names)), \
+             patch.object(shards, "check_doctests", side_effect=lambda: doctests.append(True)), \
+             patch("sys.stdout"):
+            self.assertEqual(shards.validated_library(library_only=True), (Path("/library"), sorted(self.names)))
+            self.assertIn("--lib", self.command)
+            self.assertEqual(doctests, [])
+            shards.validated_library()
+            self.assertNotIn("--lib", self.command)
+            self.assertEqual(doctests, [True])
+            with patch("sys.argv", ["ci-shards.py", "check-inventory"]):
+                self.assertEqual(shards.main(), 0)
+            self.assertNotIn("--lib", self.command)
+            self.assertEqual(doctests, [True, True])
 
     def test_lanes_reject_zero_tests_and_nonzero_exit_but_finish_the_rest(self):
         names = [shard["tests"][0]["name"] for shard in self.manifest["shards"]][:2]
@@ -515,6 +570,37 @@ class ShardTests(unittest.TestCase):
 
 
 class LocalCommandTests(unittest.TestCase):
+    def test_split_frontend_lanes_run_the_whole_lane(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for folder in ("scripts", "frontend", "bin"):
+                (root / folder).mkdir()
+            checks = root / "scripts/ci-checks.sh"
+            checks.write_text((ROOT / "scripts/ci-checks.sh").read_text())
+            log = root / "commands"
+            pnpm = root / "bin/pnpm"
+            pnpm.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "$CI_COMMAND_LOG"\n')
+            pnpm.chmod(0o700)
+            env = dict(os.environ, PATH=str(root / "bin") + os.pathsep + os.environ["PATH"], CI_COMMAND_LOG=str(log))
+            env.pop("KAWAVE_TASK_CACHE", None)
+
+            def commands(*arguments):
+                log.write_text("")
+                status = subprocess.run(["bash", str(checks), *arguments], env=env, capture_output=True).returncode
+                return status, log.read_text().splitlines()
+
+            install = "install --frozen-lockfile"
+            status, whole = commands("frontend")
+            self.assertEqual(status, 0)
+            self.assertEqual(whole[0], install)
+            self.assertIn("run test", whole)
+            self.assertEqual(commands("frontend-checks"), (0, [command for command in whole if command != "run test"]))
+            self.assertEqual(commands("frontend-tests"), (0, [install, "run test"]))
+            self.assertEqual(commands("frontend-tests", "2/3"), (0, [install, "run test --shard=2/3"]))
+            for refused in ((), ("frontend", "1/3"), ("frontend-tests", "3"), ("frontend-tests", "0/3"),
+                            ("frontend-tests", "1/3", "x"), ("frontend-unknown",)):
+                self.assertEqual(commands(*refused), (2, []), refused)
+
     def test_malformed_focused_plan_stops_before_any_lane(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

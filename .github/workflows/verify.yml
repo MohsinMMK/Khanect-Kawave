@@ -77,6 +77,9 @@ jobs:
           if [ "${mem_kb:-0}" -lt 12582912 ]; then export CARGO_BUILD_JOBS=1; fi
           echo "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-unset} ($(( ${mem_kb:-0} / 1048576 )) GiB available)"
           bash scripts/ci-checks.sh backend-test
+      - name: Every ignored test is in the library and assigned to one shard
+        # The integration shards compile the library's tests only, so the other targets are checked here.
+        run: python3 scripts/ci-shards.py check-inventory
 
   frontend:
     needs: plan
@@ -96,14 +99,39 @@ jobs:
           install: false
           cache: true
           save-cache: ${{ github.ref == 'refs/heads/main' }}
-      - name: Frontend formatting, lint, types, tests and build
-        run: bash scripts/ci-checks.sh frontend
+      - name: Frontend formatting, lint, types and build
+        run: bash scripts/ci-checks.sh frontend-checks
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frontend-dist-${{ github.sha }}
           path: frontend/dist/
           retention-days: 1
           if-no-files-found: error
+
+  # The frontend tests take about five minutes on one runner, so three runners share the files.
+  frontend-tests:
+    needs: plan
+    if: needs.plan.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false  # One run reports every failing part.
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Restores the pnpm store the frontend job saves.
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          working-directory: frontend
+          node-version-file: .node-version
+          install: false
+          cache: true
+          save-cache: false
+      - name: Frontend tests
+        run: bash scripts/ci-checks.sh frontend-tests ${{ matrix.part }}/3
 
   # python and security read no plan output, so they start with the plan. `verify` still needs them and
   # ci-gate.py rejects the run when the plan failed.
@@ -139,11 +167,16 @@ jobs:
         run: bash scripts/ci-checks.sh security
 
   integration:
-    # Compiles its own tests on its own runner instead of waiting for the backend checks.
+    # Each shard of scripts/ci-integration-shards.json compiles and runs its own tests on its own runner,
+    # so none waits for the backend checks or for another shard.
     needs: plan
     if: needs.plan.outputs.integration == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    strategy:
+      fail-fast: false  # One run reports every failing shard.
+      matrix:
+        shard: [0, 1, 2, 3]
     env:
       CI_PLAN_JSON: ${{ needs.plan.outputs.plan }}
       KHANECT_DOCUMENT_RENDERER_EXECUTABLE: /opt/google/chrome/chrome
@@ -166,18 +199,16 @@ jobs:
         with:
           workspaces: backend
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # Same memory rule as the backend job: library first, then the tests, one crate at a time
-      # when less than 12 GiB is available.
-      - name: Build the backend library
-        run: cargo build --locked --lib --manifest-path backend/Cargo.toml
-      - name: Compile and validate exhaustive integration inventory
+      # Only the library's test harness compiles here, never the library beside it, so one big
+      # compile needs the memory. Below 12 GiB available the crates still build one at a time.
+      - name: Compile the integration tests and validate their inventory
         run: |
           # MemAvailable is in kB; 12582912 kB is 12 GiB. An unreadable count is treated as low.
           mem_kb=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo || true)
           if [ "${mem_kb:-0}" -lt 12582912 ]; then export CARGO_BUILD_JOBS=1; fi
           echo "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-unset} ($(( ${mem_kb:-0} / 1048576 )) GiB available)"
-          python3 scripts/ci-shards.py prepare --artifact-dir "${{ runner.temp }}/kawave-integration"
-      - name: Run every selected exact integration test in parallel lanes
+          python3 scripts/ci-shards.py prepare --library-only --artifact-dir "${{ runner.temp }}/kawave-integration"
+      - name: Run this shard's selected exact integration tests in parallel lanes
         # Each lane owns one PostgreSQL container and runs one test at a time; each test gets its own
         # database cloned from a migrated template.
         env:
@@ -188,12 +219,12 @@ jobs:
           mem_kb=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo || true)
           if [ "$(nproc)" -ge 4 ] && [ "${mem_kb:-0}" -ge 12582912 ]; then export KAWAVE_INTEGRATION_LANES=3; fi
           echo "Integration lanes: ${KAWAVE_INTEGRATION_LANES:-script default} ($(nproc) CPUs, $(( ${mem_kb:-0} / 1048576 )) GiB available)"
-          python3 scripts/ci-shards.py run-lanes --artifact-dir "${{ runner.temp }}/kawave-integration"
+          python3 scripts/ci-shards.py run-lanes --shard ${{ matrix.shard }} --artifact-dir "${{ runner.temp }}/kawave-integration"
       - name: Preserve owned renderer evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: renderer-evidence-${{ github.sha }}-${{ github.run_attempt }}
+          name: renderer-evidence-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/kawave-pdf-evidence/
           retention-days: 14
           if-no-files-found: ignore
@@ -201,7 +232,7 @@ jobs:
   # Keep the existing check identity. Do not filter the whole required workflow.
   verify:
     if: always()
-    needs: [plan, backend, frontend, python, security, integration]
+    needs: [plan, backend, frontend, frontend-tests, python, security, integration]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
@@ -212,6 +243,7 @@ jobs:
         {"plan": {"result": "${{ needs.plan.result }}"},
         "backend": {"result": "${{ needs.backend.result }}"},
         "frontend": {"result": "${{ needs.frontend.result }}"},
+        "frontend-tests": {"result": "${{ needs.frontend-tests.result }}"},
         "python": {"result": "${{ needs.python.result }}"},
         "security": {"result": "${{ needs.security.result }}"},
         "integration": {"result": "${{ needs.integration.result }}"}}

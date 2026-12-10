@@ -6,9 +6,14 @@ import os
 import sys
 
 
+# Every job the gate waits for besides the plan, with the plan flag that selects it. A matrix job has
+# one result: success only when every one of its parts succeeded.
+JOB_FLAGS = {"backend": "backend", "frontend": "frontend", "frontend-tests": "frontend", "python": "python",
+             "security": "security", "integration": "integration"}
+
+
 def validate(plan, needs, event=None):
-    expected = {"plan", "backend", "frontend", "python", "security", "integration"}
-    if set(needs) != expected or needs["plan"]["result"] != "success":
+    if set(needs) != {"plan", *JOB_FLAGS} or needs["plan"]["result"] != "success":
         raise ValueError("classifier failed or required job set differs")
     if plan.get("version") != 1:
         raise ValueError("unknown plan version")
@@ -33,14 +38,10 @@ def validate(plan, needs, event=None):
         raise ValueError("release requires an allowed event and full validation")
     if plan["integration"] and not plan["backend"]:
         raise ValueError("integration has no validated backend")
-    for job in expected - {"plan"}:
-        required = plan[job]
-        wanted = "success" if required else "skipped"
+    for job, flag in JOB_FLAGS.items():
+        wanted = "success" if plan[flag] else "skipped"
         if needs[job]["result"] != wanted:
             raise ValueError(f"{job}: expected {wanted}, got {needs[job]['result']}")
-
-
-JOBS = ("plan", "backend", "frontend", "python", "security", "integration")
 
 
 def summary_text(plan, needs, verdict):
@@ -49,10 +50,10 @@ def summary_text(plan, needs, verdict):
     needs = needs if isinstance(needs, dict) else {}
     plan = plan if isinstance(plan, dict) else {}
     lines = ["### Verify gate", "", verdict, "", "| Job | Selected | Result |", "| --- | --- | --- |"]
-    for job in JOBS:
+    for job in ("plan", *JOB_FLAGS):
         entry = needs.get(job)
         result = entry.get("result") if isinstance(entry, dict) else None
-        flag = plan.get(job)
+        flag = plan.get(JOB_FLAGS.get(job))
         selected = "always" if job == "plan" else "yes" if flag is True else "no" if flag is False else "unknown"
         lines.append(f"| {job} | {selected} | {result if isinstance(result, str) else 'missing'} |")
     return "\n".join(lines) + "\n"

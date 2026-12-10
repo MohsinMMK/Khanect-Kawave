@@ -84,10 +84,11 @@ def check_target_inventory(binaries):
     return primary, names
 
 
-def prepare(destination):
+def compiled_test_binaries(library_only=False):
+    """Compile the tests; every target's, or with library_only just the library's own test executable."""
     result = subprocess.run(
         ["cargo", "test", "--locked", "--manifest-path", str(ROOT / "backend/Cargo.toml"),
-         "--no-run", "--message-format=json"],
+         *(["--lib"] if library_only else []), "--no-run", "--message-format=json"],
         check=True, stdout=subprocess.PIPE, text=True,
     )
     binaries = []
@@ -96,16 +97,34 @@ def prepare(destination):
         if message.get("reason") == "compiler-artifact" and message.get("profile", {}).get("test"):
             if message.get("executable"):
                 binaries.append((message["target"]["kind"], Path(message["executable"])))
-    primary, names = check_target_inventory(binaries)
-    # Preserve fail-closed coverage for ignored doctests as well as bin/test targets.
+    return binaries
+
+
+def validated_library(library_only=False):
+    """The library's test executable and its ignored tests, all of them assigned to one shard."""
+    primary, names = check_target_inventory(compiled_test_binaries(library_only))
+    if not library_only:
+        check_doctests()
+    manifest = json.loads(MANIFEST.read_text())
+    validate_manifest(manifest, names)
+    print(f"Validated {len(names)} ignored tests, assigned exactly once across {len(manifest['shards'])} shards.")
+    return primary, names
+
+
+def check_doctests():
+    """Preserve fail-closed coverage for ignored doctests as well as bin/test targets."""
     docs = subprocess.check_output(
         ["cargo", "test", "--locked", "--manifest-path", str(ROOT / "backend/Cargo.toml"),
          "--doc", "--", "--ignored", "--list"], text=True,
     )
     if any(line.endswith(": test") for line in docs.splitlines()):
         raise ValueError("ignored doctests require explicit shard support")
-    manifest = json.loads(MANIFEST.read_text())
-    validate_manifest(manifest, names)
+
+
+def prepare(destination, library_only=False):
+    """Compile, validate and copy the library's test executable. library_only skips the bin, test and
+    doctest targets: CI's shards use it because the backend job checks those with `check-inventory`."""
+    primary, names = validated_library(library_only)
     destination.mkdir(parents=True, exist_ok=False)
     binary = destination / "khanect-api-tests"
     shutil.copy2(primary, binary)
@@ -115,7 +134,6 @@ def prepare(destination):
         "inventory": names,
     }
     (destination / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
-    print(f"Validated {len(names)} ignored tests, assigned exactly once across {len(manifest['shards'])} shards.")
 
 
 def load_artifact(directory):
@@ -133,11 +151,17 @@ def load_artifact(directory):
     return binary, names
 
 
-def selected_tests(plan, manifest):
-    """Every selected test once, longest first, so the slowest never start last."""
+def selected_tests(plan, manifest, shard=None):
+    """Every selected test once, longest first, so the slowest never start last. With `shard`, only
+    that shard's; a narrow plan can leave a shard empty, a full plan never can."""
+    shards = manifest["shards"]
+    if shard is not None:
+        if not 0 <= shard < len(shards):
+            raise ValueError(f"shard {shard} is not one of the manifest's {len(shards)}")
+        shards = [shards[shard]]
     selected = set(plan["integration_tests"])
-    tests = [test for shard in manifest["shards"] for test in shard["tests"] if test["name"] in selected]
-    if not tests:
+    tests = [test for entry in shards for test in entry["tests"] if test["name"] in selected]
+    if not tests and (shard is None or plan.get("full")):
         raise ValueError("the plan selects no integration tests")
     return [test["name"] for test in sorted(tests, key=lambda test: (-test["estimated_seconds"], test["name"]))]
 
@@ -353,11 +377,15 @@ class LaneRun:
             remove_container(name)
 
 
-def run_lanes(directory, plan, lanes=None, timings_path=None):
+def run_lanes(directory, plan, lanes=None, timings_path=None, shard=None):
     binary, names = load_artifact(directory)
     manifest = json.loads(MANIFEST.read_text())
     validate_selection(plan, manifest, names)
-    tests = selected_tests(plan, manifest)
+    tests = selected_tests(plan, manifest, shard)
+    if not tests:
+        print(f"The plan selects no tests in shard {shard}; nothing to run.", flush=True)
+        append_step_summary(f"### Integration lanes\n\n- Shard {shard}: the plan selects none of its tests\n")
+        return
     lanes = max(1, min(lanes or default_lanes(), len(tests)))
     remove_orphaned_lane_containers()
     run = LaneRun(binary, tests, lanes)
@@ -405,18 +433,24 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     build = commands.add_parser("prepare")
     build.add_argument("--artifact-dir", type=Path, required=True)
+    build.add_argument("--library-only", action="store_true",
+                       help="compile only the library's tests (check-inventory covers the other targets)")
+    commands.add_parser("check-inventory", help="validate every target's ignored tests without running any")
     run = commands.add_parser("run-lanes")
     run.add_argument("--artifact-dir", type=Path, required=True)
     run.add_argument("--plan-json", default=os.environ.get("CI_PLAN_JSON"))
     run.add_argument("--lanes", type=int, default=int(os.environ.get("KAWAVE_INTEGRATION_LANES") or 0),
                      help="parallel lanes (default: a third of the CPUs, two to four)")
+    run.add_argument("--shard", type=int, help="run only this manifest shard (default: every shard)")
     run.add_argument("--timings", type=Path, help="write each test's seconds as JSON")
     args = parser.parse_args()
     try:
         if args.command == "prepare":
-            prepare(args.artifact_dir)
+            prepare(args.artifact_dir, args.library_only)
+        elif args.command == "check-inventory":
+            validated_library()
         else:
-            run_lanes(args.artifact_dir, json.loads(args.plan_json), args.lanes, args.timings)
+            run_lanes(args.artifact_dir, json.loads(args.plan_json), args.lanes, args.timings, args.shard)
     except (ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
         print(f"Integration validation rejected: {error}", file=sys.stderr)
         return 1
