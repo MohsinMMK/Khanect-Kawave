@@ -193,7 +193,11 @@ import { useAccessoryDraft, type ScaleLabelDraft } from "./use-accessory-draft"
 import { useServiceDraft } from "./use-service-draft"
 import { useAddonsPanel, type AddonsOpen } from "./use-addons-panel"
 import { SellDiscardDialog, SellShortcutsDialog } from "./sell-dialogs"
-import { ENTRY_BODY, SellServiceEntry } from "./sell-entry-forms"
+import {
+  ENTRY_BODY,
+  SellDeviceEntry,
+  SellServiceEntry,
+} from "./sell-entry-forms"
 import { useSalePosting } from "./use-sale-posting"
 import { promotionPreviewQueryRoot, useSaleTotals } from "./use-sale-totals"
 import {
@@ -222,8 +226,6 @@ import {
   SaleAccessoryFinder,
   type AccessoryChoice,
 } from "./sale-accessory-finder"
-import { SaleDeviceFinder } from "./sale-device-finder"
-import { DeviceSalePreview } from "./device-sale-preview"
 import { variantTitle } from "@/features/sales-documents/use-item-lookup"
 import { QuantityStepper } from "@/components/quantity-stepper"
 import {
@@ -3959,137 +3961,35 @@ export function SellWorkspace({
                         </section>
                       ) : null}
                       {shownItemTab === "device" ? (
-                        <section
-                          aria-label="Enter a device"
-                          data-sell-body=""
-                          className={ENTRY_BODY}
-                        >
-                          <FieldGroup density="form">
-                            <Field>
-                              <FieldLabel htmlFor="imei-lookup">
-                                IMEI or serial
-                              </FieldLabel>
-                              <InputGroup>
-                                <InputGroupInput
-                                  id="imei-lookup"
-                                  placeholder="Scan or type IMEI or serial number"
-                                  value={lookup}
-                                  onChange={(event) => {
-                                    setLookup(event.target.value)
-                                    setLookupError(null)
-                                  }}
-                                  readOnly={deviceAddPending}
-                                  aria-busy={deviceAddPending}
-                                  autoComplete="off"
-                                  onKeyDown={(event) => {
-                                    if (
-                                      !event.nativeEvent.isComposing &&
-                                      !event.repeat &&
-                                      shouldSubmitKeyboardWedge({
-                                        key: event.key,
-                                        suffix:
-                                          readKeyboardWedgeConfig().suffix,
-                                        value: lookup,
-                                        shiftKey: event.shiftKey,
-                                        altKey: event.altKey,
-                                        ctrlKey: event.ctrlKey,
-                                        metaKey: event.metaKey,
-                                      })
-                                    ) {
-                                      event.preventDefault()
-                                      void addDevice()
-                                    }
-                                  }}
-                                />
-                                <InputGroupAddon align="inline-end">
-                                  <InputGroupButton
-                                    type="button"
-                                    size="icon-sm"
-                                    variant="ghost"
-                                    aria-label="Scan IMEI or serial with camera"
-                                    aria-haspopup="dialog"
-                                    aria-expanded={identifierScannerOpen}
-                                    disabled={deviceAddPending}
-                                    onClick={() =>
-                                      setIdentifierScannerOpen(true)
-                                    }
-                                  >
-                                    <HugeiconsIcon
-                                      icon={BarcodeScanIcon}
-                                      aria-hidden="true"
-                                    />
-                                  </InputGroupButton>
-                                </InputGroupAddon>
-                              </InputGroup>
-                            </Field>
-                            <SaleDeviceFinder
-                              identifier={lookup}
-                              existingDeviceIds={cartDeviceIds(lines)}
-                              disabled={deviceAddPending}
-                              item={deviceUnitsOf}
-                              onShowAll={() => setEntry({ kind: "device" })}
-                              onPick={(device) => {
-                                setLookup(deviceLookupCode(device))
-                                setLookupError(null)
-                                setAddedItemMessage("")
-                                // The price is the next thing to fill.
-                                focusItemEntryField("device-price")
-                              }}
-                            />
-                            <DeviceSalePreview
-                              identifier={lookup}
-                              canViewSuppliers={booksRole}
-                              onChange={
-                                deviceAddPending
-                                  ? undefined
-                                  : () => {
-                                      setLookup("")
-                                      setLookupError(null)
-                                    }
-                              }
-                            />
-                            <Field>
-                              <FieldLabel htmlFor="device-price">
-                                Unit price ({shopCurrency()})
-                              </FieldLabel>
-                              <Input
-                                id="device-price"
-                                placeholder="0.00"
-                                value={price}
-                                onChange={(event) =>
-                                  setPrice(event.target.value)
-                                }
-                                disabled={deviceAddPending}
-                                inputMode="decimal"
-                                autoComplete="off"
-                              />
-                            </Field>
-                          </FieldGroup>
-                          <Button
-                            size="lg"
-                            type="button"
-                            className="mt-2 w-full"
-                            disabled={deviceAddPending}
-                            onClick={() => void addDevice()}
-                          >
-                            <HugeiconsIcon
-                              icon={Add01Icon}
-                              data-icon="inline-start"
-                              aria-hidden="true"
-                            />
-                            Add device
-                          </Button>
-                          <div aria-live="polite">
-                            {lookupError ? (
-                              <p
-                                role="alert"
-                                className="text-sm text-destructive"
-                              >
-                                {lookupError}
-                              </p>
-                            ) : null}
-                          </div>
-                        </section>
+                        <SellDeviceEntry
+                          lookup={lookup}
+                          onLookupChange={(value) => {
+                            setLookup(value)
+                            setLookupError(null)
+                          }}
+                          lookupError={lookupError}
+                          addPending={deviceAddPending}
+                          scannerOpen={identifierScannerOpen}
+                          onOpenScanner={() => setIdentifierScannerOpen(true)}
+                          existingDeviceIds={cartDeviceIds(lines)}
+                          deviceUnitsOf={deviceUnitsOf}
+                          onShowAll={() => setEntry({ kind: "device" })}
+                          onPick={(device) => {
+                            setLookup(deviceLookupCode(device))
+                            setLookupError(null)
+                            setAddedItemMessage("")
+                            // The price is the next thing to fill.
+                            focusItemEntryField("device-price")
+                          }}
+                          canViewSuppliers={booksRole}
+                          onClearLookup={() => {
+                            setLookup("")
+                            setLookupError(null)
+                          }}
+                          price={price}
+                          onPriceChange={setPrice}
+                          onAdd={() => void addDevice()}
+                        />
                       ) : null}
                       {shownItemTab === "accessory" ? (
                         <section
