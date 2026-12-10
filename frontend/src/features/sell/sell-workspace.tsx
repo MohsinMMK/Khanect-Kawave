@@ -193,6 +193,7 @@ import { useAccessoryDraft, type ScaleLabelDraft } from "./use-accessory-draft"
 import { useServiceDraft } from "./use-service-draft"
 import { useAddonsPanel, type AddonsOpen } from "./use-addons-panel"
 import { SellDiscardDialog, SellShortcutsDialog } from "./sell-dialogs"
+import { ENTRY_BODY, SellServiceEntry } from "./sell-entry-forms"
 import { useSalePosting } from "./use-sale-posting"
 import { promotionPreviewQueryRoot, useSaleTotals } from "./use-sale-totals"
 import {
@@ -307,7 +308,6 @@ type SaleEntry = {
 }
 
 /** A body of the Sell page: the keys, the cards, or a form. */
-const ENTRY_BODY = "flex flex-col gap-4 text-sm md:gap-6"
 /** The scan field above keys and cards, where a scanner types on arrival. */
 const PAGE_SCAN_ID = "sell-page-scan"
 
@@ -4342,156 +4342,37 @@ export function SellWorkspace({
                         </section>
                       ) : null}
                       {shownItemTab === "service" ? (
-                        <section
-                          aria-label="Enter a service"
-                          data-sell-body=""
-                          className={ENTRY_BODY}
-                        >
-                          <FieldGroup density="form">
-                            <Field>
-                              <FieldLabel htmlFor="sell-svc">
-                                Service
-                              </FieldLabel>
-                              <AppSelect
-                                id="sell-svc"
-                                value={serviceId}
-                                onChange={selectService}
-                                placeholder={
-                                  services.isError
-                                    ? "Services unavailable"
-                                    : services.isPending
-                                      ? "Loading services…"
-                                      : serviceOptions.length === 0
-                                        ? "No services available"
-                                        : "Select service"
-                                }
-                                clearLabel={
-                                  serviceId ? "Clear service" : undefined
-                                }
-                                options={serviceOptions}
-                                disabled={
-                                  serviceAddPending ||
-                                  services.isError ||
-                                  (services.isSuccess &&
-                                    serviceOptions.length === 0)
-                                }
-                              />
-                              {services.isError ? (
-                                <div className="flex items-center gap-2">
-                                  <FieldDescription role="alert">
-                                    Could not load services.
-                                  </FieldDescription>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={retrySellServices}
-                                  >
-                                    Retry
-                                  </Button>
-                                </div>
-                              ) : null}
-                            </Field>
-                            <Field>
-                              <FieldLabel htmlFor="svc-price">
-                                Fee ({shopCurrency()})
-                              </FieldLabel>
-                              <Input
-                                id="svc-price"
-                                aria-invalid={Boolean(servicePriceError)}
-                                aria-describedby={
-                                  servicePriceError
-                                    ? "sell-service-price-error"
-                                    : undefined
-                                }
-                                value={servicePrice}
-                                onChange={(event) => {
-                                  servicePriceEdit.current += 1
-                                  setServicePrice(event.target.value)
-                                  setServicePriceError(null)
-                                }}
-                                disabled={!serviceId}
-                                readOnly={serviceAddPending}
-                                aria-busy={serviceAddPending}
-                                onKeyDown={(event) =>
-                                  addOnEnter(event, addService)
-                                }
-                                inputMode="decimal"
-                                autoComplete="off"
-                                placeholder="0.00"
-                              />
-                              {serviceId && !servicePricingError ? (
-                                <FieldDescription>
-                                  {servicePricingPending
-                                    ? "Loading saved fee…"
-                                    : servicePriceSource?.price
-                                      ? `${servicePriceSource.source_label}: ${shopCurrency()} ${servicePriceSource.price}`
-                                      : servicePriceSource
-                                        ? "No saved fee. Enter the service fee."
-                                        : "Loading saved fee…"}
-                                </FieldDescription>
-                              ) : null}
-                            </Field>
-                          </FieldGroup>
-                          <Button
-                            size="lg"
-                            type="button"
-                            className="mt-2 w-full"
-                            disabled={
-                              servicePricingPending ||
-                              serviceAddPending ||
-                              Boolean(servicePricingError) ||
-                              !servicePriceSource ||
-                              !servicePrice.trim()
-                            }
-                            onClick={() => void addService()}
-                          >
-                            <HugeiconsIcon
-                              icon={Add01Icon}
-                              data-icon="inline-start"
-                              aria-hidden="true"
-                            />
-                            Add service
-                          </Button>
-                          <div aria-live="polite">
-                            {servicePriceError ? (
-                              <p
-                                id="sell-service-price-error"
-                                role="alert"
-                                className="text-sm text-destructive"
-                              >
-                                {servicePriceError}
-                              </p>
-                            ) : null}
-                            {servicePricingError ? (
-                              <div className="flex flex-wrap items-center gap-2">
-                                <p
-                                  id="sell-service-pricing-error"
-                                  role="alert"
-                                  className="text-sm text-destructive"
-                                >
-                                  {servicePricingError}
-                                </p>
-                                {serviceId && !serviceAddPending ? (
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() =>
-                                      void loadServicePrice(
-                                        serviceId,
-                                        partyId,
-                                        servicePriceEdit.current
-                                      )
-                                    }
-                                  >
-                                    Reload saved price
-                                  </Button>
-                                ) : null}
-                              </div>
-                            ) : null}
-                          </div>
-                        </section>
+                        <SellServiceEntry
+                          serviceId={serviceId}
+                          onServiceChange={selectService}
+                          servicesError={services.isError}
+                          servicesPending={services.isPending}
+                          servicesLoaded={services.isSuccess}
+                          serviceOptions={serviceOptions}
+                          onRetryServices={retrySellServices}
+                          price={servicePrice}
+                          onPriceChange={(value) => {
+                            servicePriceEdit.current += 1
+                            setServicePrice(value)
+                            setServicePriceError(null)
+                          }}
+                          onPriceKeyDown={(event) =>
+                            addOnEnter(event, addService)
+                          }
+                          priceError={servicePriceError}
+                          pricingError={servicePricingError}
+                          pricingPending={servicePricingPending}
+                          priceSource={servicePriceSource}
+                          addPending={serviceAddPending}
+                          onAdd={() => void addService()}
+                          onReloadPrice={() =>
+                            void loadServicePrice(
+                              serviceId,
+                              partyId,
+                              servicePriceEdit.current
+                            )
+                          }
+                        />
                       ) : null}
                     </div>
                   </RecordPanel>
