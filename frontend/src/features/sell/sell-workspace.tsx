@@ -12,9 +12,7 @@ import {
   useRef,
   useState,
   type ReactNode,
-  type KeyboardEvent,
 } from "react"
-import { flushSync } from "react-dom"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   CheckmarkCircle02Icon,
@@ -33,7 +31,6 @@ import { Toggle } from "@/components/ui/toggle"
 import { Spinner } from "@/components/ui/spinner"
 import {
   fetchCashSessions,
-  fetchOptionGroups,
   fetchParties,
   fetchSalesChannels,
   fetchOpenPeriods,
@@ -41,7 +38,6 @@ import {
   fetchVariantUnitProfiles,
   fetchSellVariants,
   fetchWarrantyPolicies,
-  resolvePrice,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
@@ -50,7 +46,6 @@ import {
   addMoney,
   moneyEqual,
   moneyPositive,
-  multiplyMoneyByQuantity,
   subMoney,
   zeroMoney,
 } from "@/lib/money"
@@ -68,59 +63,20 @@ import {
 import type {
   DocumentView,
   Party,
-  PosQuickKey,
   SalesChannel,
   SellCustomer,
   SellService,
-  SellVariant,
 } from "@/lib/types"
 import { type CartLine } from "./sell-cart"
 import {
-  addonDraft,
-  addonsComplete,
-  chosenOptions,
-  lineOptionsKey,
-  optionsKey,
-  optionsTotal,
-  productOptionGroups,
-  withChangedOptions,
-  withOptionsPrice,
-  type CartLineOption,
-} from "./item-options"
-import { SellAddonPanel } from "./sell-addon-panel"
-import {
-  accessoryLineAtPrice,
-  ARCHIVED_PRODUCT_ITEM_MESSAGE,
-  cartDeviceIds,
-  resolveLinePrice,
-  deviceCartLine,
-  editAccessoryLine,
-  editPricedLine,
   itemLeftSell,
-  itemSoldOut,
-  SOLD_OUT_ITEM_MESSAGE,
   EMPTY_BARCODE_MESSAGE,
-  EMPTY_IDENTIFIER_MESSAGE,
-  lookupSellableDevice,
-  lookupVariantByBarcode,
-  planAccessoryRepeat,
-  CART_CHANGED_DURING_ADD_MESSAGE,
-  prepareAccessoryLine,
-  repeatedServiceMessage,
-  prepareServiceLine,
   repriceLinesForCustomer,
-  serviceLineAtPrice,
-  validateAccessoryDraft,
-  validateServiceDraft,
 } from "./sale-item-lookup"
-import {
-  quantityWithPriceLabel,
-  readScaleLabelScan,
-  type ScaleLabelUnit,
-} from "./scale-label-scan"
+import { type ScaleLabelUnit } from "./scale-label-scan"
 import { useAccessoryDraft, type ScaleLabelDraft } from "./use-accessory-draft"
 import { useServiceDraft } from "./use-service-draft"
-import { useAddonsPanel, type AddonsOpen } from "./use-addons-panel"
+import { useAddonsPanel } from "./use-addons-panel"
 import {
   SellDiscardDialog,
   SellResumeDialog,
@@ -132,13 +88,11 @@ import {
   buildSaleCommand,
   parseSaleGuests,
   saleService,
-  clearResolvedRepeats,
   isCreditLimitRejection,
   isStalePromotionPreview,
   saleCanPost,
   saleChargesInput,
   saleReviewItems,
-  transactionUnitPriceSource,
   type SaleDraftLink,
 } from "./sale-lines"
 import {
@@ -147,21 +101,11 @@ import {
   resumesOnAccount,
   saleChannelSwitch,
 } from "./sale-channel"
-import {
-  PAGE_SCAN_ID,
-  SellBarcodeScanField,
-  SellPageScanField,
-} from "./sell-scan-fields"
+import { SellBarcodeScanField, SellPageScanField } from "./sell-scan-fields"
 import { useDefaultSaleTill } from "./use-default-sale-till"
 import { SaleLoadingBody } from "./sale-sheet-parts"
 import { SellPageSurface } from "./sell-page-surface"
-import {
-  filterCatalog,
-  quickKeyCardId,
-  sizeLabel,
-  type SellProduct,
-} from "./sell-catalog"
-import { SellSizePicker } from "./sell-item-card"
+import { filterCatalog } from "./sell-catalog"
 import { useCartBeside } from "./use-cart-beside"
 import { SellSalePanes } from "./sell-sale-panes"
 import {
@@ -180,12 +124,7 @@ import { printKitchenTickets } from "./kitchen-ticket"
 import { useHeldCart, heldCartConflict } from "./use-held-cart"
 import { HeldCartsList } from "./held-carts-list"
 import { useHeldCartPages } from "./use-held-cart-pages"
-import {
-  ADDED_ITEM_MESSAGE,
-  type QuickKeyPreset,
-  type SaleEntry,
-  type SaleEntryKind,
-} from "./sale-entry"
+import { type SaleEntry, type SaleEntryKind } from "./sale-entry"
 import { useSaleDetails } from "./use-sale-details"
 import { useSaleOrder } from "./use-sale-order"
 import { useSalePayment } from "./use-sale-payment"
@@ -202,6 +141,10 @@ import { SellReviewStep } from "./sell-review-step"
 import { SellCartPane } from "./sell-cart-pane"
 import { SellItemForms } from "./sell-item-forms"
 import { SellItemsPane } from "./sell-items-pane"
+import { useSaleLineEdits } from "./use-sale-line-edits"
+import { useSaleItemEntry } from "./use-sale-item-entry"
+import { useQuickKeys } from "./use-quick-keys"
+import { useSellAddonPanels } from "./use-sell-addon-panels"
 
 export function SellWorkspace({
   open,
@@ -229,11 +172,6 @@ export function SellWorkspace({
   const [discardOpen, setDiscardOpen] = useState(false)
   const [postedSale, setPostedSale] = useState<DocumentView | null>(null)
   const itemEntryRef = useRef<HTMLFieldSetElement | null>(null)
-  // Set together with an add's pending flag, so it runs after the commit that
-  // re-enables the entry field it focuses (see retainItemEntryFocus).
-  const [itemEntryFocusRequest, setItemEntryFocusRequest] = useState<{
-    restore: () => void
-  } | null>(null)
   const saleRegionRef = useRef<HTMLDivElement>(null)
   // The sale's panes, measured so the cart sits beside the items when wide.
   const [saleRegion, setSaleRegion] = useState<HTMLDivElement | null>(null)
@@ -425,7 +363,6 @@ export function SellWorkspace({
   } = saleDetails
   const scanDraft = useScanDraft()
   const {
-    lookup,
     setLookup,
     barcodeScan,
     setBarcodeScan,
@@ -438,13 +375,7 @@ export function SellWorkspace({
     pageCameraOpen,
     setPageCameraOpen,
     barcodeScanPending,
-    setBarcodeScanPending,
-    barcodeScanInFlight,
-    price,
-    setPrice,
     deviceAddPending,
-    setDeviceAddPending,
-    deviceAddInFlight,
   } = scanDraft
   const accessoryDraft = useAccessoryDraft({
     partyId,
@@ -455,79 +386,19 @@ export function SellWorkspace({
   const {
     accessoryId,
     accessoryPackId,
-    setAccessoryConversion,
-    accessoryQty,
-    setAccessoryQty,
-    accessoryPrice,
-    accessoryPricingError,
-    setAccessoryPricingError,
-    setAccessoryQuantityError,
-    setAccessoryPriceError,
-    accessoryPricingPending,
     accessoryAddPending,
-    setAccessoryAddPending,
-    accessoryAddInFlight,
-    accessoryPriceSource,
-    setAccessoryPriceSource,
     clearAccessoryDraft,
-    selectAccessory,
   } = accessoryDraft
   const serviceDraft = useServiceDraft(partyId)
-  const {
-    serviceId,
-    servicePrice,
-    servicePricingError,
-    setServicePricingError,
-    setServicePriceError,
-    servicePricingPending,
-    serviceAddPending,
-    setServiceAddPending,
-    serviceAddInFlight,
-    servicePriceSource,
-    setServicePriceSource,
-    clearServiceDraft,
-    selectService,
-  } = serviceDraft
+  const { serviceAddPending, clearServiceDraft } = serviceDraft
   const [lines, setLines] = useState<CartLine[]>([])
   const cards = useSellCards({
     variants,
     lines,
   })
-  const { itemsById, chooseSize, optionMenu, variantImages, addonItems } = cards
+  const { variantImages, addonItems } = cards
   const addonsPanel = useAddonsPanel()
-  const {
-    addons,
-    setAddons,
-    addonsRef,
-    markAddonsFocused,
-    showAddons,
-    changeAddonDraft,
-  } = addonsPanel
-  /**
-   * A panel's Add: closes it, then adds (`add`, else its key) or answers its
-   * waiting form. While the cart is changing it stays open and says so, so
-   * the choices are not lost.
-   */
-  function confirmAddons(
-    open: AddonsOpen,
-    options: CartLineOption[],
-    quantity: string,
-    add?: () => void
-  ) {
-    if (cartBusy && (add || open.quickKey)) {
-      const next = {
-        ...open,
-        message: "Wait for the cart to update, then add again.",
-      }
-      addonsRef.current = next
-      setAddons(next)
-      return
-    }
-    showAddons(null, true)
-    if (add) add()
-    else if (open.quickKey) tapQuickKey(open.quickKey, { options, quantity })
-    else open.confirm(options, quantity)
-  }
+  const { addons, addonsRef, showAddons } = addonsPanel
   // The committed cart, read after an await so a slow add never works from
   // the cart as it was when the add started.
   const committedLines = useRef<CartLine[]>(lines)
@@ -580,8 +451,6 @@ export function SellWorkspace({
     openPeriodOptions,
     periodUnavailable,
     customerOptions,
-    selectedAccessoryProfile,
-    selectedAccessoryPack,
     openSessions,
     openSession,
   } = choices
@@ -774,927 +643,121 @@ export function SellWorkspace({
   const uncertain = salePosting.uncertain
   const attemptedReview = salePosting.attemptedReview
 
-  // A disabled Add control can drop focus to body. Restore entry only if the
-  // cashier has not moved focus to another control or auxiliary dialog.
-  function retainItemEntryFocus(targetId: string) {
-    const origin = document.activeElement
-    const entry = itemEntryRef.current
-    let moved = !origin || !itemEntryRef.current?.contains(origin)
-    const trackFocus = (event: FocusEvent) => {
-      if (event.target !== origin && event.target !== document.body)
-        moved = true
-    }
-    document.addEventListener("focusin", trackFocus)
-    return () => {
-      document.removeEventListener("focusin", trackFocus)
-      // The target stays disabled until the cleared pending flag commits, so
-      // the frame is requested from an effect after that commit, not here.
-      setItemEntryFocusRequest({
-        restore: () => {
-          if (
-            !entry?.isConnected ||
-            moved ||
-            (document.activeElement !== origin &&
-              document.activeElement !== document.body)
-          )
-            return
-          const target = document.getElementById(targetId)
-          if (target && !target.matches(":disabled"))
-            target.focus({ preventScroll: true })
-        },
-      })
-    }
-  }
-
-  useEffect(() => {
-    if (!itemEntryFocusRequest) return
-    const frame = window.requestAnimationFrame(itemEntryFocusRequest.restore)
-    return () => window.cancelAnimationFrame(frame)
-  }, [itemEntryFocusRequest])
-
-  function addOnEnter(
-    event: KeyboardEvent<HTMLInputElement>,
-    add: () => Promise<void>
-  ) {
-    if (
-      event.key !== "Enter" ||
-      event.repeat ||
-      event.nativeEvent.isComposing ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey
-    )
-      return
-    event.preventDefault()
-    void add()
-  }
-
-  /** Looks up a scanned barcode and opens its item's form; true when found. */
-  async function scanBarcode(code: string = barcodeScan): Promise<boolean> {
-    if (barcodeScanInFlight.current) return false
-    const barcode = code.trim()
-    if (!barcode) {
-      setBarcodeScanError(EMPTY_BARCODE_MESSAGE)
-      return false
-    }
-
-    barcodeScanInFlight.current = true
-    setBarcodeScanPending(true)
-    setBarcodeScanError(null)
-    try {
-      const result = await lookupVariantByBarcode(barcode)
-      let variantId: string
-      let scaleLabel: { quantity: string; price: string | null } | null = null
-      if (result.status === "found") {
-        variantId = result.value.id
-      } else {
-        // Only a barcode no item has is read as a scale label.
-        const scale =
-          result.reason === "not_found"
-            ? await readScaleLabelScan({
-                barcode,
-                customerId: partyId,
-                unitOf: scannedItemUnit,
-              })
-            : null
-        if (scale?.status !== "found") {
-          setBarcodeScanError(scale?.message ?? result.message)
-          return false
-        }
-        variantId = scale.variant.id
-        scaleLabel = { quantity: scale.quantity, price: scale.price }
-      }
-      if (await scannedItemLeftSell(variantId)) {
-        setBarcodeScanError(ARCHIVED_PRODUCT_ITEM_MESSAGE)
-        return false
-      }
-      if (itemSoldOut(variants.data, variantId)) {
-        setBarcodeScanError(SOLD_OUT_ITEM_MESSAGE)
-        return false
-      }
-      setEntry({ kind: "accessory" })
-      selectAccessory(variantId)
-      if (scaleLabel) {
-        setAccessoryQty(scaleLabel.quantity)
-        scaleLabelDraft.current = { variantId, ...scaleLabel }
-      }
-      setBarcodeScan("")
-      return true
-    } finally {
-      barcodeScanInFlight.current = false
-      setBarcodeScanPending(false)
-    }
-  }
-
-  /**
-   * Adds the device whose IMEI or serial was typed in the device form, or,
-   * given `scanned`, one scanned on the page at its saved price. Says how
-   * it went, so a page scan no device has can try a barcode next.
-   */
-  async function addDevice(
-    scanned?: string
-  ): Promise<"added" | "not_found" | "refused"> {
-    if (deviceAddInFlight.current) return "refused"
-    const fromPage = scanned !== undefined
-    setLookupError(null)
-    setAddedItemMessage("")
-    const code = (scanned ?? lookup).trim()
-    if (!code) {
-      setLookupError(EMPTY_IDENTIFIER_MESSAGE)
-      return "refused"
-    }
-    deviceAddInFlight.current = true
-    const restoreFocus = retainItemEntryFocus(
-      fromPage ? PAGE_SCAN_ID : "imei-lookup"
-    )
-    setDeviceAddPending(true)
-    try {
-      const found = await lookupSellableDevice(code, cartDeviceIds(lines))
-      if (found.status === "rejected") {
-        setLookupError(found.message)
-        return found.reason === "not_found" ? "not_found" : "refused"
-      }
-      const device = found.value
-      if (await scannedItemLeftSell(device.variant_id)) {
-        setLookupError(ARCHIVED_PRODUCT_ITEM_MESSAGE)
-        return "refused"
-      }
-      const priced = await resolveLinePrice({
-        kind: "variant",
-        id: device.variant_id,
-        enteredPrice: fromPage ? "" : price,
-        customerId: partyId,
-        canOverridePrice,
-      })
-      setLines((current) => [
-        ...current,
-        deviceCartLine(
-          device,
-          priced,
-          itemTitles.get(device.variant_id) ??
-            variants.data?.find((variant) => variant.id === device.variant_id)
-              ?.name
-        ),
-      ])
-      if (!fromPage) {
-        setLookup("")
-        setPrice("")
-      }
-      setAddedItemMessage(ADDED_ITEM_MESSAGE)
-      return "added"
-    } catch (error) {
-      // resolveLinePrice throws plain Errors with staff-facing text (no saved
-      // price, price change not allowed); API errors carry theirs too.
-      setLookupError(error instanceof Error ? error.message : "Lookup failed")
-      return "refused"
-    } finally {
-      deviceAddInFlight.current = false
-      setDeviceAddPending(false)
-      restoreFocus()
-    }
-  }
-
-  /**
-   * The options for a made-to-order item with linked groups (owner decision
-   * D3): undefined when it has none, null when staff cancel. The menu is read
-   * fresh enough that a new required group is never skipped.
-   */
-  async function pickItemOptions(
-    variantId: string,
-    title: string,
-    basePrice: string | null
-  ): Promise<CartLineOption[] | null | undefined> {
-    const variant = variants.data?.find((item) => item.id === variantId)
-    if (variant?.stock_mode !== "made_to_order") return undefined
-    const menu = await queryClient.fetchQuery({
-      queryKey: keys.optionGroups,
-      queryFn: fetchOptionGroups,
-      staleTime: 30_000,
-    })
-    const groups = productOptionGroups(menu.groups, variant.product_id)
-    if (groups.length === 0) return undefined
-    return new Promise((resolve) => {
-      showAddons({
-        place: "page",
-        productId: variant.product_id,
-        title,
-        basePrice,
-        groups,
-        draft: addonDraft(),
-        // The form has its own quantity.
-        withQuantity: false,
-        confirm: (options) => resolve(options),
-        cancel: () => resolve(null),
-      })
-    })
-  }
-
-  async function addAccessory() {
-    if (
-      accessoryAddInFlight.current ||
-      // A cart line save in flight could change the line this add joins.
-      cartEditPending ||
-      accessoryPricingPending ||
-      accessoryPricingError ||
-      !accessoryPriceSource
-    ) {
-      return
-    }
-    setAddedItemMessage("")
-    const checked = validateAccessoryDraft({
-      variantId: accessoryId,
-      quantity: accessoryQty,
-      enteredPrice: accessoryPrice,
-    })
-    if (!checked.ok) {
-      if (checked.field === "quantity") {
-        setAccessoryQuantityError(checked.message)
-      } else {
-        setAccessoryPriceError(checked.message)
-      }
-      return
-    }
-    // The product may have been archived after the accessory was chosen.
-    if (itemLeftSell(variants.data, accessoryId)) {
-      setAccessoryPriceError(ARCHIVED_PRODUCT_ITEM_MESSAGE)
-      return
-    }
-    if (itemSoldOut(variants.data, accessoryId)) {
-      setAccessoryPriceError(SOLD_OUT_ITEM_MESSAGE)
-      return
-    }
-    const selectedPack = accessoryPackId || undefined
-    const selectedVariant = variants.data?.find(
-      (item) => item.id === accessoryId
-    )
-    const accessoryTitle = selectedVariant
-      ? (itemTitles.get(selectedVariant.id) ?? selectedVariant.name)
-      : "This accessory"
-    let options: CartLineOption[] | undefined
-    if (!selectedPack) {
-      accessoryAddInFlight.current = true
-      const sequence = customerChangeSequence.current
-      try {
-        const picked = await pickItemOptions(
-          accessoryId,
-          accessoryTitle,
-          checked.value.unitPrice
-        )
-        // Its price was for the customer before the change.
-        if (picked === null || customerChangeSequence.current !== sequence)
-          return
-        options = picked
-      } catch (error) {
-        setAccessoryPriceError(
-          error instanceof Error
-            ? error.message
-            : "Could not read this item's options. Try again."
-        )
-        return
-      } finally {
-        accessoryAddInFlight.current = false
-      }
-    }
-    // A sale carries each accessory once: the same accessory with the same
-    // options joins its line.
-    const repeat = planAccessoryRepeat({
-      lines: committedLines.current,
-      variantId: accessoryId,
-      packVersionId: selectedPack,
-      quantity: checked.value.quantity,
-      unitPrice: options
-        ? addMoney(checked.value.unitPrice, optionsTotal(options))
-        : checked.value.unitPrice,
-      title: accessoryTitle,
-      optionsKey: options ? optionsKey(options.map((option) => option.id)) : "",
-    })
-    if (repeat.kind === "refused") {
-      setAccessoryQuantityError(repeat.message)
-      return
-    }
-    // A price label joining its line: the joined quantity comes from the
-    // amounts, so the line still charges exactly what the labels say.
-    const priceLabel = scaleLabelDraft.current
-    let mergedQuantity = repeat.kind === "merge" ? repeat.quantity : ""
-    if (
-      repeat.kind === "merge" &&
-      priceLabel?.price &&
-      priceLabel.variantId === accessoryId &&
-      priceLabel.quantity === accessoryQty &&
-      !selectedPack
-    ) {
-      const joined = quantityWithPriceLabel({
-        quantity: repeat.line.quantity,
-        unitPrice: repeat.line.unit_price,
-        labelPrice: priceLabel.price,
-      })
-      if (!joined) {
-        setAccessoryQuantityError(
-          `This label can't join the ${repeat.line.label} line at an exact weight. Enter the quantity by hand.`
-        )
-        return
-      }
-      mergedQuantity = joined
-    } else if (
-      repeat.kind !== "merge" &&
-      priceLabel?.price &&
-      priceLabel.variantId === accessoryId &&
-      priceLabel.quantity === accessoryQty &&
-      !selectedPack &&
-      multiplyMoneyByQuantity(
-        checked.value.unitPrice,
-        checked.value.quantity
-      ) !== multiplyMoneyByQuantity(priceLabel.price, "1")
-    ) {
-      // The price changed after the label was read (another customer or a
-      // typed price), so its quantity no longer charges the label's price.
-      setAccessoryQuantityError(
-        `The price changed after the label was scanned, so ${checked.value.quantity} no longer charges the label's ${priceLabel.price}. Scan the label again or enter the quantity by hand.`
-      )
-      return
-    }
-    accessoryAddInFlight.current = true
-    const restoreFocus = retainItemEntryFocus("sell-barcode-scan")
-    setAccessoryAddPending(true)
-    setAccessoryQuantityError(null)
-    setAccessoryPriceError(null)
-    try {
-      if (repeat.kind === "merge") {
-        const merged = await editAccessoryLine({
-          line: repeat.line,
-          quantity: mergedQuantity,
-          unitPrice: repeat.line.unit_price,
-          customerId: partyId,
-          canOverridePrice,
-        })
-        if (!merged.ok) {
-          setAccessoryQuantityError(merged.message)
-          return
-        }
-        // The merged quantity was worked out from the line as it was. If the
-        // line was edited or removed meanwhile, add nothing and say so.
-        const unchanged = committedLines.current.some(
-          (item) => item === repeat.line
-        )
-        if (!unchanged) {
-          setAccessoryQuantityError(CART_CHANGED_DURING_ADD_MESSAGE)
-          return
-        }
-        setLines((current) =>
-          current.map((item) =>
-            item === repeat.line ? { ...item, ...merged.patch } : item
-          )
-        )
-        clearAccessoryDraft()
-        setAddedItemMessage(ADDED_ITEM_MESSAGE)
-        return
-      }
-      const prepared = await prepareAccessoryLine({
-        variantId: accessoryId,
-        packVersionId: selectedPack,
-        quantity: checked.value.quantity,
-        enteredPrice: accessoryPrice,
-        customerId: partyId,
-        canOverridePrice,
-        variant: variants.data?.find((item) => item.id === accessoryId),
-        title: itemTitles.get(accessoryId),
-        stockPrecisionClass:
-          selectedAccessoryProfile?.stock_precision_class ?? null,
-        packSymbol: selectedAccessoryPack?.symbol,
-      })
-      const preparedLine = options
-        ? withOptionsPrice(prepared.line, options)
-        : prepared.line
-      setLines((current) => [...current, preparedLine])
-      clearAccessoryDraft()
-      setAddedItemMessage(ADDED_ITEM_MESSAGE)
-    } catch (error) {
-      setAccessoryConversion(null)
-      if (error instanceof ApiRequestError) {
-        if (selectedPack) {
-          setAccessoryPriceSource(transactionUnitPriceSource)
-          setAccessoryPriceError(error.message)
-        } else {
-          setAccessoryPriceSource(null)
-          setAccessoryPricingError(error.message)
-        }
-      } else {
-        setAccessoryPriceError(
-          error instanceof Error ? error.message : "Could not apply price"
-        )
-      }
-    } finally {
-      accessoryAddInFlight.current = false
-      setAccessoryAddPending(false)
-      restoreFocus()
-    }
-  }
-
-  async function addService() {
-    if (
-      serviceAddInFlight.current ||
-      servicePricingPending ||
-      servicePricingError ||
-      !servicePriceSource ||
-      !serviceId
-    ) {
-      return
-    }
-    setAddedItemMessage("")
-    const checked = validateServiceDraft(servicePrice)
-    if (!checked.ok) {
-      setServicePriceError(checked.message)
-      return
-    }
-    const repeatedService = lines.some(
-      (line) => line.kind === "service" && line.service_id === serviceId
-    )
-    if (repeatedService) {
-      setServicePriceError(
-        repeatedServiceMessage(
-          services.data?.find((item) => item.id === serviceId)?.name ??
-            "This service"
-        )
-      )
-      return
-    }
-    serviceAddInFlight.current = true
-    const restoreFocus = retainItemEntryFocus("sell-svc")
-    setServiceAddPending(true)
-    setServicePriceError(null)
-    try {
-      const line = await prepareServiceLine({
-        serviceId,
-        enteredPrice: servicePrice,
-        customerId: partyId,
-        canOverridePrice,
-        serviceName: services.data?.find((item) => item.id === serviceId)?.name,
-      })
-      setLines((current) => [...current, line])
-      clearServiceDraft()
-      setAddedItemMessage(ADDED_ITEM_MESSAGE)
-    } catch (error) {
-      if (error instanceof ApiRequestError) {
-        setServicePriceSource(null)
-        setServicePricingError(error.message)
-      } else {
-        setServicePriceError(
-          error instanceof Error ? error.message : "Could not apply price"
-        )
-      }
-    } finally {
-      serviceAddInFlight.current = false
-      setServiceAddPending(false)
-      restoreFocus()
-    }
-  }
-
-  // Quick key taps run one after another, each against the cart the one
-  // before left, so fast taps on one key add up instead of racing.
-  const quickKeyQueue = useRef<Promise<void>>(Promise.resolve())
-  const [quickKeysBusy, setQuickKeysBusy] = useState(0)
-  const [quickKeyError, setQuickKeyError] = useState<string | null>(null)
-
-  /** A sold-out key shows Sold out (owner decision D5) and does not add. */
-  function quickKeySoldOut(key: PosQuickKey) {
-    return (
-      key.kind === "variant" &&
-      (Boolean(key.sold_out) || itemSoldOut(variants.data, key.id))
-    )
-  }
-
-  function quickKeyAvailable(key: PosQuickKey) {
-    if (!key.available || quickKeySoldOut(key)) return false
-    if (key.kind === "variant") return !itemLeftSell(variants.data, key.id)
-    return (
-      services.data === undefined ||
-      services.data.some(
-        (service) => service.id === key.id && service.is_active
-      )
-    )
-  }
-
-  function tapQuickKey(key: PosQuickKey, preset?: QuickKeyPreset) {
-    setAddedItemMessage("")
-    setQuickKeyError(null)
-    if (cartBusy) {
-      setQuickKeyError("Wait for the cart to update, then tap again.")
-      return
-    }
-    // A card's + or an add-on panel can still reach an item marked sold out
-    // after it was added; it does not add (owner decision D5).
-    if (quickKeySoldOut(key)) {
-      setQuickKeyError(`${key.name} is sold out.`)
-      return
-    }
-    const customerId = partyId
-    const sequence = customerChangeSequence.current
-    setQuickKeysBusy((count) => count + 1)
-    quickKeyQueue.current = quickKeyQueue.current
-      .then(() => addQuickKey(key, customerId, sequence, preset))
-      .finally(() => setQuickKeysBusy((count) => count - 1))
-  }
-
-  /**
-   * A card on the Sell page: an item counted by quantity adds like its quick
-   * key would; a device item lists its units in stock to pick one.
-   */
-  function pickCatalogItem(variant: SellVariant, preset?: QuickKeyPreset) {
-    if (variant.tracking_mode !== "quantity") {
-      setEntry({
-        kind: "device",
-        unitsOf: {
-          id: variant.id,
-          title: itemTitles.get(variant.id) ?? variant.product_name,
-        },
-      })
-      setAddedItemMessage("")
-      setQuickKeyError(null)
-      return
-    }
-    tapQuickKey(
-      {
-        kind: "variant",
-        id: variant.id,
-        name: itemTitles.get(variant.id) ?? variant.product_name,
-        available: variant.is_active,
-        price: variant.base_selling_price,
-        image_id: variant.image_id,
-        sold_out: variant.sold_out,
-      },
-      preset
-    )
-  }
-
-  /**
-   * A card's stepper: up adds one more to the item's plain line, down takes
-   * one off it, and at one removes it. Steps queue behind any add still on
-   * its way, so fast taps add up.
-   */
-  function stepCatalogItem(variant: SellVariant, direction: 1 | -1) {
-    if (direction === 1) {
-      pickCatalogItem(variant, { options: [] })
-      return
-    }
-    takeOneOff(variant.id)
-  }
-  /** A key's Add and stepper, as a card's: one more or one fewer. */
-  function stepQuickKey(key: PosQuickKey, direction: 1 | -1) {
-    if (direction === 1) tapQuickKey(key, { options: [] })
-    else if (key.kind === "variant") takeOneOff(key.id)
-  }
-  /** Takes one off the item's plain line, removing it at one. */
-  function takeOneOff(variantId: string) {
-    setAddedItemMessage("")
-    setQuickKeyError(null)
-    if (cartBusy) {
-      setQuickKeyError("Wait for the cart to update, then tap again.")
-      return
-    }
-    quickKeyQueue.current = quickKeyQueue.current.then(() => {
-      const line = committedLines.current.find(
-        (item): item is Extract<CartLine, { kind: "accessory" }> =>
-          item.kind === "accessory" &&
-          item.variant_id === variantId &&
-          !item.pack_version_id &&
-          !item.options?.length
-      )
-      if (!line) return
-      // A fixed discount could end up above the line; the cart checks it.
-      if (line.discount_amount) {
-        setQuickKeyError(
-          `${line.label} has a discount. Change its quantity in the cart.`
-        )
-        return
-      }
-      const quantity = Number(line.quantity)
-      if (Number.isInteger(quantity) && quantity > 1)
-        flushSync(() =>
-          setLines((current) =>
-            current.map((item) =>
-              item.key === line.key
-                ? { ...item, quantity: String(quantity - 1) }
-                : item
-            )
-          )
-        )
-      else flushSync(() => removeLine(line.key))
-    })
-  }
-  /** The open card's panel, drawn by the grid under the card's row. */
-  function cardAddonPanel(
-    product: SellProduct,
-    chosen: SellVariant,
-    width: number
-  ) {
-    const open = addons
-    if (open?.place !== "card" || open.cardId !== product.id) return null
-    const title =
-      product.sizes.length > 1
-        ? `${chosen.product_name} ${sizeLabel(chosen)}`
-        : chosen.product_name
-    // The panel's padding, and its two columns from sm up.
-    const room = width >= 640 ? width / 2 - 38 : width - 32
-    return (
-      <SellAddonPanel
-        id={`sell-addons-${product.id}`}
-        title={title}
-        basePrice={chosen.base_selling_price}
-        groups={open.groups}
-        draft={open.draft}
-        onDraftChange={changeAddonDraft}
-        autoFocus={!open.focused}
-        onFocused={markAddonsFocused}
-        sizes={
-          product.sizes.length > 1 ? (
-            <SellSizePicker
-              product={product}
-              chosen={chosen}
-              width={Math.floor(room)}
-              onChoose={chooseSize}
-            />
-          ) : undefined
-        }
-        withQuantity
-        message={open.message}
-        onCancel={() => showAddons(null)}
-        onConfirm={(options, quantity) =>
-          confirmAddons(open, options, quantity, () =>
-            pickCatalogItem(chosen, { options, quantity })
-          )
-        }
-      />
-    )
-  }
-  /** A card's Add-ons chevron: opens its panel under the row, or closes it. */
-  function toggleCardAddons(productId: string) {
-    const open = addonsRef.current
-    if (open?.place === "card" && open.cardId === productId) {
-      showAddons(null)
-      return
-    }
-    const groups = productOptionGroups(optionMenu.data?.groups, productId)
-    if (!groups.length) return
-    setAddedItemMessage("")
-    setQuickKeyError(null)
-    showAddons({
-      place: "card",
-      productId,
-      cardId: productId,
-      title:
-        variants.data?.find((item) => item.product_id === productId)
-          ?.product_name ?? "",
-      // The card's chosen size gives the price and the item.
-      basePrice: null,
-      groups,
-      draft: addonDraft(),
-      withQuantity: true,
-      confirm: () => {},
-      cancel: () => {},
-    })
-  }
-  /** A key's Add-ons chevron: opens its panel under the key's row, or closes it. */
-  function toggleKeyAddons(key: PosQuickKey) {
-    const cardId = quickKeyCardId(key)
-    const open = addonsRef.current
-    if (open?.place === "card" && open.cardId === cardId) {
-      showAddons(null)
-      return
-    }
-    const item = key.kind === "variant" ? itemsById.get(key.id) : undefined
-    if (!item) return
-    const groups = productOptionGroups(optionMenu.data?.groups, item.product_id)
-    if (!groups.length) return
-    setAddedItemMessage("")
-    setQuickKeyError(null)
-    showAddons({
-      place: "card",
-      productId: item.product_id,
-      cardId,
-      title: itemTitles.get(key.id) ?? key.name,
-      basePrice: key.price ?? item.base_selling_price,
-      groups,
-      draft: addonDraft(),
-      withQuantity: true,
-      quickKey: key,
-      confirm: () => {},
-      cancel: () => {},
-    })
-  }
-  /** The open key's panel, drawn by the grid under the key's row. */
-  function keyAddonPanel(key: PosQuickKey) {
-    const open = addons
-    const cardId = quickKeyCardId(key)
-    if (open?.place !== "card" || open.cardId !== cardId) return null
-    return (
-      <SellAddonPanel
-        id={`sell-addons-${cardId}`}
-        title={open.title}
-        basePrice={open.basePrice}
-        groups={open.groups}
-        draft={open.draft}
-        onDraftChange={changeAddonDraft}
-        autoFocus={!open.focused}
-        onFocused={markAddonsFocused}
-        withQuantity
-        message={open.message}
-        onCancel={() => showAddons(null)}
-        onConfirm={(options, quantity) =>
-          confirmAddons(open, options, quantity)
-        }
-      />
-    )
-  }
-  /** A cart line's Add-ons chevron: opens its panel in the line, or closes it. */
-  function toggleLineAddons(key: string) {
-    const open = addonsRef.current
-    if (open?.place === "line" && open.lineKey === key) {
-      showAddons(null)
-      return
-    }
-    const line = lines.find(
-      (item): item is Extract<CartLine, { kind: "accessory" }> =>
-        item.key === key && item.kind === "accessory"
-    )
-    const productId = variants.data?.find(
-      (item) => item.id === line?.variant_id
-    )?.product_id
-    const groups = productOptionGroups(optionMenu.data?.groups, productId)
-    if (!line || !productId || !groups.length) return
-    showAddons({
-      place: "line",
-      productId,
-      lineKey: key,
-      title: line.label,
-      // The line's own price without its add-ons, so a changed price keeps
-      // its change.
-      basePrice: withChangedOptions(line, []).unit_price,
-      groups,
-      draft: addonDraft(line.options, groups),
-      withQuantity: false,
-      confirm: () => {},
-      cancel: () => {},
-    })
-  }
-  /**
-   * Saves a line's new add-ons: its price follows them, and when another
-   * line already has this item with the same add-ons the two become one.
-   */
-  function saveLineAddons(key: string, options: CartLineOption[]) {
-    const line = committedLines.current.find(
-      (item): item is Extract<CartLine, { kind: "accessory" }> =>
-        item.key === key && item.kind === "accessory"
-    )
-    const open = addonsRef.current
-    if (!line || !open) {
-      showAddons(null, true)
-      return
-    }
-    const refuse = (message: string) => {
-      const next = { ...open, message }
-      addonsRef.current = next
-      setAddons(next)
-    }
-    if (checkoutPending) {
-      refuse("Wait for the cart to update, then save again.")
-      return
-    }
-    const nextKey = optionsKey(options.map((option) => option.id))
-    if (nextKey === lineOptionsKey(line)) {
-      showAddons(null, true)
-      return
-    }
-    const changed = withChangedOptions(line, options)
-    const repeat = planAccessoryRepeat({
-      lines: committedLines.current.filter((item) => item.key !== key),
-      variantId: line.variant_id,
-      packVersionId: line.pack_version_id,
-      quantity: line.quantity,
-      unitPrice: changed.unit_price,
-      title: line.label,
-      optionsKey: nextKey,
-    })
-    if (repeat.kind === "refused") {
-      refuse(repeat.message)
-      return
-    }
-    // Joining the other line would drop this line's own discount, note or
-    // price check.
-    if (
-      repeat.kind === "merge" &&
-      (line.discount_amount ||
-        line.discount_percent ||
-        line.note ||
-        line.price_needs_confirmation ||
-        line.attention)
-    ) {
-      refuse(
-        `${line.label} is already in the cart with these add-ons. Change that line, or remove this line's discount or note first.`
-      )
-      return
-    }
-    if (repeat.kind === "merge") {
-      // The keyboard goes back to the line the two became.
-      addonsRef.current = { ...open, lineKey: repeat.line.key }
-      showAddons(null, true)
-      setLines((current) =>
-        current
-          .filter((item) => item.key !== key)
-          .map((item) =>
-            item.key === repeat.line.key && item.kind === "accessory"
-              ? { ...item, quantity: repeat.quantity }
-              : item
-          )
-      )
-      return
-    }
-    showAddons(null, true)
-    setLines((current) =>
-      current.map((item) => (item.key === key ? changed : item))
-    )
-  }
-  /** The open line's panel, drawn inside its cart line. */
-  function lineAddonPanel() {
-    const open = addons
-    if (open?.place !== "line") return null
-    const line = lines.find(
-      (item): item is Extract<CartLine, { kind: "accessory" }> =>
-        item.key === open.lineKey && item.kind === "accessory"
-    )
-    if (!line) return null
-    return (
-      <SellAddonPanel
-        id={`sell-line-addons-${line.key}`}
-        title={line.label}
-        basePrice={open.basePrice}
-        groups={open.groups}
-        draft={open.draft}
-        onDraftChange={changeAddonDraft}
-        autoFocus={!open.focused}
-        onFocused={markAddonsFocused}
-        confirmLabel="Save"
-        fixedQuantity={line.quantity}
-        message={open.message}
-        onCancel={() => showAddons(null)}
-        onConfirm={(options) => saveLineAddons(line.key, options)}
-      />
-    )
-  }
-  // Cards are memoized; stable callbacks keep a cart change from redrawing
-  // every card.
-  const catalogActions = useRef({
-    pickCatalogItem,
-    stepCatalogItem,
-    stepQuickKey,
-    toggleCardAddons,
-    toggleKeyAddons,
-    toggleLineAddons,
+  const {
+    focusOpenedEntry,
+    addOnEnter,
+    scanBarcode,
+    addDevice,
+    addAccessory,
+    addService,
+  } = useSaleItemEntry({
+    scanDraft,
+    accessoryDraft,
+    serviceDraft,
+    choices,
+    itemEntryRef,
+    variants,
+    services,
+    itemTitles,
+    lines,
+    setLines,
+    committedLines,
+    customerChangeSequence,
+    cartEditPending,
+    partyId,
+    canOverridePrice,
+    scaleLabelDraft,
+    scannedItemLeftSell,
+    scannedItemUnit,
+    setEntry,
+    setAddedItemMessage,
+    setLookupError,
+    showAddons,
   })
-  useEffect(() => {
-    catalogActions.current = {
-      pickCatalogItem,
-      stepCatalogItem,
-      stepQuickKey,
-      toggleCardAddons,
-      toggleKeyAddons,
-      toggleLineAddons,
-    }
+  const {
+    removeLine,
+    acceptScannedIdentifier,
+    markNoteInvalid,
+    saveLineNote,
+    confirmLine,
+    saveAccessoryEdit,
+    saveServiceEdit,
+    saveDeviceEdit,
+  } = useSaleLineEdits({
+    lines,
+    setLines,
+    itemEntryRef,
+    setLookup,
+    setLookupError,
+    invalidNotes,
+    partyId,
+    canOverridePrice,
   })
-  // A card's Add adds the size alone; its add-ons come from its panel.
-  const onPickCatalogItem = useCallback(
-    (variant: SellVariant) =>
-      catalogActions.current.pickCatalogItem(variant, { options: [] }),
-    []
-  )
-  const onCardAddons = useCallback(
-    (productId: string) => catalogActions.current.toggleCardAddons(productId),
-    []
-  )
-  const onLineAddons = useCallback(
-    (key: string) => catalogActions.current.toggleLineAddons(key),
-    []
-  )
-  const onStepCatalogItem = useCallback(
-    (variant: SellVariant, direction: 1 | -1) =>
-      catalogActions.current.stepCatalogItem(variant, direction),
-    []
-  )
-  // A key's Add adds its item alone, as a card's does.
-  const onAddQuickKey = useCallback(
-    (key: PosQuickKey) => catalogActions.current.stepQuickKey(key, 1),
-    []
-  )
-  const onStepQuickKey = useCallback(
-    (key: PosQuickKey, direction: 1 | -1) =>
-      catalogActions.current.stepQuickKey(key, direction),
-    []
-  )
-  const onKeyAddons = useCallback(
-    (key: PosQuickKey) => catalogActions.current.toggleKeyAddons(key),
-    []
-  )
+  // Anything saving or changing the cart; a quick key tap waits for it.
+  const cartBusy =
+    held.pending ||
+    held.uncertain ||
+    resumePending ||
+    salePosting.isPending ||
+    uncertain ||
+    pendingPartyId !== null ||
+    deviceAddPending ||
+    accessoryAddPending ||
+    serviceAddPending ||
+    cartEditPending
 
+  const quickKeys = useQuickKeys({
+    accessoryDraft,
+    serviceDraft,
+    variants,
+    services,
+    itemTitles,
+    committedLines,
+    setLines,
+    customerChangeSequence,
+    partyId,
+    setEntry,
+    setAddedItemMessage,
+    cartBusy,
+    removeLine,
+    scannedItemUnit,
+    showAddons,
+  })
+  const {
+    quickKeysBusy,
+    quickKeyError,
+    setQuickKeyError,
+    quickKeySoldOut,
+    quickKeyAvailable,
+  } = quickKeys
+  // Taps still being priced hold checkout, so Hold, Send to kitchen, Continue
+  // and cart edits never act on a cart missing a tapped item.
+  const checkoutPending = cartBusy || quickKeysBusy > 0
+  const {
+    confirmAddons,
+    cardAddonPanel,
+    keyAddonPanel,
+    lineAddonPanel,
+    onPickCatalogItem,
+    onCardAddons,
+    onLineAddons,
+    onStepCatalogItem,
+    onAddQuickKey,
+    onStepQuickKey,
+    onKeyAddons,
+  } = useSellAddonPanels({
+    cards,
+    addonsPanel,
+    quickKeys,
+    variants,
+    itemTitles,
+    lines,
+    committedLines,
+    setLines,
+    setAddedItemMessage,
+    cartBusy,
+    checkoutPending,
+  })
   /**
    * Opens a form to enter an item by hand, or with null closes it so the
    * page shows its section again. The cart is never touched.
@@ -1704,173 +767,6 @@ export function SellWorkspace({
     setEntry(kind ? { kind } : null)
     setAddedItemMessage("")
     setQuickKeyError(null)
-  }
-
-  /** Opens a key's item in its own form to enter its amount or price. */
-  function openQuickKeyInForm(key: PosQuickKey) {
-    if (key.kind === "variant") {
-      setEntry({ kind: "accessory" })
-      selectAccessory(key.id, true)
-    } else {
-      setEntry({ kind: "service" })
-      selectService(key.id)
-    }
-  }
-
-  /**
-   * Adds one of the key's item at its saved price for the customer: a
-   * repeat joins the item's line, a service already in the cart is refused.
-   * A weighed item or one with no saved price opens its form instead.
-   */
-  async function addQuickKey(
-    key: PosQuickKey,
-    customerId: string,
-    sequence: number,
-    preset?: QuickKeyPreset
-  ): Promise<void> {
-    const customerChanged = () => customerChangeSequence.current !== sequence
-    try {
-      const precision =
-        key.kind === "variant"
-          ? ((await scannedItemUnit(key.id))?.precision ?? null)
-          : null
-      if (precision === "measured") {
-        if (customerChanged()) setQuickKeyError(CART_CHANGED_DURING_ADD_MESSAGE)
-        else openQuickKeyInForm(key)
-        return
-      }
-      const resolved = await resolvePrice(
-        key.kind,
-        key.id,
-        customerId || undefined
-      )
-      if (customerChanged()) {
-        setQuickKeyError(CART_CHANGED_DURING_ADD_MESSAGE)
-        return
-      }
-      if (!resolved.price) {
-        openQuickKeyInForm(key)
-        return
-      }
-      const priced = { resolved, unitPrice: resolved.price, overridden: false }
-      const cart = committedLines.current
-      if (key.kind === "service") {
-        if (
-          cart.some(
-            (line) => line.kind === "service" && line.service_id === key.id
-          )
-        ) {
-          setQuickKeyError(repeatedServiceMessage(key.name))
-          return
-        }
-        const line = serviceLineAtPrice({
-          serviceId: key.id,
-          priced,
-          serviceName:
-            services.data?.find((service) => service.id === key.id)?.name ??
-            key.name,
-        })
-        flushSync(() => setLines((current) => [...current, line]))
-      } else {
-        const title = itemTitles.get(key.id) ?? key.name
-        const quantity = preset?.quantity ?? "1"
-        let options: CartLineOption[] | undefined = preset?.options.length
-          ? preset.options
-          : undefined
-        const variant = variants.data?.find((item) => item.id === key.id)
-        if (variant?.stock_mode === "made_to_order") {
-          // The menu is read fresh enough that a new required group, or a
-          // choice taken off it, is never skipped.
-          const menu = await queryClient.fetchQuery({
-            queryKey: keys.optionGroups,
-            queryFn: fetchOptionGroups,
-            staleTime: 30_000,
-          })
-          const groups = productOptionGroups(menu.groups, variant.product_id)
-          if (groups.length) {
-            const draft = addonDraft(preset?.options, groups)
-            const current = chosenOptions(groups, draft.selected)
-            // A card's or key's choices ask only when they no longer fit
-            // the menu (a required group added since it was drawn).
-            if (
-              !preset ||
-              current.length !== preset.options.length ||
-              !addonsComplete(groups, draft.selected)
-            ) {
-              if (customerChanged()) {
-                setQuickKeyError(CART_CHANGED_DURING_ADD_MESSAGE)
-                return
-              }
-              showAddons({
-                place: "page",
-                productId: variant.product_id,
-                title,
-                basePrice: resolved.price,
-                groups,
-                draft: { ...draft, quantity: Number(quantity) || 1 },
-                withQuantity: true,
-                quickKey: key,
-                confirm: () => {},
-                cancel: () => {},
-              })
-              return
-            }
-            // The menu's own names and prices, in its order.
-            options = current.length ? current : undefined
-          }
-        }
-        if (customerChanged()) {
-          setQuickKeyError(CART_CHANGED_DURING_ADD_MESSAGE)
-          return
-        }
-        const repeat = planAccessoryRepeat({
-          lines: committedLines.current,
-          variantId: key.id,
-          packVersionId: undefined,
-          quantity,
-          unitPrice: options
-            ? addMoney(resolved.price, optionsTotal(options))
-            : resolved.price,
-          title,
-          optionsKey: options
-            ? optionsKey(options.map((option) => option.id))
-            : "",
-        })
-        if (repeat.kind === "refused") {
-          setQuickKeyError(repeat.message)
-          return
-        }
-        if (repeat.kind === "merge") {
-          flushSync(() =>
-            setLines((current) =>
-              current.map((item) =>
-                item === repeat.line
-                  ? { ...item, quantity: repeat.quantity }
-                  : item
-              )
-            )
-          )
-        } else {
-          const line = accessoryLineAtPrice({
-            variantId: key.id,
-            quantity,
-            priced,
-            variant,
-            title,
-            stockPrecisionClass: precision,
-          })
-          const pricedLine = options ? withOptionsPrice(line, options) : line
-          flushSync(() => setLines((current) => [...current, pricedLine]))
-        }
-      }
-      setAddedItemMessage(ADDED_ITEM_MESSAGE)
-    } catch (error) {
-      setQuickKeyError(
-        error instanceof ApiRequestError
-          ? error.message
-          : "Could not add this key. Try again."
-      )
-    }
   }
 
   /**
@@ -1955,153 +851,6 @@ export function SellWorkspace({
     })
   }
 
-  const removeLine = useCallback(
-    (key: string) => {
-      setLines((current) =>
-        clearResolvedRepeats(current.filter((item) => item.key !== key))
-      )
-      if (lines.length === 1) {
-        itemEntryRef.current
-          ?.querySelector<HTMLElement>(
-            '[data-sell-body] input, [data-sell-body] [role="combobox"]'
-          )
-          ?.focus({ preventScroll: true })
-      }
-    },
-    [lines.length, setLines]
-  )
-  const acceptScannedIdentifier = useCallback(
-    (identifier: string) => {
-      setLookup(identifier)
-      setLookupError(null)
-    },
-    [setLookup]
-  )
-  const markNoteInvalid = useCallback(
-    (key: string, invalid: boolean) => {
-      if (invalid) invalidNotes.current.add(key)
-      else invalidNotes.current.delete(key)
-    },
-    [invalidNotes]
-  )
-  const saveLineNote = useCallback((key: string, note: string) => {
-    setLines((current) =>
-      current.map((item) => {
-        if (item.key !== key) return item
-        const { note: _previous, ...rest } = item
-        return (note ? { ...rest, note } : rest) as CartLine
-      })
-    )
-  }, [])
-  const confirmLine = useCallback(
-    (key: string) => {
-      setLines((current) =>
-        current.map((item) =>
-          item.key === key ? { ...item, price_needs_confirmation: false } : item
-        )
-      )
-    },
-    [setLines]
-  )
-
-  const saveAccessoryEdit = useCallback(
-    async (
-      key: string,
-      quantity: string,
-      unitPrice: string
-    ): Promise<string | null> => {
-      const line = lines.find(
-        (item): item is Extract<CartLine, { kind: "accessory" }> =>
-          item.key === key && item.kind === "accessory"
-      )
-      if (!line) return "Line is no longer in the cart"
-      const result = await editAccessoryLine({
-        line,
-        quantity,
-        unitPrice,
-        customerId: partyId,
-        canOverridePrice,
-      })
-      if (!result.ok) return result.message
-      setLines((current) =>
-        current.map((item) =>
-          item.key === key && item.kind === "accessory"
-            ? { ...item, ...result.patch }
-            : item
-        )
-      )
-      return null
-    },
-    [lines, partyId, canOverridePrice, setLines]
-  )
-
-  const saveServiceEdit = useCallback(
-    async (key: string, unitPrice: string): Promise<string | null> => {
-      const line = lines.find(
-        (item): item is Extract<CartLine, { kind: "service" }> =>
-          item.key === key && item.kind === "service"
-      )
-      if (!line) return "Line is no longer in the cart"
-      const result = await editPricedLine({
-        line,
-        unitPrice,
-        customerId: partyId,
-        canOverridePrice,
-      })
-      if (!result.ok) return result.message
-      setLines((current) =>
-        current.map((item) =>
-          item.key === key && item.kind === "service"
-            ? { ...item, ...result.patch }
-            : item
-        )
-      )
-      return null
-    },
-    [lines, partyId, canOverridePrice, setLines]
-  )
-
-  const saveDeviceEdit = useCallback(
-    async (key: string, unitPrice: string): Promise<string | null> => {
-      const line = lines.find(
-        (item): item is Extract<CartLine, { kind: "device" }> =>
-          item.key === key && item.kind === "device"
-      )
-      if (!line) return "Line is no longer in the cart"
-      const result = await editPricedLine({
-        line,
-        unitPrice,
-        customerId: partyId,
-        canOverridePrice,
-      })
-      if (!result.ok) return result.message
-      setLines((current) =>
-        current.map((item) =>
-          item.key === key && item.kind === "device"
-            ? { ...item, ...result.patch }
-            : item
-        )
-      )
-      return null
-    },
-    [lines, partyId, canOverridePrice, setLines]
-  )
-
-  // Anything saving or changing the cart; a quick key tap waits for it.
-  const cartBusy =
-    held.pending ||
-    held.uncertain ||
-    resumePending ||
-    salePosting.isPending ||
-    uncertain ||
-    pendingPartyId !== null ||
-    deviceAddPending ||
-    accessoryAddPending ||
-    serviceAddPending ||
-    cartEditPending
-  // Taps still being priced hold checkout, so Hold, Send to kitchen, Continue
-  // and cart edits never act on a cart missing a tapped item.
-  const checkoutPending = cartBusy || quickKeysBusy > 0
   const { markTouched: markTillTouched } = useDefaultSaleTill({
     sessions: cash.data,
     value: settlement.cash_session_id,
@@ -2632,20 +1381,6 @@ export function SellWorkspace({
       setBarcodeScan(code)
       focusOpenedEntry("sell-barcode-scan")
     }
-  }
-
-  /**
-   * Moves focus into the form a page scan opened, since the scan field left
-   * with the cards; focus the seller put somewhere else meanwhile stays.
-   */
-  function focusOpenedEntry(fieldId: string) {
-    setItemEntryFocusRequest({
-      restore: () => {
-        if (document.activeElement && document.activeElement !== document.body)
-          return
-        document.getElementById(fieldId)?.focus()
-      },
-    })
   }
 
   /**
