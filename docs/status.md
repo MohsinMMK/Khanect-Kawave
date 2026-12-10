@@ -62,6 +62,36 @@ Routes and pages: [architecture](architecture.md#frontend-routes). HTTP contract
 
 One list for all open work. Remove a row when it ships; add new rows here instead of creating plan files.
 
+### Business-type program
+
+Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead session per wave, in order, on the one `release/<date>` branch; remove a row when its wave is done. Waves 0.1 and 0.2 run without helpers. Other waves use at most two build helpers in their own worktrees, only one compiling Rust; the lead alone edits shared files (`http/mod.rs`, `domain/mod.rs`, `lib.rs`, `lib/types.ts`, `lib/api.ts`, route tree, shell messages, this page) and owns migrations.
+
+- **After each wave:** merge and remove helper worktrees; focused verify; two reviews (correctness, security and shop separation; duplicates and DESIGN.md); screen review with worst-case data, layout shift and phone checks, in English and Arabic, light and dark; fix and commit; update docs; `graphify update .`; short report.
+- **After each phase:** full verify; whole journey in the browser at desktop and phone size; security review and a full read against production; with a migration, the saved-shop upgrade test; then stop for the owner to decide on a push.
+- **Always:** lists on `DatabaseRegisterPage`, shared record sheet and page, coss controls; money and stock actions wait for the server; new facts go in new tables; each new route has a test that one shop cannot read another's.
+
+| Wave | Work |
+| --- | --- |
+| 0.1 | Split `sell-workspace.tsx` and `app-shell.tsx` (SELL-2, SHELL-2). Move code only; tests and screenshots unchanged |
+| 0.2 | One business definition: a test of today's switches first; `domain/business_type.rs` takes the defaults and locks from `domain/settings.rs` (device check becomes "any type that locks tracking off"); the API sends resolved switches and the type list; `lib/business-type.ts` with one `useShop()` replaces the defaults in `settings-query.ts`, `app-shell.tsx` and `getting-started-guide.tsx`. Until settings load, normal features show, and delivery and tables stay hidden. Guard test; product.md and DESIGN.md stop saying phone shops |
+| 0.3 | Room to grow: raise the tenant pool limits (PERF-5, check the database limit first), security headers (BE-17), secret scanning, dependency alerts |
+| 1.1 | Migration 0127. Add `cafe`; starter data once in `business_setup.rs::save_with_access`; a later type change touches no records and keeps the owner's switches (`settings.rs` resets them today); refuse warranties on the server when off (WAR-2) |
+| 1.2 | Sign-up wizard, Add a shop and Your shops; waiting limit from 1 to 3 shops (`auth/lifecycle.rs`) |
+| 1.3 | Jobs: `users.job` (0127) and the job on an invitation (control 0023), permissions through `staff_permission_overrides` (no migration for a new key). Every route that completes a sale must check `sales_document_issue`: `POST /api/sales` checks only the role today. New `kitchen_update`, because moving a ticket shares `sales_document_write` with editing orders. Merge the duplicate role lists and Settings row styles |
+| 2.1 | Migration 0128. Shared open orders (`http/pos_held_carts.rs`, held-order check in `http/business.rs`; not invoice drafts). Live stream per shop: ids only, Tokio broadcast, no held database connection, ends on sign-out, shop switch and deploy; test through the production proxy; the 5-second refresh stays |
+| 2.2 | Tables page (Floor, Board, List). Merge, split and move-item are one move-items action; each order stays one sale; a split-off order takes its own next number (`UNIQUE (business_date, order_number)` is never relaxed); an insert-only table of moved items so the kitchen neither repeats nor wrongly stops one. Payment splitting stays in `sale-split.ts` |
+| 2.3 | Kitchen: item ticks in a new table (tickets stay frozen), totals to make, sound, recall, ready shown to the waiter |
+| 3.1 | Migration 0129. Up to 3 option names per product with values per variant and a create-many grid; the unique index is partial, so items without options are untouched. Clothing joins sign-up |
+| 3.2 | Sell by option (`groupSellProducts`, `sizePickerKind`) with filters; join the two item lookups (POS-4) |
+| 3.3 | Guided Exchange over the existing return and sale |
+| 4.1 | Migration 0130. Till tabs and one Alerts list; one shared register-query helper in place of the per-feature copies |
+| 4.2 | Opening and closing lists, handover note, sales by staff on the Dashboard |
+| 5.1 | Migration 0131. Sales and stock search (PERF-4), small photo versions, Sell item list (PERF-2), request time limit that skips the live stream |
+| 5.2 | Control 0024. Encrypted 2FA secrets with a password check (SEC-1), login limits per address (REV-6) |
+| 6.1 | Hotel design only, for owner approval before any code |
+| 6.2 | Rooms, bookings, room calendar, check-in and check-out |
+| 6.3 | Guest bill, nightly charge, housekeeping |
+
 ### Needs an owner decision
 
 | ID | Item |

@@ -133,6 +133,7 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 - `backend/migrations/` holds business migrations (115 files, latest `0126_cafe_review_fixes.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0022_no_country_default.sql`).
 - **Next free business number: 0127.** Next free control number: 0023.
+- Planned for the [business-type program](status.md#business-type-program), not yet written: business 0127–0131, control 0023–0024.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - A change that adds a business or control migration also adds a saved shop at the production release, so the [upgrade tests](development.md#upgrade-tests) prove the new migration on a shop with records. An edited applied migration fails those tests.
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
