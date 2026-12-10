@@ -49,6 +49,7 @@ export function StepFlow({
   fill = false,
   variant = "default",
   onSkip,
+  leave,
 }: {
   steps: Step[]
   pending?: boolean
@@ -73,6 +74,8 @@ export function StepFlow({
   variant?: "default" | "setup"
   /** Called with the zero-based optional step before advancing. */
   onSkip?: (step: number) => void
+  /** `setup` only: where the first step's Back leads, outside the flow. */
+  leave?: { label: string; onLeave: () => void }
 }) {
   const sheetClose = useStepSheetClose()
   const closeAction = onClose ?? sheetClose
@@ -185,7 +188,10 @@ export function StepFlow({
         titleAction={current.titleAction}
         headingRef={heading}
         description={current.description}
-        onBack={activeStep > 0 ? () => requestStep(activeStep - 1) : undefined}
+        onBack={
+          activeStep > 0 ? () => requestStep(activeStep - 1) : leave?.onLeave
+        }
+        backLabel={activeStep > 0 ? undefined : leave?.label}
         backDisabled={pending}
         action={lastStep ? finalAction : continueButton}
         secondary={

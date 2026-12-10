@@ -67,6 +67,10 @@ export function CreateShopDialog({
       businessId = (await createMyBusiness(name.trim())).business_id
     } catch (error) {
       setProblem(errorMessage(error, t("shell.addShop.failed")))
+      // The answer may be lost after the shop was made, so list it if so.
+      void queryClient.invalidateQueries({
+        queryKey: profileQueryKeys.businesses(),
+      })
       lock.current = false
       setPending(false)
       return

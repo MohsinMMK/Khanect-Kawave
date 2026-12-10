@@ -376,11 +376,14 @@ function WizardEditor({
   }
 
   function starterParts() {
-    const type = profileRef.current
-    const offered = savedRef.current.business_types?.find(
+    // The saved type, not the one on screen: the browser's Back can skip the
+    // step's own save.
+    const { business_types, settings } = savedRef.current
+    const type = settings.business_profile
+    const offered = business_types?.find(
       (option) => option.value === type
     )?.starter
-    return keptParts(offered, featuresRef.current, starterRef.current, type)
+    return keptParts(offered, settings.capabilities, starterRef.current, type)
   }
 
   function patchFor(current: number): ConfigurationCommand["settings"] {
@@ -753,6 +756,14 @@ function WizardEditor({
         pending={inFlight || reloading || held || step === DONE_STEP}
         step={step}
         onStepChange={handleStepChange}
+        leave={
+          managed
+            ? {
+                label: t("shell.yourShops"),
+                onLeave: () => void navigate({ to: "/your-shops" }),
+              }
+            : undefined
+        }
         steps={[
           {
             title: "Your shop",
@@ -932,31 +943,30 @@ function WizardEditor({
                 {t("settings.capabilities.features")}
               </FieldLegend>
               <FieldGroup density="form-compact">
-                {CAPABILITY_ROWS.map((capability) => {
+                {/* What the type fixes is nobody's choice; Settings says why. */}
+                {CAPABILITY_ROWS.filter(
+                  ({ key }) => !capabilityLocked(chosenType, key)
+                ).map((capability) => {
                   const id = `onboarding-feature-${capability.key}`
-                  const locked = capabilityLocked(chosenType, capability.key)
                   return (
                     <Field
                       key={capability.key}
                       orientation="horizontal"
-                      data-disabled={frozen || locked ? true : undefined}
+                      data-disabled={frozen ? true : undefined}
                     >
                       <FieldContent>
                         <FieldLabel htmlFor={id}>
                           {t(capability.label)}
                         </FieldLabel>
                         <FieldDescription>
-                          {t(
-                            (locked && chosenType?.lockedReason) ||
-                              capability.description
-                          )}
+                          {t(capability.description)}
                         </FieldDescription>
                       </FieldContent>
                       <Switch
                         id={id}
                         size="sm"
                         checked={features[capability.key]}
-                        disabled={frozen || locked}
+                        disabled={frozen}
                         onCheckedChange={(next) =>
                           setFeatures((current) =>
                             withCapability(

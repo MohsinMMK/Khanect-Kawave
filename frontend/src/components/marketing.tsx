@@ -42,6 +42,7 @@ import { KawaveMark } from "@/components/kawave-mark"
 import { DatabaseStatusChip } from "@/components/database/database-cells"
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
+import { useT } from "@/lib/i18n/i18n"
 import type { StatusTone } from "@/lib/status-tones"
 
 /**
@@ -104,7 +105,7 @@ export function MarketingHeader({
       </div>
       <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-4 px-4 sm:px-6 md:grid md:h-20 md:grid-cols-[1fr_auto_1fr] lg:px-12">
         <div className="min-w-0">{brand}</div>
-        {nav ?? <div />}
+        {nav ?? <div className="max-md:hidden" />}
         <div className="ms-auto flex shrink-0 items-center gap-1 sm:gap-2 md:justify-self-end">
           {actions}
         </div>
@@ -118,7 +119,9 @@ export function MarketingBrand() {
   return (
     <span className="flex min-w-0 items-center gap-2.5 font-heading text-base font-medium tracking-tight sm:text-lg">
       <KawaveMark className="h-6 sm:h-7" />
-      <span className="truncate">Khanect Kawave</span>
+      <span dir="ltr" className="truncate">
+        Khanect Kawave
+      </span>
     </span>
   )
 }
@@ -127,12 +130,13 @@ export function MarketingBrand() {
 export function MarketingThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme()
   const dark = resolvedTheme === "dark"
+  const t = useT()
   return (
     <Button
       type="button"
       variant="ghost"
       size="icon"
-      aria-label={dark ? "Light mode" : "Dark mode"}
+      aria-label={t(dark ? "shell.lightMode" : "shell.darkMode")}
       onClick={() => setTheme(dark ? "light" : "dark")}
     >
       <HugeiconsIcon icon={dark ? Sun01Icon : Moon02Icon} aria-hidden="true" />

@@ -33,6 +33,7 @@ import {
 } from "./sell-page-slot"
 import { SellPageSurface } from "./sell-page-surface"
 import { NewSaleContext } from "./use-new-sale"
+import { useT } from "@/lib/i18n/i18n"
 import { prefetchSell } from "@/lib/prefetch"
 import { toast } from "@/lib/toast"
 
@@ -65,6 +66,7 @@ export function SaleWorkspaceProvider({
   children: ReactNode
   separateMount?: boolean
 }) {
+  const t = useT()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const pathname = useRouterState({
@@ -89,6 +91,10 @@ export function SaleWorkspaceProvider({
   const saleGuard = useRef(false)
   const handleGuardChange = useCallback((guarded: boolean) => {
     saleGuard.current = guarded
+  }, [])
+  const cartFilled = useRef(false)
+  const handleCartChange = useCallback((filled: boolean) => {
+    cartFilled.current = filled
   }, [])
   const resetOnNextOpen = useRef(false)
 
@@ -188,6 +194,16 @@ export function SaleWorkspaceProvider({
     withResolver: false,
   })
 
+  // Your shops is outside the staff shell, so going there closes the sale.
+  const leaving = useBlocker({
+    shouldBlockFn: ({ next }) =>
+      next.pathname === "/your-shops" &&
+      cartFilled.current &&
+      !resetOnNextOpen.current,
+    enableBeforeUnload: false,
+    withResolver: true,
+  })
+
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
       if (
@@ -240,6 +256,7 @@ export function SaleWorkspaceProvider({
             : undefined
         }
         onGuardChange={handleGuardChange}
+        onCartChange={handleCartChange}
         onCompleted={() => {
           resetOnNextOpen.current = true
         }}
@@ -295,6 +312,27 @@ export function SaleWorkspaceProvider({
               }}
             >
               Discard and start replacement
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={leaving.status === "blocked"}
+        onOpenChange={(next) => {
+          if (!next) leaving.reset?.()
+        }}
+      >
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("shell.leaveSale.title")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("shell.leaveSale.help")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("shell.leaveSale.stay")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => leaving.proceed?.()}>
+              {t("shell.leaveSale.leave")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -2,7 +2,6 @@ import { createFileRoute, redirect } from "@tanstack/react-router"
 
 import { AccountPage } from "@/components/account-page"
 import { SignOutButton } from "@/components/sign-out-button"
-import { YourShopsButton } from "@/components/your-shops-button"
 import { AccessCodeForm } from "@/features/auth/access-code-form"
 import { AccessDeclinedNotice } from "@/features/auth/access-declined"
 import { needsFirstPassword } from "@/features/auth/first-password"
@@ -38,15 +37,7 @@ function AccessPage() {
   const auth = useAuth()
   const declined = auth.user?.current_business?.access_declined
   return (
-    <AccountPage
-      title="Shop approval"
-      headerAction={
-        <>
-          <YourShopsButton />
-          <SignOutButton />
-        </>
-      }
-    >
+    <AccountPage title="Shop approval" headerAction={<SignOutButton />}>
       {/* A declined shop's code and link no longer work. */}
       {declined ? (
         <AccessDeclinedNotice

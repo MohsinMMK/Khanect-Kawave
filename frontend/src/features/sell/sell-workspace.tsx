@@ -150,6 +150,7 @@ export function SellWorkspace({
   initialReplacementFor,
   customerRequest,
   onGuardChange,
+  onCartChange,
 }: {
   /** Whether the Sell page shows; the draft is kept while it does not. */
   open: boolean
@@ -159,6 +160,8 @@ export function SellWorkspace({
   /** A customer chosen before the cart, e.g. New sale from a customer. */
   customerRequest?: { id: number; partyId: string }
   onGuardChange?: (guarded: boolean) => void
+  /** Whether the cart holds anything, for a page that would close the sale. */
+  onCartChange?: (filled: boolean) => void
 }) {
   const { user } = useAuth()
   // Changing a saved price follows the per-person permission; seeing every
@@ -389,6 +392,8 @@ export function SellWorkspace({
   const serviceDraft = useServiceDraft(partyId)
   const { serviceAddPending, clearServiceDraft } = serviceDraft
   const [lines, setLines] = useState<CartLine[]>([])
+  const cartFilled = lines.length > 0
+  useEffect(() => onCartChange?.(cartFilled), [cartFilled, onCartChange])
   const cards = useSellCards({
     variants,
     lines,

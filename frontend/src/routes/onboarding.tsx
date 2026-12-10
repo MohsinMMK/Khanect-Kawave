@@ -6,7 +6,6 @@ import { AccountPage, AccountStep } from "@/components/account-page"
 import { ShellPreview } from "@/components/shell-preview"
 import { SignOutButton } from "@/components/sign-out-button"
 import { StepDots } from "@/components/step-flow"
-import { YourShopsButton } from "@/components/your-shops-button"
 import { Button } from "@/components/ui/button"
 import { needsFirstPassword } from "@/features/auth/first-password"
 import { waitingForAccess } from "@/features/auth/shop-access"
@@ -67,16 +66,11 @@ function OnboardingPage() {
   // Keep this tab's wizard mounted after the session flips to complete,
   // until Done has rendered. Only the business and user that just finished match.
   if (showsSetupWizard(user) || onboardingJustCompleted(user)) {
-    // Setup is the only page until it is done, so it keeps the ways out.
+    // Setup is the only page until it is done, so it keeps a way out.
     return (
       <AccountPage
         title="Set up your shop"
-        headerAction={
-          <>
-            <YourShopsButton />
-            <SignOutButton />
-          </>
-        }
+        headerAction={<SignOutButton />}
         aside={
           <ShellPreview
             shopName={progress?.shopName ?? ""}

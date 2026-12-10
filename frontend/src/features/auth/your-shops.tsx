@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Add01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons"
+import {
+  Add01Icon,
+  ArrowRight01Icon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons"
 
 import { AccountPage, AccountStep } from "@/components/account-page"
 import {
@@ -71,7 +75,8 @@ function nextStep(shop: MyBusiness, state: ShopState): MessageKey | null {
  * The list is read here, not handed over by the sign-in form, because every
  * sign-in starts a new session workspace that remounts the page. A paused
  * shop is listed but cannot be opened; when the server still refuses a shop,
- * its reason shows below the list.
+ * its reason shows below the list. The sidebar asks before a switch because
+ * it closes drafts; here they are closed already, so a shop just opens.
  */
 export function YourShopsPage({ arriving = false }: { arriving?: boolean }) {
   const t = useT()
@@ -95,14 +100,15 @@ export function YourShopsPage({ arriving = false }: { arriving?: boolean }) {
 
   async function open(shop: MyBusiness) {
     if (lock.current || !auth.user) return
+    if (auth.user.current_business?.business_id === shop.business_id) {
+      auth.dismissSwitchError()
+      void navigate(shopHome(auth.user))
+      return
+    }
     lock.current = true
     setOpening(shop.business_id)
     try {
-      const user =
-        auth.user.current_business?.business_id === shop.business_id
-          ? auth.user
-          : await auth.switchBusiness(shop.business_id)
-      await navigate(shopHome(user))
+      await navigate(shopHome(await auth.switchBusiness(shop.business_id)))
     } catch {
       /* AuthProvider keeps the switch error; it is shown below the list. */
     } finally {
@@ -156,12 +162,17 @@ export function YourShopsPage({ arriving = false }: { arriving?: boolean }) {
               const state = shopState(shop)
               const role = t(MEMBERSHIP_ROLE_LABELS[shop.role])
               const next = nextStep(shop, state)
+              // Just after sign-in no shop has been chosen yet.
+              const current =
+                !arriving &&
+                shop.business_id === auth.user?.current_business?.business_id
               return (
                 <div role="listitem" key={shop.business_id}>
                   <Item
                     render={
                       <button
                         type="button"
+                        aria-current={current || undefined}
                         disabled={opening !== null || state === "paused"}
                       />
                     }
@@ -194,6 +205,12 @@ export function YourShopsPage({ arriving = false }: { arriving?: boolean }) {
                             shop: name,
                           })}
                         />
+                      ) : current ? (
+                        <HugeiconsIcon
+                          icon={Tick02Icon}
+                          className="size-4"
+                          aria-hidden="true"
+                        />
                       ) : (
                         <HugeiconsIcon
                           icon={ArrowRight01Icon}
@@ -219,6 +236,7 @@ export function YourShopsPage({ arriving = false }: { arriving?: boolean }) {
                 ? "shell.yourShops.failedRefused"
                 : "shell.yourShops.failedRetry"
             )}
+            onDismiss={auth.dismissSwitchError}
           />
         ) : null}
       </AccountStep>

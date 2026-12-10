@@ -11,6 +11,7 @@ import { notifySessionChanged } from "@/lib/session-notice"
 import type { ShopAccessDeclined } from "@/lib/types"
 
 import { askAccessAgain } from "./shop-access"
+import { YourShopsLink } from "./your-shops-link"
 
 /**
  * Khanect declined the waiting shop. The owner reads why and may ask
@@ -65,6 +66,7 @@ export function AccessDeclinedNotice({
           </Button>
         ) : undefined
       }
+      secondary={<YourShopsLink />}
     >
       <AccountAlert title="Reason" variant="default">
         <span className="break-words whitespace-pre-wrap">

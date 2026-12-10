@@ -169,7 +169,16 @@ export function SidebarShopMenu({
               <>
                 {showShops ? <DropdownMenuSeparator /> : null}
                 <DropdownMenuItem
-                  render={<Link to="/your-shops" onClick={onNavigate} />}
+                  render={
+                    <Link
+                      to="/your-shops"
+                      onClick={() => {
+                        // Your shops shows the same failed switch.
+                        auth.dismissSwitchError()
+                        onNavigate()
+                      }}
+                    />
+                  }
                 >
                   <HugeiconsIcon
                     icon={LeftToRightListBulletIcon}

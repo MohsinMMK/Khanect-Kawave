@@ -17,6 +17,7 @@ import type { MyBusiness } from "@/lib/profile-api"
 import { YourShopsPage } from "./your-shops"
 
 const switchBusiness = vi.hoisted(() => vi.fn())
+const dismissSwitchError = vi.hoisted(() => vi.fn())
 const session = vi.hoisted(() => ({
   user: undefined as unknown,
   switchError: null as unknown,
@@ -27,6 +28,7 @@ vi.mock("@/lib/auth", () => ({
     user: session.user,
     switchError: session.switchError,
     switchBusiness,
+    dismissSwitchError,
     logout: vi.fn(),
   }),
 }))
@@ -124,6 +126,9 @@ describe("Your shops", () => {
         "UUnnamed shopOwner · Enter your access codeWaiting",
       ]
     `)
+    expect(screen.getByRole("button", { current: true })).toHaveTextContent(
+      "Corner Shop"
+    )
     expect(screen.getByRole("button", { name: /Paused Shop/ })).toBeDisabled()
     expect(screen.getByRole("button", { name: /Waiting Shop/ })).toBeEnabled()
   })

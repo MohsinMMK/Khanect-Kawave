@@ -58,7 +58,7 @@ const itemVariants = cva(
       // Item rendered as a button: links already wash through [a]:hover:bg-muted.
       interactive: {
         none: "",
-        button: "hover:bg-muted focus-visible:bg-muted",
+        button: "text-start hover:bg-muted focus-visible:bg-muted",
         // A flush row under a panel title: the text turns primary on hover
         // and while it is the chosen row.
         text: "hover:text-primary disabled:pointer-events-none aria-pressed:text-primary",

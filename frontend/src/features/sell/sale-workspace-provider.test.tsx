@@ -162,6 +162,12 @@ function SaleControls() {
       <button type="button" onClick={() => void navigate({ to: "/reports" })}>
         Other page
       </button>
+      <button
+        type="button"
+        onClick={() => void navigate({ to: "/your-shops" })}
+      >
+        Your shops
+      </button>
     </nav>
   )
 }
@@ -229,6 +235,11 @@ function renderWorkspace(path = "/invoices?q=keep-context") {
     path: "/reports",
     component: BackgroundPage,
   })
+  const yourShops = createRoute({
+    getParentRoute: () => root,
+    path: "/your-shops",
+    component: () => <p>Your shops page</p>,
+  })
   const receipt = createRoute({
     getParentRoute: () => root,
     path: "/documents/$documentId",
@@ -236,7 +247,14 @@ function renderWorkspace(path = "/invoices?q=keep-context") {
   })
   const history = createMemoryHistory({ initialEntries: [path] })
   const router = createRouter({
-    routeTree: root.addChildren([home, sell, sales, reports, receipt]),
+    routeTree: root.addChildren([
+      home,
+      sell,
+      sales,
+      reports,
+      yourShops,
+      receipt,
+    ]),
     history,
   })
   render(<RouterProvider router={router} />)
@@ -386,6 +404,33 @@ describe("global sale workspace", () => {
     expect(screen.getByLabelText("Amount paid")).toHaveValue("50")
     expect(history.location.pathname).toBe("/sell")
     expect(postedKeys).toHaveLength(0)
+  })
+
+  it("asks before Your shops closes a sale with items in it", async () => {
+    const { history } = renderWorkspace()
+    const user = userEvent.setup()
+    await startService(user)
+    await user.click(screen.getByRole("button", { name: "Other page" }))
+    await user.click(await screen.findByRole("button", { name: "Your shops" }))
+    const ask = () =>
+      screen.findByRole("alertdialog", { name: "Leave this sale?" })
+    await user.click(within(await ask()).getByRole("button", { name: "Stay" }))
+    expect(history.location.pathname).toBe("/reports")
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    await user.click(screen.getByRole("button", { name: "Your shops" }))
+    await user.click(
+      within(await ask()).getByRole("button", { name: "Leave sale" })
+    )
+    expect(await screen.findByText("Your shops page")).toBeInTheDocument()
+  })
+
+  it("leaves an empty sale for Your shops without asking", async () => {
+    renderWorkspace()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Launch sale" }))
+    await findEntryOffered("service")
+    await user.click(screen.getByRole("button", { name: "Your shops" }))
+    expect(await screen.findByText("Your shops page")).toBeInTheDocument()
   })
 
   it("clears a draft only after explicit discard confirmation and protects it from a replacement sale", async () => {

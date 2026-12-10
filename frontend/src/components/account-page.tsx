@@ -48,7 +48,7 @@ export function AccountPage({
   children,
 }: {
   title: string
-  /** The header's actions: Sign out and Your shops, or the other entry page. */
+  /** The header's one action: Sign out, or a link to the other entry page. */
   headerAction?: ReactNode
   /** The card's end half; defaults to the shop app's picture. */
   aside?: ReactNode
@@ -117,7 +117,8 @@ const ACCOUNT_STEP = cn(
  * full-width primary `action` pinned to the bottom with an optional quiet
  * `secondary` link centred under it. With `onSubmit` the step is the
  * `<form>` and the action is its submit button. On phones the action is a
- * floating pill, so `secondary` moves into the content, above it.
+ * floating pill, so `secondary` moves into the content, above it; a step
+ * without an action shows it there too.
  */
 export function AccountStep({
   title,
@@ -189,7 +190,7 @@ export function AccountStep({
     observer.observe(area, { childList: true, subtree: true })
     return () => observer.disconnect()
   }, [area])
-  const secondaryInFlow = phone && action && secondary
+  const secondaryInFlow = secondary && (phone || !action)
   const content = (
     <>
       <div className="flex h-8 shrink-0 items-center max-lg:empty:hidden">

@@ -25,6 +25,7 @@ import { readCurrentSession } from "@/lib/session-api"
 import { notifySessionChanged } from "@/lib/session-notice"
 
 import { enterAccessCode, waitingForAccess } from "./shop-access"
+import { YourShopsLink } from "./your-shops-link"
 
 /** The waiting page checks for the owner's approval this often. */
 export const ACCESS_RECHECK_MS = 10_000
@@ -145,6 +146,7 @@ export function AccessCodeForm() {
           Open my shop
         </Button>
       }
+      secondary={<YourShopsLink />}
     >
       <FieldGroup density="form-compact">
         <Field data-invalid={Boolean(shownProblem) || undefined}>
