@@ -29,6 +29,7 @@ import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
 import { errorMessage } from "./settings-model"
 import {
   CAPABILITY_ROWS,
+  capabilitiesAfter,
   capabilitiesError,
   capabilityLocked,
   shopTypeChoices,
@@ -39,8 +40,8 @@ import {
 /**
  * Settings › Features: the shop type (one choice card per type the server
  * offers) and feature switches are rows saved together with the page save
- * bar. They do not apply instantly, because choosing a shop type rewrites the
- * switches and IMEI tracking, trade-ins and warranties move together
+ * bar. They do not apply instantly, because choosing a shop type moves the
+ * switches the owner has not changed (`capabilitiesAfter`) and IMEI tracking, trade-ins and warranties move together
  * (`withCapability`).
  */
 export function CapabilitiesSection({
@@ -106,7 +107,7 @@ export function CapabilitiesSection({
 
   function chooseProfile(shopType: ShopTypeChoice) {
     setProfile(shopType.value)
-    setCapabilities({ ...shopType.defaults })
+    setCapabilities(capabilitiesAfter(choices, settings, shopType))
     setRequestError(null)
     setSaved(false)
   }
@@ -118,7 +119,7 @@ export function CapabilitiesSection({
     setSaved(false)
   }
 
-  // One save for the page: the shop type rewrites the switches, so the
+  // One save for the page: the shop type moves the switches, so the
   // switches never save on their own.
   async function save() {
     if (!canEdit || pending || !dirty || validationError) return

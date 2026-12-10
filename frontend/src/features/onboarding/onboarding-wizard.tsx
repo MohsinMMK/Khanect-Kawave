@@ -78,6 +78,7 @@ import {
 } from "@/features/settings/settings-model"
 import {
   CAPABILITY_ROWS,
+  capabilitiesAfter,
   capabilitiesError,
   capabilityLocked,
   shopTypeChoices,
@@ -865,9 +866,11 @@ function WizardEditor({
                     (choice) => choice.value === value
                   )
                   if (!shopType) return
-                  // A type brings its suggested features, as in Settings.
+                  // A type brings its usual features, as in Settings.
                   setProfile(shopType.value)
-                  setFeatures({ ...shopType.defaults })
+                  setFeatures(
+                    capabilitiesAfter(shopTypes, saved.settings, shopType)
+                  )
                 }}
               >
                 {shopTypes.map((shopType) => {

@@ -56,6 +56,7 @@ const STATES: State[] = [
   "electronics",
   "general_retail",
   "restaurant",
+  "cafe",
 ]
 const SWITCHES = [
   "device_identity",
@@ -147,7 +148,7 @@ function guide(role: Role, state: State): ReactNode {
 
 function useShopFacts() {
   const { features, type } = useShop()
-  return { features, restaurant: type.menuCatalog && type.brandOptional }
+  return { features, menu: type.menuCatalog && type.brandOptional }
 }
 
 function problem(profile: Profile, capabilities: RetailCapabilities) {
@@ -166,6 +167,7 @@ const HIDDEN_PAGES: Record<State, string[]> = {
   electronics: ["/kitchen"],
   general_retail: ["/devices", "/kitchen", "/trade-ins", "/warranties"],
   restaurant: ["/devices", "/trade-ins", "/warranties"],
+  cafe: ["/devices", "/trade-ins", "/warranties"],
 }
 const BOOKS_ONLY_PAGES = ["/trade-ins"]
 
@@ -196,6 +198,7 @@ describe("shop types", () => {
       electronics: ["/kitchen", "/warranties"],
       general_retail: ["/kitchen"],
       restaurant: ["/kitchen"],
+      cafe: ["/kitchen"],
     }[state]
     for (const role of ROLES)
       expect(attentionPaths(role, state), role).toEqual(expected)
@@ -206,7 +209,7 @@ describe("shop types", () => {
     expect(
       everyShortcut.filter((id) => !shortcutIds("owner", state).includes(id))
     ).toEqual(
-      state === "general_retail" || state === "restaurant"
+      ["general_retail", "restaurant", "cafe"].includes(state)
         ? ["start-trade-in"]
         : []
     )
@@ -214,7 +217,9 @@ describe("shop types", () => {
     expect(owner.includes("settings-warranty")).toBe(
       state === "loading" || state === "electronics"
     )
-    expect(owner.includes("settings-tables")).toBe(state === "restaurant")
+    expect(owner.includes("settings-tables")).toBe(
+      state === "restaurant" || state === "cafe"
+    )
     expect(owner).not.toContain("settings-delivery-apps")
     expect(settingIds("accountant", state).includes("settings-warranty")).toBe(
       state === "loading" || state === "electronics"
@@ -229,8 +234,7 @@ describe("shop types", () => {
       accountant: devices ? ["Devices", "Trade-ins", "Warranties"] : [],
       cashier: devices ? ["Devices", "Warranties"] : [],
     }
-    const wordsWithoutDevices =
-      state === "general_retail" || state === "restaurant"
+    const wordsWithoutDevices = !devices
     for (const role of ["owner", "accountant", "cashier"] as const) {
       const router = createRouter({
         routeTree: createRootRoute({ component: () => guide(role, state) }),
@@ -282,7 +286,7 @@ describe("shop types", () => {
         delivery: false,
         table_service: false,
       },
-      restaurant: state === "restaurant",
+      menu: state === "restaurant" || state === "cafe",
     })
   })
 
@@ -314,6 +318,9 @@ describe("shop types", () => {
       expect(problem("general_retail", mix), context).toBe(dangling)
       expect(problem("restaurant", mix), context).toBe(
         mix.device_identity ? "restaurantNoDevices" : dangling
+      )
+      expect(problem("cafe", mix), context).toBe(
+        mix.device_identity ? "cafeNoDevices" : dangling
       )
     }
   })

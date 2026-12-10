@@ -92,6 +92,7 @@ type Settings = {
     warranties: boolean
     immediate_services: boolean
     delivery: boolean
+    table_service: boolean
   }
   business_address: string | null
   business_phone: string | null
@@ -108,6 +109,7 @@ const ELECTRONICS_FEATURES = {
   warranties: true,
   immediate_services: true,
   delivery: false,
+  table_service: false,
 }
 const GENERAL_RETAIL_FEATURES = {
   device_identity: false,

@@ -57,7 +57,8 @@ export const consolePagesEn = {
   // Setup values
   "console.businessType.electronics": "Phones and electronics",
   "console.businessType.generalRetail": "General retail",
-  "console.businessType.restaurant": "Restaurant or café",
+  "console.businessType.restaurant": "Restaurant",
+  "console.businessType.cafe": "Café",
   "console.approvedVia.code": "Access code",
   "console.approvedVia.link": "Emailed link",
   "console.approvedVia.command": "Direct approval",

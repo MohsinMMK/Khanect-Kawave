@@ -177,11 +177,12 @@ export type RenderIssuerPresentation = {
   receipt_shows_reference_notes?: boolean
 }
 
-/** Every shop type the server accepts (`business_profile`, migration 0115 adds restaurant). */
+/** Every shop type the server accepts (`business_profile`). */
 export const BUSINESS_PROFILES = [
   "electronics",
   "general_retail",
   "restaurant",
+  "cafe",
 ] as const
 
 export type BusinessProfile = (typeof BUSINESS_PROFILES)[number]

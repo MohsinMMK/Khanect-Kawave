@@ -74,16 +74,16 @@ Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead s
 | --- | --- |
 | 1.1 | Migration 0127. Add `cafe` (whether items need a brand is set in both `business_type.rs` and `lib/business-type.ts`); starter data once in `business_setup.rs::save_with_access`; a later type change touches no records and keeps the owner's switches (`business_type::change` resets them today); refuse warranties on the server when off (WAR-2) |
 | 1.2 | Sign-up wizard, Add a shop and Your shops; waiting limit from 1 to 3 shops (`auth/lifecycle.rs`) |
-| 1.3 | Opening page and menu order per type (the same for every type until then, so `lib/business-type.ts` holds neither yet). Jobs: `users.job` (0127) and the job on an invitation (control 0023), permissions through `staff_permission_overrides` (no migration for a new key). Every route that completes a sale must check `sales_document_issue`: `POST /api/sales` checks only the role today. New `kitchen_update`, because moving a ticket shares `sales_document_write` with editing orders. Merge the duplicate role lists and Settings row styles |
-| 2.1 | Migration 0128. Shared open orders (`http/pos_held_carts.rs`, held-order check in `http/business.rs`; not invoice drafts). Live stream per shop: ids only, Tokio broadcast, no held database connection, ends on sign-out, shop switch and deploy; test through the production proxy; the 5-second refresh stays |
+| 1.3 | Opening page and menu order per type (the same for every type until then, so `lib/business-type.ts` holds neither yet). Jobs: `users.job` (0128) and the job on an invitation (control 0023), permissions through `staff_permission_overrides` (no migration for a new key). Every route that completes a sale must check `sales_document_issue`: `POST /api/sales` checks only the role today. New `kitchen_update`, because moving a ticket shares `sales_document_write` with editing orders. Merge the duplicate role lists and Settings row styles |
+| 2.1 | Migration 0129. Shared open orders (`http/pos_held_carts.rs`, held-order check in `http/business.rs`; not invoice drafts). Live stream per shop: ids only, Tokio broadcast, no held database connection, ends on sign-out, shop switch and deploy; test through the production proxy; the 5-second refresh stays |
 | 2.2 | Tables page (Floor, Board, List). Merge, split and move-item are one move-items action; each order stays one sale; a split-off order takes its own next number (`UNIQUE (business_date, order_number)` is never relaxed); an insert-only table of moved items so the kitchen neither repeats nor wrongly stops one. Payment splitting stays in `sale-split.ts` |
 | 2.3 | Kitchen: item ticks in a new table (tickets stay frozen), totals to make, sound, recall, ready shown to the waiter |
-| 3.1 | Migration 0129. Up to 3 option names per product with values per variant and a create-many grid; the unique index is partial, so items without options are untouched. Clothing joins sign-up |
+| 3.1 | Migration 0130. Up to 3 option names per product with values per variant and a create-many grid; the unique index is partial, so items without options are untouched. Clothing joins sign-up |
 | 3.2 | Sell by option (`groupSellProducts`, `sizePickerKind`) with filters; join the two item lookups (POS-4) |
 | 3.3 | Guided Exchange over the existing return and sale |
-| 4.1 | Migration 0130. Till tabs and one Alerts list; one shared register-query helper in place of the per-feature copies |
+| 4.1 | Migration 0131. Till tabs and one Alerts list; one shared register-query helper in place of the per-feature copies |
 | 4.2 | Opening and closing lists, handover note, sales by staff on the Dashboard |
-| 5.1 | Migration 0131. Sales and stock search (PERF-4), small photo versions, Sell item list (PERF-2), request time limit that skips the live stream |
+| 5.1 | Migration 0132. Sales and stock search (PERF-4), small photo versions, Sell item list (PERF-2), request time limit that skips the live stream |
 | 5.2 | Control 0024. Encrypted 2FA secrets with a password check (SEC-1), login limits per address (REV-6) |
 | 6.1 | Hotel design only, for owner approval before any code |
 | 6.2 | Rooms, bookings, room calendar, check-in and check-out |

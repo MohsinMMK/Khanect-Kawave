@@ -1,0 +1,88 @@
+[
+  {
+    "what": "switches nobody touched follow the new type",
+    "from": "electronics",
+    "switches": [
+      "device_identity",
+      "trade_ins",
+      "warranties",
+      "immediate_services"
+    ],
+    "to": "general_retail",
+    "leads_to": ["immediate_services"]
+  },
+  {
+    "what": "a switch the owner turned on stays on",
+    "from": "electronics",
+    "switches": [
+      "device_identity",
+      "trade_ins",
+      "warranties",
+      "immediate_services",
+      "delivery",
+      "table_service"
+    ],
+    "to": "general_retail",
+    "leads_to": ["immediate_services", "delivery", "table_service"]
+  },
+  {
+    "what": "a switch the owner turned off stays off",
+    "from": "electronics",
+    "switches": ["device_identity", "warranties"],
+    "to": "general_retail",
+    "leads_to": []
+  },
+  {
+    "what": "a type that needs device tracking turns it on",
+    "from": "general_retail",
+    "switches": ["immediate_services"],
+    "to": "electronics",
+    "leads_to": [
+      "device_identity",
+      "trade_ins",
+      "warranties",
+      "immediate_services"
+    ]
+  },
+  {
+    "what": "a type without devices turns off everything that needs them",
+    "from": "general_retail",
+    "switches": [
+      "device_identity",
+      "trade_ins",
+      "warranties",
+      "immediate_services",
+      "delivery"
+    ],
+    "to": "restaurant",
+    "leads_to": ["delivery", "table_service"]
+  },
+  {
+    "what": "a menu shop keeps its tables",
+    "from": "restaurant",
+    "switches": ["table_service"],
+    "to": "cafe",
+    "leads_to": ["table_service"]
+  },
+  {
+    "what": "a restaurant that turned tables off stays without them as a café",
+    "from": "restaurant",
+    "switches": ["immediate_services", "delivery"],
+    "to": "cafe",
+    "leads_to": ["immediate_services", "delivery"]
+  },
+  {
+    "what": "a café that turned tables off does not get them back as a shop",
+    "from": "cafe",
+    "switches": [],
+    "to": "general_retail",
+    "leads_to": ["immediate_services"]
+  },
+  {
+    "what": "choosing the same type again changes nothing",
+    "from": "restaurant",
+    "switches": ["immediate_services", "delivery"],
+    "to": "restaurant",
+    "leads_to": ["immediate_services", "delivery"]
+  }
+]

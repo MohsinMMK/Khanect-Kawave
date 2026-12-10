@@ -13,6 +13,7 @@ pub enum BusinessType {
     Electronics,
     GeneralRetail,
     Restaurant,
+    Cafe,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -39,7 +40,7 @@ pub struct RetailCapabilitiesPatch {
 }
 
 /// Whether a type of business tracks devices by IMEI or serial number. The
-/// database holds the same rule (0010 and 0115).
+/// database holds the same rule (0010 and 0127).
 enum DeviceTracking {
     /// The owner decides.
     Optional,
@@ -55,13 +56,19 @@ enum DeviceTracking {
 
 impl BusinessType {
     /// Every type, in the order the owner is offered them.
-    pub const ALL: [Self; 3] = [Self::Electronics, Self::GeneralRetail, Self::Restaurant];
+    pub const ALL: [Self; 4] = [
+        Self::Electronics,
+        Self::GeneralRetail,
+        Self::Restaurant,
+        Self::Cafe,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Electronics => "electronics",
             Self::GeneralRetail => "general_retail",
             Self::Restaurant => "restaurant",
+            Self::Cafe => "cafe",
         }
     }
 
@@ -87,7 +94,7 @@ impl BusinessType {
                 delivery: false,
                 table_service: false,
             },
-            Self::Restaurant => RetailCapabilities {
+            Self::Restaurant | Self::Cafe => RetailCapabilities {
                 device_identity: false,
                 trade_ins: false,
                 warranties: false,
@@ -108,6 +115,10 @@ impl BusinessType {
                 refusal: "Restaurants don't track IMEI or serial numbers. Choose another shop type to turn it on.",
                 becoming: "make this shop a restaurant",
             },
+            Self::Cafe => DeviceTracking::Never {
+                refusal: "Cafés don't track IMEI or serial numbers. Choose another shop type to turn it on.",
+                becoming: "make this shop a café",
+            },
         }
     }
 
@@ -122,7 +133,7 @@ impl BusinessType {
 
     /// Menu items need no brand (owner decision D5).
     pub fn brand_optional(self) -> bool {
-        matches!(self, Self::Restaurant)
+        matches!(self, Self::Restaurant | Self::Cafe)
     }
 
     /// The setup checklist asks for a device first, not a counted item.
@@ -135,7 +146,8 @@ impl BusinessType {
         match self {
             Self::Electronics => "Set to phones and electronics. You can change it in Features.",
             Self::GeneralRetail => "Set to general retail. You can change it in Features.",
-            Self::Restaurant => "Set to restaurant or café. You can change it in Features.",
+            Self::Restaurant => "Set to restaurant. You can change it in Features.",
+            Self::Cafe => "Set to café. You can change it in Features.",
         }
     }
 }
@@ -183,6 +195,47 @@ pub struct BusinessTypeChange {
     pub devices_must_be_gone_to: Option<&'static str>,
 }
 
+/// The switches a shop keeps when it changes type: one the owner never touched
+/// takes the new type's setting, one the owner changed stays as it is, and the
+/// new type's fixed switches win over both. `features/settings/shop-types.ts`
+/// shows the owner the same thing before they save.
+fn capabilities_after(
+    current_type: BusinessType,
+    current: &RetailCapabilities,
+    new_type: BusinessType,
+) -> RetailCapabilities {
+    if new_type == current_type {
+        return current.clone();
+    }
+    let (old, new) = (
+        current_type.default_capabilities(),
+        new_type.default_capabilities(),
+    );
+    let pick = |now: bool, old: bool, new: bool| if now == old { new } else { now };
+    let device_identity = match new_type.device_tracking() {
+        DeviceTracking::Always { .. } => true,
+        DeviceTracking::Never { .. } => false,
+        DeviceTracking::Optional => pick(
+            current.device_identity,
+            old.device_identity,
+            new.device_identity,
+        ),
+    };
+    RetailCapabilities {
+        device_identity,
+        // Both need device tracking.
+        trade_ins: device_identity && pick(current.trade_ins, old.trade_ins, new.trade_ins),
+        warranties: device_identity && pick(current.warranties, old.warranties, new.warranties),
+        immediate_services: pick(
+            current.immediate_services,
+            old.immediate_services,
+            new.immediate_services,
+        ),
+        delivery: pick(current.delivery, old.delivery, new.delivery),
+        table_service: pick(current.table_service, old.table_service, new.table_service),
+    }
+}
+
 /// The type and switches a settings change leads to, before anything is saved.
 pub fn change(
     current_type: BusinessType,
@@ -200,8 +253,7 @@ pub fn change(
             delivery: capabilities.delivery.unwrap_or(current.delivery),
             table_service: capabilities.table_service.unwrap_or(current.table_service),
         },
-        None if new_type.is_some() => business_profile.default_capabilities(),
-        None => current.clone(),
+        None => capabilities_after(current_type, current, business_profile),
     };
     validate_capabilities(business_profile, &capabilities)?;
     // A shop with tracking already off can still hold devices (saved before
@@ -266,16 +318,18 @@ mod tests {
     }
 
     #[test]
-    fn restaurant_defaults_turn_on_tables_and_never_devices() {
-        let restaurant = BusinessType::Restaurant.default_capabilities();
-        assert!(restaurant.table_service);
-        assert!(!restaurant.device_identity && !restaurant.trade_ins && !restaurant.warranties);
-        assert!(validate_capabilities(BusinessType::Restaurant, &restaurant).is_ok());
-        let with_devices = RetailCapabilities {
-            device_identity: true,
-            ..restaurant
-        };
-        assert!(validate_capabilities(BusinessType::Restaurant, &with_devices).is_err());
+    fn menu_shop_defaults_turn_on_tables_and_never_devices() {
+        for kind in [BusinessType::Restaurant, BusinessType::Cafe] {
+            let menu = kind.default_capabilities();
+            assert!(menu.table_service && kind.brand_optional());
+            assert!(!menu.device_identity && !menu.trade_ins && !menu.warranties);
+            assert!(validate_capabilities(kind, &menu).is_ok());
+            let with_devices = RetailCapabilities {
+                device_identity: true,
+                ..menu
+            };
+            assert!(validate_capabilities(kind, &with_devices).is_err());
+        }
     }
 
     /// Every mix of the six switches.
@@ -304,6 +358,9 @@ mod tests {
             }
             BusinessType::Restaurant if tracked => Some(
                 "Restaurants don't track IMEI or serial numbers. Choose another shop type to turn it on.",
+            ),
+            BusinessType::Cafe if tracked => Some(
+                "Cafés don't track IMEI or serial numbers. Choose another shop type to turn it on.",
             ),
             _ if !tracked && (capabilities.trade_ins || capabilities.warranties) => {
                 Some("Trade-ins and warranties need IMEI or serial number tracking turned on.")
@@ -391,13 +448,17 @@ mod tests {
                         assert_eq!(result.unwrap_err().message, refusal, "{context}");
                         return;
                     }
-                    let to_restaurant = profile == BusinessType::Restaurant
-                        && current_profile != BusinessType::Restaurant;
                     let stops_tracking = current.device_identity && !expected.device_identity;
-                    let action = match (to_restaurant, stops_tracking) {
-                        (true, _) => Some("make this shop a restaurant"),
-                        (false, true) => Some("turn off IMEI and serial number tracking"),
-                        (false, false) => None,
+                    let action = match (current_profile, profile) {
+                        // Neither ever held a device.
+                        (
+                            BusinessType::Restaurant | BusinessType::Cafe,
+                            BusinessType::Restaurant | BusinessType::Cafe,
+                        ) => None,
+                        (_, BusinessType::Restaurant) => Some("make this shop a restaurant"),
+                        (_, BusinessType::Cafe) => Some("make this shop a café"),
+                        _ if stops_tracking => Some("turn off IMEI and serial number tracking"),
+                        _ => None,
                     };
                     assert_eq!(
                         result.unwrap(),
@@ -409,14 +470,8 @@ mod tests {
                         "{context}"
                     );
                 };
-                // No switches sent: a new type brings its own, none keeps them.
-                check(
-                    None,
-                    match new_profile {
-                        Some(profile) => profile.default_capabilities(),
-                        None => current.clone(),
-                    },
-                );
+                // No switches sent: what the owner changed stays changed.
+                check(None, capabilities_after(current_profile, &current, profile));
                 for wanted in every_mix() {
                     let patch = |later: bool| RetailCapabilitiesPatch {
                         device_identity: wanted.device_identity,
@@ -436,6 +491,88 @@ mod tests {
                             ..wanted.clone()
                         },
                     );
+                }
+            }
+        }
+    }
+
+    /// The same cases the browser's tests read (`shop-types.test.ts`), so the
+    /// owner is shown what the server will save.
+    #[test]
+    fn a_type_change_keeps_what_the_owner_changed() {
+        let cases: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../frontend/src/test/business-type-changes.json"
+            ))
+            .expect("business type changes"),
+        )
+        .expect("business type changes are JSON");
+        let kind = |value: &serde_json::Value| {
+            BusinessType::parse(value.as_str().expect("a type")).expect("a known type")
+        };
+        let switches = |on: &serde_json::Value| {
+            let on: Vec<&str> = on
+                .as_array()
+                .expect("switches")
+                .iter()
+                .map(|switch| switch.as_str().expect("a switch"))
+                .collect();
+            RetailCapabilities {
+                device_identity: on.contains(&"device_identity"),
+                trade_ins: on.contains(&"trade_ins"),
+                warranties: on.contains(&"warranties"),
+                immediate_services: on.contains(&"immediate_services"),
+                delivery: on.contains(&"delivery"),
+                table_service: on.contains(&"table_service"),
+            }
+        };
+        let cases = cases.as_array().expect("a list");
+        assert!(!cases.is_empty());
+        for case in cases {
+            let current = switches(&case["switches"]);
+            assert_eq!(expected_refusal(kind(&case["from"]), &current), None);
+            assert_eq!(
+                capabilities_after(kind(&case["from"]), &current, kind(&case["to"])),
+                switches(&case["leads_to"]),
+                "{}",
+                case["what"]
+            );
+        }
+    }
+
+    #[test]
+    fn every_type_change_is_valid_and_touches_only_untouched_switches() {
+        for (from, to) in BusinessType::ALL
+            .into_iter()
+            .flat_map(|from| BusinessType::ALL.map(|to| (from, to)))
+        {
+            // A shop nobody customised becomes exactly the new type.
+            assert_eq!(
+                capabilities_after(from, &from.default_capabilities(), to),
+                to.default_capabilities(),
+                "{from:?} {to:?}"
+            );
+            for current in every_mix() {
+                if expected_refusal(from, &current).is_some() {
+                    continue;
+                }
+                let after = capabilities_after(from, &current, to);
+                let context = format!("{from:?} {current:?} {to:?}");
+                assert_eq!(expected_refusal(to, &after), None, "{context}");
+                if from == to {
+                    assert_eq!(after, current, "{context}");
+                }
+                let values = |it: &RetailCapabilities| serde_json::json!(it);
+                for (switch, kept) in values(&after).as_object().expect("switches") {
+                    let was = &values(&current)[switch];
+                    let touched = *was != values(&from.default_capabilities())[switch];
+                    let locked = to.locked_capabilities().contains(&switch.as_str());
+                    let lost_tracking = !after.device_identity
+                        && matches!(switch.as_str(), "trade_ins" | "warranties");
+                    if touched && !locked && !lost_tracking {
+                        assert_eq!(kept, was, "{context} {switch}");
+                    }
                 }
             }
         }

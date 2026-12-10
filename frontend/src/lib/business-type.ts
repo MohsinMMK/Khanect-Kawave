@@ -1,4 +1,5 @@
 import {
+  Coffee02Icon,
   Restaurant01Icon,
   SmartPhone01Icon,
   Store01Icon,
@@ -70,6 +71,17 @@ const BUSINESS_TYPES: Record<BusinessProfile, BusinessType> = {
     icon: Restaurant01Icon,
     consoleLabel: "console.businessType.restaurant",
     lockedReason: "settings.capabilities.restaurantNoDevices",
+    brandOptional: true,
+    menuCatalog: true,
+    categoryExample: "Hot Drinks or Desserts",
+    sampleLines: "menu",
+  },
+  cafe: {
+    label: "settings.capabilities.profile.cafe",
+    description: "settings.capabilities.profile.cafeHelp",
+    icon: Coffee02Icon,
+    consoleLabel: "console.businessType.cafe",
+    lockedReason: "settings.capabilities.cafeNoDevices",
     brandOptional: true,
     menuCatalog: true,
     categoryExample: "Hot Drinks or Desserts",

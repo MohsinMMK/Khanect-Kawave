@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vite-plus/test"
 
-import { capabilityLocked, shopTypeChoices, withCapability } from "./shop-types"
+import {
+  CAPABILITY_ROWS,
+  capabilitiesAfter,
+  capabilityLocked,
+  shopTypeChoices,
+  withCapability,
+} from "./shop-types"
+import type { BusinessProfile, RetailCapabilities } from "@/lib/types"
+import changes from "@/test/business-type-changes.json"
 import { businessTypesFixture } from "@/test/shop-settings-fixtures"
 
-const [electronics, generalRetail, restaurant] =
-  shopTypeChoices(businessTypesFixture)
+const choices = shopTypeChoices(businessTypesFixture)
+const [electronics, generalRetail, restaurant, cafe] = choices
 
 const NONE = {
   device_identity: false,
@@ -50,6 +58,36 @@ describe("shop types", () => {
     expect(restaurant.lockedReason).toBe(
       "settings.capabilities.restaurantNoDevices"
     )
+  })
+
+  it("treats a café like a restaurant, in its own words", () => {
+    expect(cafe.defaults).toEqual(restaurant.defaults)
+    expect(cafe.locked).toEqual(restaurant.locked)
+    expect(cafe.lockedReason).toBe("settings.capabilities.cafeNoDevices")
+    expect([cafe.label, cafe.icon]).not.toEqual([
+      restaurant.label,
+      restaurant.icon,
+    ])
+  })
+
+  // The server's tests read the same cases (domain/business_type.rs).
+  it.each(changes)("when the type changes, $what", (change) => {
+    const switches = (on: readonly string[]) =>
+      Object.fromEntries(
+        CAPABILITY_ROWS.map(({ key }) => [key, on.includes(key)])
+      ) as RetailCapabilities
+    const next = choices.find((choice) => choice.value === change.to)
+    if (!next) throw new Error(`Unknown type ${change.to}`)
+    expect(
+      capabilitiesAfter(
+        choices,
+        {
+          business_profile: change.from as BusinessProfile,
+          capabilities: switches(change.switches),
+        },
+        next
+      )
+    ).toEqual(switches(change.leads_to))
   })
 
   it("leaves out a type it has no words for", () => {

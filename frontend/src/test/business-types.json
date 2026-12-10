@@ -34,5 +34,17 @@
       "table_service": true
     },
     "locked": ["device_identity", "trade_ins", "warranties"]
+  },
+  {
+    "value": "cafe",
+    "defaults": {
+      "device_identity": false,
+      "trade_ins": false,
+      "warranties": false,
+      "immediate_services": false,
+      "delivery": false,
+      "table_service": true
+    },
+    "locked": ["device_identity", "trade_ins", "warranties"]
   }
 ]

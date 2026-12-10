@@ -1,6 +1,10 @@
 import { businessTypeFor, type BusinessType } from "@/lib/business-type"
 import type { MessageKey } from "@/lib/i18n/i18n"
-import type { BusinessTypeOption, RetailCapabilities } from "@/lib/types"
+import type {
+  BusinessTypeOption,
+  RetailCapabilities,
+  ShopSettings,
+} from "@/lib/types"
 
 /** A shop type to choose: the server's rules with this app's words. */
 export type ShopTypeChoice = BusinessTypeOption & BusinessType
@@ -80,6 +84,33 @@ export function capabilitiesError(
   )
     return "settings.capabilities.needsIdentity"
   return undefined
+}
+
+/**
+ * The switches a shop keeps when it changes type, shown before the save: one
+ * the owner never touched takes the new type's setting, one they changed
+ * stays, and the new type's fixed switches win. Starts from what is saved, not
+ * from the draft, so choosing the saved type again gives its switches back.
+ * The server does the same (`domain/business_type.rs`).
+ */
+export function capabilitiesAfter(
+  choices: readonly ShopTypeChoice[],
+  saved: Pick<ShopSettings, "business_profile" | "capabilities">,
+  next: ShopTypeChoice
+): RetailCapabilities {
+  if (next.value === saved.business_profile) return { ...saved.capabilities }
+  const before = choices.find((type) => type.value === saved.business_profile)
+  if (!before) return { ...next.defaults }
+  const after = { ...next.defaults }
+  for (const { key } of CAPABILITY_ROWS)
+    if (
+      !capabilityLocked(next, key) &&
+      saved.capabilities[key] !== before.defaults[key]
+    )
+      after[key] = saved.capabilities[key]
+  return after.device_identity
+    ? after
+    : withCapability(after, "device_identity", false)
 }
 
 /**
