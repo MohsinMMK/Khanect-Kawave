@@ -422,36 +422,17 @@ pub async fn patch_settings_tx(
             "Choose a valid document layout and paper size.",
         ));
     }
-    let business_profile = patch.business_profile.unwrap_or(current.business_profile);
-    let devices_were_on = current.capabilities.device_identity;
-    let capabilities = match patch.capabilities {
-        Some(capabilities) => RetailCapabilities {
-            device_identity: capabilities.device_identity,
-            trade_ins: capabilities.trade_ins,
-            warranties: capabilities.warranties,
-            immediate_services: capabilities.immediate_services,
-            delivery: capabilities
-                .delivery
-                .unwrap_or(current.capabilities.delivery),
-            table_service: capabilities
-                .table_service
-                .unwrap_or(current.capabilities.table_service),
-        },
-        None if patch.business_profile.is_some() => business_profile.default_capabilities(),
-        None => current.capabilities,
-    };
-    validate_capabilities(business_profile, &capabilities)?;
-    // A shop with tracking already off can still hold devices (saved before
-    // this check existed, or returned since), so becoming a restaurant is
-    // checked too.
-    let becomes_restaurant = business_profile == BusinessProfile::Restaurant
-        && current.business_profile != BusinessProfile::Restaurant;
-    if !capabilities.device_identity && (devices_were_on || becomes_restaurant) {
-        let action = if becomes_restaurant {
-            "make this shop a restaurant"
-        } else {
-            "turn off IMEI and serial number tracking"
-        };
+    let ShopTypeChange {
+        business_profile,
+        capabilities,
+        devices_must_be_gone_to,
+    } = resolve_shop_type(
+        current.business_profile,
+        &current.capabilities,
+        patch.business_profile,
+        patch.capabilities,
+    )?;
+    if let Some(action) = devices_must_be_gone_to {
         refuse_devices_in_stock(tx, action).await?;
     }
     let shop_name = match patch.shop_name {
@@ -759,6 +740,57 @@ async fn refuse_devices_in_stock(
     )))
 }
 
+/// What a settings change leaves the shop with.
+#[derive(Debug, PartialEq, Eq)]
+struct ShopTypeChange {
+    business_profile: BusinessProfile,
+    capabilities: RetailCapabilities,
+    /// Set when no device may be left in stock for the change to go ahead:
+    /// the words that finish "... before you".
+    devices_must_be_gone_to: Option<&'static str>,
+}
+
+/// The shop type and switches a change leads to, before anything is saved.
+fn resolve_shop_type(
+    current_profile: BusinessProfile,
+    current: &RetailCapabilities,
+    new_profile: Option<BusinessProfile>,
+    new: Option<RetailCapabilitiesPatch>,
+) -> Result<ShopTypeChange, AppError> {
+    let business_profile = new_profile.unwrap_or(current_profile);
+    let capabilities = match new {
+        Some(capabilities) => RetailCapabilities {
+            device_identity: capabilities.device_identity,
+            trade_ins: capabilities.trade_ins,
+            warranties: capabilities.warranties,
+            immediate_services: capabilities.immediate_services,
+            delivery: capabilities.delivery.unwrap_or(current.delivery),
+            table_service: capabilities.table_service.unwrap_or(current.table_service),
+        },
+        None if new_profile.is_some() => business_profile.default_capabilities(),
+        None => current.clone(),
+    };
+    validate_capabilities(business_profile, &capabilities)?;
+    // A shop with tracking already off can still hold devices (saved before
+    // this check existed, or returned since), so becoming a restaurant is
+    // checked too.
+    let becomes_restaurant = business_profile == BusinessProfile::Restaurant
+        && current_profile != BusinessProfile::Restaurant;
+    let devices_must_be_gone_to =
+        if capabilities.device_identity || !(current.device_identity || becomes_restaurant) {
+            None
+        } else if becomes_restaurant {
+            Some("make this shop a restaurant")
+        } else {
+            Some("turn off IMEI and serial number tracking")
+        };
+    Ok(ShopTypeChange {
+        business_profile,
+        capabilities,
+        devices_must_be_gone_to,
+    })
+}
+
 fn validate_capabilities(
     business_profile: BusinessProfile,
     capabilities: &RetailCapabilities,
@@ -784,9 +816,9 @@ fn validate_capabilities(
 #[cfg(test)]
 mod tests {
     use super::{
-        BusinessProfile, RetailCapabilities, SHOP_NAME_MAX_BYTES, SettingsPatch, ShopIdentity,
-        merge_registration, normalize_shop_name, normalize_website, shop_name_limit_message,
-        validate_capabilities,
+        BusinessProfile, RetailCapabilities, RetailCapabilitiesPatch, SHOP_NAME_MAX_BYTES,
+        SettingsPatch, ShopIdentity, ShopTypeChange, merge_registration, normalize_shop_name,
+        normalize_website, resolve_shop_type, shop_name_limit_message, validate_capabilities,
     };
 
     #[test]
@@ -877,6 +909,173 @@ mod tests {
             normalize_shop_name("   ").unwrap_err().message,
             "Enter the shop name."
         );
+    }
+
+    const PROFILES: [BusinessProfile; 3] = [
+        BusinessProfile::Electronics,
+        BusinessProfile::GeneralRetail,
+        BusinessProfile::Restaurant,
+    ];
+
+    /// Every mix of the six switches.
+    fn every_mix() -> Vec<RetailCapabilities> {
+        (0..64u8)
+            .map(|bits| RetailCapabilities {
+                device_identity: bits & 1 != 0,
+                trade_ins: bits & 2 != 0,
+                warranties: bits & 4 != 0,
+                immediate_services: bits & 8 != 0,
+                delivery: bits & 16 != 0,
+                table_service: bits & 32 != 0,
+            })
+            .collect()
+    }
+
+    /// The rules written out again by hand, so a change to the real ones shows.
+    fn expected_refusal(
+        profile: BusinessProfile,
+        capabilities: &RetailCapabilities,
+    ) -> Option<&'static str> {
+        let tracked = capabilities.device_identity;
+        match profile {
+            BusinessProfile::Electronics if !tracked => {
+                Some("The electronics shop type needs IMEI or serial number tracking turned on.")
+            }
+            BusinessProfile::Restaurant if tracked => Some(
+                "Restaurants don't track IMEI or serial numbers. Choose another shop type to turn it on.",
+            ),
+            _ if !tracked && (capabilities.trade_ins || capabilities.warranties) => {
+                Some("Trade-ins and warranties need IMEI or serial number tracking turned on.")
+            }
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn every_shop_type_refuses_the_same_switches_in_the_same_words() {
+        for profile in PROFILES {
+            for capabilities in every_mix() {
+                let refusal = validate_capabilities(profile, &capabilities)
+                    .err()
+                    .map(|error| error.message);
+                assert_eq!(
+                    refusal.as_deref(),
+                    expected_refusal(profile, &capabilities),
+                    "{profile:?} {capabilities:?}"
+                );
+            }
+        }
+    }
+
+    /// The same list the browser's tests read, so neither side drifts.
+    #[test]
+    fn shop_type_defaults_and_locks_match_the_list_the_browser_is_tested_with() {
+        let list: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../frontend/src/test/business-types.json"
+            ))
+            .expect("business type list"),
+        )
+        .expect("business type list is JSON");
+        let list = list.as_array().expect("a list");
+        assert_eq!(list.len(), PROFILES.len());
+        for (entry, profile) in list.iter().zip(PROFILES) {
+            assert_eq!(entry["value"], profile.as_str());
+            let defaults = profile.default_capabilities();
+            assert_eq!(entry["defaults"], serde_json::json!(defaults));
+            assert_eq!(expected_refusal(profile, &defaults), None);
+            // A switch is locked when no valid mix has it the other way.
+            let locked: Vec<String> = serde_json::json!(defaults)
+                .as_object()
+                .expect("switches")
+                .iter()
+                .filter(|(switch, value)| {
+                    every_mix().iter().all(|mix| {
+                        expected_refusal(profile, mix).is_some()
+                            || serde_json::json!(mix)[switch.as_str()] == **value
+                    })
+                })
+                .map(|(switch, _)| switch.clone())
+                .collect();
+            let mut listed: Vec<String> = entry["locked"]
+                .as_array()
+                .expect("locked switches")
+                .iter()
+                .map(|switch| switch.as_str().expect("a switch").to_string())
+                .collect();
+            listed.sort();
+            assert_eq!(listed, locked, "{profile:?}");
+        }
+    }
+
+    #[test]
+    fn every_shop_type_change_leads_to_the_same_switches() {
+        let new_profiles = std::iter::once(None).chain(PROFILES.map(Some));
+        for (current_profile, new_profile) in
+            new_profiles.flat_map(|new| PROFILES.map(|current| (current, new)))
+        {
+            for current in every_mix() {
+                if expected_refusal(current_profile, &current).is_some() {
+                    continue;
+                }
+                let profile = new_profile.unwrap_or(current_profile);
+                let check = |patch: Option<RetailCapabilitiesPatch>,
+                             expected: RetailCapabilities| {
+                    let change = resolve_shop_type(current_profile, &current, new_profile, patch);
+                    let context = format!("{current_profile:?} {current:?} {new_profile:?}");
+                    if let Some(refusal) = expected_refusal(profile, &expected) {
+                        assert_eq!(change.unwrap_err().message, refusal, "{context}");
+                        return;
+                    }
+                    let to_restaurant = profile == BusinessProfile::Restaurant
+                        && current_profile != BusinessProfile::Restaurant;
+                    let stops_tracking = current.device_identity && !expected.device_identity;
+                    let action = match (to_restaurant, stops_tracking) {
+                        (true, _) => Some("make this shop a restaurant"),
+                        (false, true) => Some("turn off IMEI and serial number tracking"),
+                        (false, false) => None,
+                    };
+                    assert_eq!(
+                        change.unwrap(),
+                        ShopTypeChange {
+                            business_profile: profile,
+                            capabilities: expected,
+                            devices_must_be_gone_to: action,
+                        },
+                        "{context}"
+                    );
+                };
+                // No switches sent: a new type brings its own, none keeps them.
+                check(
+                    None,
+                    match new_profile {
+                        Some(profile) => profile.default_capabilities(),
+                        None => current.clone(),
+                    },
+                );
+                for wanted in every_mix() {
+                    let patch = |later: bool| RetailCapabilitiesPatch {
+                        device_identity: wanted.device_identity,
+                        trade_ins: wanted.trade_ins,
+                        warranties: wanted.warranties,
+                        immediate_services: wanted.immediate_services,
+                        delivery: later.then_some(wanted.delivery),
+                        table_service: later.then_some(wanted.table_service),
+                    };
+                    check(Some(patch(true)), wanted.clone());
+                    // An older client leaves out delivery and tables.
+                    check(
+                        Some(patch(false)),
+                        RetailCapabilities {
+                            delivery: current.delivery,
+                            table_service: current.table_service,
+                            ..wanted.clone()
+                        },
+                    );
+                }
+            }
+        }
     }
 
     #[test]
