@@ -1,12 +1,4 @@
-import type { MyBusiness } from "@/lib/profile-api"
 import type { AuthUser } from "@/lib/types"
-
-/** How each shop role reads in shop lists. */
-export const SHOP_ROLE_LABEL: Record<MyBusiness["role"], string> = {
-  admin: "Owner",
-  accountant: "Accountant",
-  cashier: "Cashier",
-}
 
 /**
  * Where the session's current shop opens: a new managed owner's unfinished

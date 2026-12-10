@@ -26,6 +26,7 @@ import { Route as ResetRouteImport } from './routes/reset'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as TermsRouteImport } from './routes/terms'
+import { Route as YourShopsRouteImport } from './routes/your-shops'
 import { Route as AppAccountingRouteImport } from './routes/_app/accounting'
 import { Route as AppAdjustmentsRouteImport } from './routes/_app/adjustments'
 import { Route as AppCalendarRouteImport } from './routes/_app/calendar'
@@ -166,6 +167,11 @@ const SignupRoute = SignupRouteImport.update({
 const TermsRoute = TermsRouteImport.update({
   id: '/terms',
   path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const YourShopsRoute = YourShopsRouteImport.update({
+  id: '/your-shops',
+  path: '/your-shops',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppAccountingRoute = AppAccountingRouteImport.update({
@@ -472,6 +478,7 @@ export interface FileRoutesByFullPath {
   '/setup': typeof SetupRoute
   '/signup': typeof SignupRoute
   '/terms': typeof TermsRoute
+  '/your-shops': typeof YourShopsRoute
   '/accounting': typeof AppAccountingRoute
   '/adjustments': typeof AppAdjustmentsRoute
   '/calendar': typeof AppCalendarRoute
@@ -546,6 +553,7 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupRoute
   '/signup': typeof SignupRoute
   '/terms': typeof TermsRoute
+  '/your-shops': typeof YourShopsRoute
   '/accounting': typeof AppAccountingRoute
   '/adjustments': typeof AppAdjustmentsRoute
   '/calendar': typeof AppCalendarRoute
@@ -623,6 +631,7 @@ export interface FileRoutesById {
   '/setup': typeof SetupRoute
   '/signup': typeof SignupRoute
   '/terms': typeof TermsRoute
+  '/your-shops': typeof YourShopsRoute
   '/_app/accounting': typeof AppAccountingRoute
   '/_app/adjustments': typeof AppAdjustmentsRoute
   '/_app/calendar': typeof AppCalendarRoute
@@ -700,6 +709,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/signup'
     | '/terms'
+    | '/your-shops'
     | '/accounting'
     | '/adjustments'
     | '/calendar'
@@ -774,6 +784,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/signup'
     | '/terms'
+    | '/your-shops'
     | '/accounting'
     | '/adjustments'
     | '/calendar'
@@ -850,6 +861,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/signup'
     | '/terms'
+    | '/your-shops'
     | '/_app/accounting'
     | '/_app/adjustments'
     | '/_app/calendar'
@@ -927,6 +939,7 @@ export interface RootRouteChildren {
   SetupRoute: typeof SetupRoute
   SignupRoute: typeof SignupRoute
   TermsRoute: typeof TermsRoute
+  YourShopsRoute: typeof YourShopsRoute
   ConsoleConfirmEmailRoute: typeof ConsoleConfirmEmailRoute
   ConsoleSetupRoute: typeof ConsoleSetupRoute
   ConsoleSignInRoute: typeof ConsoleSignInRoute
@@ -1054,6 +1067,13 @@ declare module '@tanstack/react-router' {
       path: '/terms'
       fullPath: '/terms'
       preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/your-shops': {
+      id: '/your-shops'
+      path: '/your-shops'
+      fullPath: '/your-shops'
+      preLoaderRoute: typeof YourShopsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/accounting': {
@@ -1595,6 +1615,7 @@ const rootRouteChildren: RootRouteChildren = {
   SetupRoute: SetupRoute,
   SignupRoute: SignupRoute,
   TermsRoute: TermsRoute,
+  YourShopsRoute: YourShopsRoute,
   ConsoleConfirmEmailRoute: ConsoleConfirmEmailRoute,
   ConsoleSetupRoute: ConsoleSetupRoute,
   ConsoleSignInRoute: ConsoleSignInRoute,

@@ -38,6 +38,8 @@ export type MyBusiness = {
   access_pending?: boolean
   /** Paused by Khanect: opening it answers `shop_suspended`. */
   suspended?: boolean
+  /** How far it has got. Older servers omit it. */
+  status?: "setup" | "waiting" | "declined" | "open"
 }
 
 export type MyBusinessList = { businesses: MyBusiness[] }
@@ -94,7 +96,7 @@ export function newPasswordProblem(
 export const profileQueryKeys = {
   /** Scoped to the session, so a switch or sign-out drops the old list. */
   sessions: () => businessQueryKey(["auth", "sessions"]),
-  /** Shared with the sidebar shop switcher. */
+  /** Every list of the person's shops (`useBusinessChoices`). */
   businesses: () => businessQueryKey(["auth", "businesses"]),
   team: () => businessQueryKey(["profile", "team-admins"]),
 }

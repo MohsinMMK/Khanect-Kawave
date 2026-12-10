@@ -4,6 +4,10 @@ import { useId, useRef, useState, type FormEvent } from "react"
 import { toast } from "@/lib/toast"
 
 import { AccountPasswordInput } from "@/components/account-fields"
+import {
+  shopRoleLabel,
+  useBusinessChoices,
+} from "@/components/business-choices"
 import { ErrorAlert } from "@/components/query-state"
 import {
   SettingsFieldPair,
@@ -45,7 +49,6 @@ import {
   joinDisplayName,
   splitDisplayName,
   fetchActiveAdminCount,
-  fetchMyBusinesses,
   leaveCurrentShop,
   profileQueryKeys,
   updateDisplayName,
@@ -61,7 +64,6 @@ import { useReportSettingsDirty } from "./settings-dirty"
 import { errorMessage } from "./settings-model"
 import { ProfilePhotoRow } from "./profile-photo"
 import { ProfilePreferences } from "./profile-preferences"
-import { ROLE_LABELS, businessRoleToRole } from "./team-access"
 
 function nameProblemText(value: string, t: Translate): string | undefined {
   switch (displayNameProblem(value)) {
@@ -83,12 +85,7 @@ export function ProfileSection() {
   const managed = user?.identity?.kind === "managed"
   const shopName =
     user?.current_business?.display_name || t("settings.profile.unnamedShop")
-  const businesses = useQuery({
-    queryKey: profileQueryKeys.businesses(),
-    queryFn: ({ signal }) => fetchMyBusinesses(signal),
-    enabled: managed,
-    retry: false,
-  })
+  const businesses = useBusinessChoices(managed)
   const nameDraft = useDisplayNameDraft(user)
   if (!user) return null
 
@@ -355,13 +352,7 @@ function ProfileShops({
             <SettingsListItem
               key={business.business_id}
               title={<span dir="auto">{label(business)}</span>}
-              description={
-                business.suspended
-                  ? t("shell.shopRolePaused", {
-                      role: t(ROLE_LABELS[businessRoleToRole(business.role)]),
-                    })
-                  : t(ROLE_LABELS[businessRoleToRole(business.role)])
-              }
+              description={shopRoleLabel(business, t)}
               actions={
                 business.business_id === currentId ? (
                   <Badge variant="secondary">

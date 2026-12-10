@@ -23,19 +23,14 @@ import { AccessDeclinedNotice } from "./access-declined"
 import { ApproveShopForm } from "./approve-shop-form"
 import { waitingForAccess } from "./shop-access"
 
-import { WaitingOtherShops } from "./waiting-other-shops"
-
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const refreshSession = vi.hoisted(() => vi.fn(async () => null))
-const switchBusiness = vi.hoisted(() => vi.fn(async () => ({})))
 const signedIn = vi.hoisted(() => ({ user: undefined as unknown }))
 vi.mock("@/lib/auth", () => ({
   useOptionalAuthUser: () => null,
   useAuth: () => ({
     refreshSession,
-    switchBusiness,
-    switchError: null,
     user: signedIn.user,
   }),
 }))
@@ -371,74 +366,6 @@ describe("a declined shop", () => {
       await screen.findByText("The shop’s owner can ask Khanect to look again.")
     ).toBeVisible()
     expect(screen.queryByRole("button", { name: "Ask again" })).toBeNull()
-  })
-})
-
-describe("other shops while waiting", () => {
-  it("lists only the person's other open shops (not waiting, not paused) and opens one, and shows nothing when there is none", async () => {
-    signedIn.user = owner(true)
-    mockFetch(
-      json({
-        businesses: [
-          {
-            business_id: "b1",
-            display_name: "Corner Shop",
-            role: "admin",
-            access_pending: true,
-          },
-          {
-            business_id: "b2",
-            display_name: "Second Shop",
-            role: "admin",
-            access_pending: false,
-          },
-          {
-            business_id: "b3",
-            display_name: "Third Shop",
-            role: "cashier",
-            access_pending: true,
-          },
-          {
-            business_id: "b4",
-            display_name: "Paused Shop",
-            role: "admin",
-            access_pending: false,
-            suspended: true,
-          },
-        ],
-      })
-    )
-    const router = renderAt("/access", () => <WaitingOtherShops />)
-    const open = await screen.findByRole("button", { name: "Open Second Shop" })
-    expect(screen.queryByText("Corner Shop")).toBeNull()
-    expect(screen.queryByText("Third Shop")).toBeNull()
-    // A paused shop is not open, so it is not offered while waiting.
-    expect(screen.queryByText("Paused Shop")).toBeNull()
-    await userEvent.setup().click(open)
-    expect(switchBusiness).toHaveBeenCalledWith("b2")
-    await waitFor(() => expect(router.state.location.pathname).toBe("/"))
-
-    resetRenderedCase()
-    signedIn.user = owner(true)
-    const calls = mockFetch(
-      json({
-        businesses: [
-          {
-            business_id: "b1",
-            display_name: "Corner Shop",
-            role: "admin",
-            access_pending: true,
-          },
-        ],
-      })
-    )
-    const { container } = render(
-      <QueryClientProvider client={new QueryClient()}>
-        <WaitingOtherShops />
-      </QueryClientProvider>
-    )
-    await waitFor(() => expect(calls).toHaveLength(1))
-    expect(container).toBeEmptyDOMElement()
   })
 })
 

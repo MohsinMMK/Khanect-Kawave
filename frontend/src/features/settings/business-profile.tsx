@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "@tanstack/react-router"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import { profileQueryKeys } from "@/lib/profile-api"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { useBusinessMutation } from "@/lib/use-business-mutation"
 import { newIdempotencyKey } from "@/lib/idempotency"
@@ -175,7 +176,7 @@ function ManagedShopProfile({
           throw new Error(t("settings.shop.otherShop"))
         adopt(result)
         void client.invalidateQueries({
-          queryKey: businessQueryKey(["auth", "businesses"]),
+          queryKey: profileQueryKeys.businesses(),
         })
         publishShopName(result.settings.shop_name)
         return result.settings

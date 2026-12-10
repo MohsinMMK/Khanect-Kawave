@@ -47,6 +47,7 @@ import { newIdempotencyKey } from "@/lib/idempotency"
 import {
   DISPLAY_NAME_MAX_CHARS,
   displayNameProblem,
+  profileQueryKeys,
   updateDisplayName,
 } from "@/lib/profile-api"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
@@ -87,6 +88,14 @@ import {
 import { LocationPreview } from "./location-preview"
 import { businessTypeFor } from "@/lib/business-type"
 import { SetupAccessSteps, SetupNextSteps } from "./setup-done"
+import {
+  keptParts,
+  readStarterChoice,
+  saveStarterChoice,
+  skippedParts,
+  starterOffers,
+} from "./starter-choice"
+import { StarterFields } from "./starter-fields"
 
 type Operation = {
   command: ConfigurationCommand
@@ -231,6 +240,9 @@ function WizardEditor({
   )
   const [profile, setProfile] = useState(initial.settings.business_profile)
   const [features, setFeatures] = useState(initial.settings.capabilities)
+  const [starter, setStarter] = useState(() =>
+    readStarterChoice(initial.business_id)
+  )
   const [address, setAddress] = useState(
     initial.settings.business_address ?? ""
   )
@@ -257,6 +269,7 @@ function WizardEditor({
   const placeRef = useRef(place)
   const profileRef = useRef(profile)
   const featuresRef = useRef(features)
+  const starterRef = useRef(starter)
   const addressRef = useRef(address)
   const phoneRef = useRef(phone)
   const emailRef = useRef(email)
@@ -293,6 +306,7 @@ function WizardEditor({
     placeRef.current = place
     profileRef.current = profile
     featuresRef.current = features
+    starterRef.current = starter
     addressRef.current = address
     phoneRef.current = phone
     emailRef.current = email
@@ -355,9 +369,18 @@ function WizardEditor({
           STEP_PREFIX[current] ?? "onboarding"
         ),
         settings: patchFor(current),
+        ...(current === DOCUMENTS_STEP ? { starter: starterParts() } : {}),
       },
       complete: current === DOCUMENTS_STEP,
     }
+  }
+
+  function starterParts() {
+    const type = profileRef.current
+    const offered = savedRef.current.business_types?.find(
+      (option) => option.value === type
+    )?.starter
+    return keptParts(offered, featuresRef.current, starterRef.current, type)
   }
 
   function patchFor(current: number): ConfigurationCommand["settings"] {
@@ -503,9 +526,10 @@ function WizardEditor({
           )
           void client.invalidateQueries({ queryKey: keys.settings })
           void client.invalidateQueries({
-            queryKey: businessQueryKey(["auth", "businesses"]),
+            queryKey: profileQueryKeys.businesses(),
           })
           if (operation.complete) {
+            saveStarterChoice(result.business_id, null)
             // Completing setup may open this year's books on the server.
             void client.invalidateQueries({ queryKey: keys.periods })
             void client.invalidateQueries({ queryKey: keys.readiness })
@@ -736,7 +760,7 @@ function WizardEditor({
             valid: shopValid,
           },
           {
-            title: "What you sell",
+            title: "What is your business?",
             description: "You can change these later in Settings.",
             valid: profileValid,
           },
@@ -855,7 +879,7 @@ function WizardEditor({
           <FieldGroup density="form-compact">
             <FieldSet>
               <FieldLegend variant="label" className="sr-only">
-                What you sell
+                What is your business?
               </FieldLegend>
               <RadioGroup
                 className="grid grid-cols-2"
@@ -948,6 +972,16 @@ function WizardEditor({
                 })}
               </FieldGroup>
             </FieldSet>
+            <StarterFields
+              offers={starterOffers(chosenType?.starter, features)}
+              skipped={skippedParts(starter, profile)}
+              disabled={frozen}
+              onSkippedChange={(skipped) => {
+                const choice = { type: profile, skipped }
+                setStarter(choice)
+                saveStarterChoice(saved.business_id, choice)
+              }}
+            />
           </FieldGroup>
         </StepPanel>
         <StepPanel step={CONTACT_STEP}>

@@ -48,7 +48,7 @@ export function AccountPage({
   children,
 }: {
   title: string
-  /** The header's one action: Sign out, or a link to the other entry page. */
+  /** The header's actions: Sign out and Your shops, or the other entry page. */
   headerAction?: ReactNode
   /** The card's end half; defaults to the shop app's picture. */
   aside?: ReactNode

@@ -3,6 +3,7 @@ import type {
   BusinessTypeOption,
   ShopLocationPatch,
   ShopSettings,
+  StarterPart,
 } from "./types"
 import type { DocumentTemplate } from "./render-document"
 export type BusinessConfigurationSettings = ShopSettings & {
@@ -44,6 +45,8 @@ export type ConfigurationCommand = {
   expected_version: number
   idempotency_key: string
   settings: Partial<BusinessProfilePatch> & ShopLocationPatch
+  /** The starter parts to add; read only when setup finishes. */
+  starter?: StarterPart[]
 }
 export const fetchBusinessConfiguration = (signal?: AbortSignal) =>
   apiRequest<BusinessConfiguration>("GET", "/api/business/onboarding", {

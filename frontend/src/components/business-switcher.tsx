@@ -1,10 +1,10 @@
 import { useRef, useState } from "react"
 import { useAuth } from "@/lib/auth"
 import { useT } from "@/lib/i18n/i18n"
+import type { MyBusiness } from "@/lib/profile-api"
 import {
-  MEMBERSHIP_ROLE_LABELS,
+  shopRoleLabel,
   useBusinessChoices,
-  type BusinessChoice,
 } from "@/components/business-choices"
 import { Button } from "./ui/button"
 import {
@@ -26,20 +26,9 @@ import {
 } from "./ui/select"
 import { ErrorAlert, LoadingBlock } from "./query-state"
 
-/** The role, marked when the shop is paused or still waiting for approval. */
-function shopRoleLabel(
-  choice: BusinessChoice,
-  t: ReturnType<typeof useT>
-): string {
-  const role = t(MEMBERSHIP_ROLE_LABELS[choice.role])
-  if (choice.suspended) return t("shell.shopRolePaused", { role })
-  if (choice.access_pending) return t("shell.shopRoleWaiting", { role })
-  return role
-}
-
 /** One choice's text: the shop's name and the person's role there. */
 function shopChoiceLabel(
-  choice: BusinessChoice,
+  choice: MyBusiness,
   t: ReturnType<typeof useT>
 ): string {
   return `${choice.display_name || t("shell.switchShop.unnamed")} · ${shopRoleLabel(choice, t)}`

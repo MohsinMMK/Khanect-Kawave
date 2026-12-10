@@ -151,6 +151,12 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
   "settings.capabilities.shopTypeHelp":
     "اختيار النوع يضبط ميزاته المعتادة، وتبقى التغييرات المحفوظة.",
   "settings.capabilities.features": "الميزات",
+  "settings.starter.title": "جاهز للبدء",
+  "settings.starter.help": "تُضاف عند انتهاء الإعداد. أوقف ما لا تريده.",
+  "settings.starter.sections": "الفئات",
+  "settings.starter.tables": "الطاولات",
+  "settings.starter.tableRange": "من {first} إلى {last}",
+  "settings.starter.options": "مجموعات الخيارات",
   "settings.capabilities.deviceIdentity": "تتبع الهواتف برقم IMEI",
   "settings.capabilities.deviceIdentityHelp":
     "اطلب رقم IMEI أو رقمًا تسلسليًا لكل هاتف.",

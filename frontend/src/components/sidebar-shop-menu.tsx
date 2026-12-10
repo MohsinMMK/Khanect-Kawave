@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Link } from "@tanstack/react-router"
 import {
   Add01Icon,
+  LeftToRightListBulletIcon,
   Store01Icon,
   UnfoldMoreIcon,
   UserAdd01Icon,
@@ -10,13 +11,13 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import {
   businessLogoUrl,
-  MEMBERSHIP_ROLE_LABELS,
+  shopRoleLabel,
   useBusinessChoices,
 } from "@/components/business-choices"
 import { SwitchShopDialog } from "@/components/business-switcher"
 import { CreateShopDialog } from "@/components/create-shop-dialog"
-import { IconTile } from "@/components/icon-tile"
 import { ErrorAlert } from "@/components/query-state"
+import { ShopMark } from "@/components/shop-mark"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,7 +36,6 @@ import {
   useSidebarFolded,
 } from "@/components/ui/sidebar"
 import { useSettingsSections } from "@/features/settings/settings-sections"
-import { shopInitial } from "@/features/settings/shop-logo-model"
 import { useAuth } from "@/lib/auth"
 import { useT, type MessageKey } from "@/lib/i18n/i18n"
 import type { Role } from "@/lib/types"
@@ -47,42 +47,10 @@ const ROLE_LABELS: Record<Role, MessageKey> = {
 }
 
 /**
- * A shop's mark: its logo, or its initial until the logo loads and when it
- * has none (the logo route answers 204 then).
- */
-function ShopMark({
-  name,
-  logoSrc,
-}: {
-  name: string
-  logoSrc?: string | null
-}) {
-  const [loaded, setLoaded] = useState<string | null>(null)
-  const showLogo = Boolean(logoSrc) && loaded === logoSrc
-  return (
-    <IconTile size="shop" aria-hidden="true">
-      {logoSrc ? (
-        <img
-          src={logoSrc}
-          alt=""
-          className={showLogo ? "size-full object-contain" : "hidden"}
-          onLoad={() => setLoaded(logoSrc)}
-          onError={() => setLoaded(null)}
-        />
-      ) : null}
-      {showLogo ? null : (
-        <span className="text-sm font-medium" dir="auto">
-          {shopInitial(name)}
-        </span>
-      )}
-    </IconTile>
-  )
-}
-
-/**
  * The shop's row at the top of the sidebar panel: logo or initial, name and
  * the person's role, or the mark alone when the sidebar is closed. Its menu lists the person's shops when there is more
- * than one, each with its own logo, name and role, and Add shop for a managed sign-in, then Shop profile and Add
+ * than one, each with its own logo, name and role, and Your shops and Add
+ * shop for a managed sign-in, then Shop profile and Add
  * team member for those allowed (owner direction, 21 Oct 2026).
  */
 export function SidebarShopMenu({
@@ -169,7 +137,6 @@ export function SidebarShopMenu({
                     const current = shop.business_id === business?.business_id
                     const shopName =
                       shop.display_name?.trim() || t("shell.shopFallback")
-                    const roleLabel = t(MEMBERSHIP_ROLE_LABELS[shop.role])
                     return (
                       <DropdownMenuRadioItem
                         key={shop.business_id}
@@ -189,13 +156,7 @@ export function SidebarShopMenu({
                             {shopName}
                           </span>
                           <span className="truncate text-xs text-muted-foreground">
-                            {shop.suspended
-                              ? t("shell.shopRolePaused", { role: roleLabel })
-                              : shop.access_pending
-                                ? t("shell.shopRoleWaiting", {
-                                    role: roleLabel,
-                                  })
-                                : roleLabel}
+                            {shopRoleLabel(shop, t)}
                           </span>
                         </span>
                       </DropdownMenuRadioItem>
@@ -207,6 +168,16 @@ export function SidebarShopMenu({
             {managed && business ? (
               <>
                 {showShops ? <DropdownMenuSeparator /> : null}
+                <DropdownMenuItem
+                  render={<Link to="/your-shops" onClick={onNavigate} />}
+                >
+                  <HugeiconsIcon
+                    icon={LeftToRightListBulletIcon}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                  {t("shell.yourShops")}
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setCreating(true)}>
                   <HugeiconsIcon
                     icon={Add01Icon}

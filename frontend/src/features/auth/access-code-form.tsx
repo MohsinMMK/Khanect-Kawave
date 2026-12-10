@@ -1,11 +1,4 @@
-import {
-  Fragment,
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-  type ReactNode,
-} from "react"
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "@/lib/toast"
@@ -50,7 +43,7 @@ function codeDigits(raw: string) {
  * approves it from their email, which this page notices on its own, or
  * hands the shop owner the 6-digit code to type here.
  */
-export function AccessCodeForm({ children }: { children?: ReactNode } = {}) {
+export function AccessCodeForm() {
   const auth = useAuth()
   const navigate = useNavigate()
   const [code, setCode] = useState("")
@@ -195,7 +188,6 @@ export function AccessCodeForm({ children }: { children?: ReactNode } = {}) {
         </Field>
         {failure ? <ErrorAlert error={failure} /> : null}
       </FieldGroup>
-      {children}
     </AccountStep>
   )
 }

@@ -9,7 +9,13 @@
       "delivery": false,
       "table_service": false
     },
-    "locked": ["device_identity"]
+    "locked": ["device_identity"],
+    "starter": [
+      {
+        "part": "sections",
+        "names": ["Phones", "Accessories"]
+      }
+    ]
   },
   {
     "value": "general_retail",
@@ -21,7 +27,8 @@
       "delivery": false,
       "table_service": false
     },
-    "locked": []
+    "locked": [],
+    "starter": []
   },
   {
     "value": "restaurant",
@@ -33,7 +40,17 @@
       "delivery": false,
       "table_service": true
     },
-    "locked": ["device_identity", "trade_ins", "warranties"]
+    "locked": ["device_identity", "trade_ins", "warranties"],
+    "starter": [
+      {
+        "part": "sections",
+        "names": ["Starters", "Mains", "Sides", "Desserts", "Drinks"]
+      },
+      {
+        "part": "tables",
+        "names": ["1", "2", "3", "4", "5", "6", "7", "8"]
+      }
+    ]
   },
   {
     "value": "cafe",
@@ -45,6 +62,22 @@
       "delivery": false,
       "table_service": true
     },
-    "locked": ["device_identity", "trade_ins", "warranties"]
+    "locked": ["device_identity", "trade_ins", "warranties"],
+    "starter": [
+      {
+        "part": "sections",
+        "names": [
+          "Hot drinks",
+          "Cold drinks",
+          "Breakfast",
+          "Sandwiches",
+          "Desserts"
+        ]
+      },
+      {
+        "part": "options",
+        "names": ["Milk", "Extras"]
+      }
+    ]
   }
 ]

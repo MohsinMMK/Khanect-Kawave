@@ -69,8 +69,8 @@ pub struct AuthUser {
     /// The current business was started by signup and is waiting for the
     /// product owner's approval (control migration 0011). `AuthUser`
     /// refuses it (`access_pending`); only setup, the access-code routes,
-    /// switching and the person's own account security take
-    /// `AllowAccessPending`.
+    /// the person's shops (list, start, switch) and their own account
+    /// security take `AllowAccessPending`.
     pub access_pending: bool,
 }
 
@@ -338,8 +338,8 @@ fn access_pending() -> AppError {
 }
 
 /// A signed-in person whose shop may still be waiting for approval. Taken
-/// by shop setup, the access-code route, business switching and the
-/// person's own account security (sessions, password, Google link); the
+/// by shop setup, the access-code route, the person's shops (list, start,
+/// switch) and their own account security (sessions, password, Google link); the
 /// first password is still required.
 pub struct AllowAccessPending(pub AuthUser);
 

@@ -774,6 +774,7 @@ pub struct BusinessView {
     pub access_pending: bool,
     /// The Console paused the shop (`docs/specs/platform.md`, Shop states).
     pub suspended: bool,
+    pub status: crate::auth::managed::ShopStatus,
 }
 
 /// Authorized business list. Legacy callers see the single legacy business.
@@ -789,6 +790,7 @@ pub async fn list_businesses(
                 role: user.role.as_str().to_string(),
                 access_pending: false,
                 suspended: false,
+                status: crate::auth::managed::ShopStatus::Open,
             }],
         })),
         crate::tenancy::TenantSelection::Managed(_) => {
@@ -807,6 +809,7 @@ pub async fn list_businesses(
                         role: row.role,
                         access_pending: row.access_pending,
                         suspended: row.suspended,
+                        status: row.status,
                     })
                     .collect(),
             }))
@@ -861,10 +864,11 @@ pub struct CreateBusinessResponse {
 
 /// A signed-in person starts another shop as its owner (owner decision,
 /// 21 Oct 2026). The session stays on the current shop; the caller then
-/// switches to the new one, sets it up and waits for approval there.
+/// switches to the new one, sets it up and waits for approval there. A
+/// person whose current shop still waits can start one too.
 pub async fn create_business_route(
     State(state): State<AppState>,
-    user: AuthUser,
+    AllowAccessPending(user): AllowAccessPending,
     Json(body): Json<CreateBusinessRequest>,
 ) -> Result<(StatusCode, Json<CreateBusinessResponse>), AppError> {
     let identity_id = user.identity_id.clone().ok_or_else(AppError::forbidden)?;

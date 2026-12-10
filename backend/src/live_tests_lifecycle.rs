@@ -3057,6 +3057,20 @@ mod live {
         login_ok(router, email, SETUP_PASSWORD).await
     }
 
+    /// The status of each of the person's shops, oldest first.
+    async fn shop_statuses(router: axum::Router, cookies: &SessionCookies) -> Vec<String> {
+        let list = json_body(
+            crate::test_support::get_authed(router, "/api/auth/businesses", cookies).await,
+        )
+        .await;
+        list["businesses"]
+            .as_array()
+            .expect("shops")
+            .iter()
+            .map(|shop| shop["status"].as_str().expect("status").to_string())
+            .collect()
+    }
+
     async fn finish_setup(router: axum::Router, cookies: &SessionCookies, shop: &str) {
         let response = send(
             router,
@@ -3589,7 +3603,9 @@ mod live {
         assert_eq!(shops[1]["display_name"], "Second Shop");
         assert_eq!(shops[1]["role"], "admin");
         assert_eq!(shops[1]["access_pending"], true);
+        assert_eq!(shops[1]["status"], "setup");
         assert_eq!(shops[0]["access_pending"], false);
+        assert_eq!(shops[0]["status"], "open");
 
         // The shop menu shows each shop by its own logo: the first shop's
         // logo while signed in to it, nothing for one without a logo, and
@@ -3634,17 +3650,6 @@ mod live {
         .await;
         assert_eq!(stranger.status(), StatusCode::NOT_FOUND);
 
-        // While the new shop waits, another cannot be started.
-        let (status, body) = post(
-            router.clone(),
-            "/api/auth/businesses",
-            serde_json::json!({"business_name": "Third Shop"}),
-            Some(&cookies),
-        )
-        .await;
-        assert_eq!(status, StatusCode::CONFLICT);
-        assert_eq!(body["error"]["code"], "shop_waiting");
-
         // Switching opens the new shop's setup, prefilled with its name.
         let switched = send(
             router.clone(),
@@ -3684,29 +3689,64 @@ mod live {
             onboarding["settings"]["shop_name"], "Second Shop",
             "{onboarding}"
         );
-        // A waiting shop's session cannot start another shop either.
+        // Up to three shops can be on their way at once, started from any
+        // of the person's shops, a waiting one included; not a fourth.
+        for name in ["Third Shop", "Fourth Shop"] {
+            let (status, body) = post(
+                router.clone(),
+                "/api/auth/businesses",
+                serde_json::json!({"business_name": name}),
+                Some(&second_cookies),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+        }
         let (status, body) = post(
             router.clone(),
             "/api/auth/businesses",
-            serde_json::json!({"business_name": "Third Shop"}),
+            serde_json::json!({"business_name": "Fifth Shop"}),
             Some(&second_cookies),
         )
         .await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-        assert_eq!(body["error"]["code"], "access_pending");
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body["error"]["code"], "shop_waiting");
 
-        // Setup asks for access like a signup shop; once let in, a third
-        // shop can be started.
+        // Setup asks for access like a signup shop; once one is let in,
+        // another shop can be started.
         finish_setup(router.clone(), &second_cookies, "Second Shop").await;
         drain_lifecycle_once(&state)
             .await
             .expect("drain approver mail");
         assert_eq!(shop_mail(&spool.0).len(), 1, "one approver email");
+        assert_eq!(
+            shop_statuses(router.clone(), &second_cookies).await,
+            ["open", "waiting", "setup", "setup"]
+        );
+        let mut tx = pool.begin().await.expect("decline");
+        assert!(
+            crate::auth::shop_access::decline_tx(&mut tx, &second, "Add a phone number.")
+                .await
+                .expect("declined")
+        );
+        tx.commit().await.expect("decline");
+        assert_eq!(
+            shop_statuses(router.clone(), &second_cookies).await,
+            ["open", "declined", "setup", "setup"]
+        );
+        // A declined shop still counts as one that is not open.
+        let (status, _) = post(
+            router.clone(),
+            "/api/auth/businesses",
+            serde_json::json!({"business_name": "Fifth Shop"}),
+            Some(&second_cookies),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
         let_shop_in(&state, email).await;
         let (status, body) = post(
             router.clone(),
             "/api/auth/businesses",
-            serde_json::json!({"business_name": "Third Shop"}),
+            serde_json::json!({"business_name": "Fifth Shop"}),
             Some(&second_cookies),
         )
         .await;
@@ -3721,6 +3761,6 @@ mod live {
         .fetch_one(&pool)
         .await
         .expect("memberships");
-        assert_eq!(admins, 3, "owner of three shops");
+        assert_eq!(admins, 5, "owner of five shops");
     }
 }

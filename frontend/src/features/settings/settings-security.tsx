@@ -1,9 +1,7 @@
-import { useQuery } from "@tanstack/react-query"
-
+import { useBusinessChoices } from "@/components/business-choices"
 import { SettingsGroup } from "@/components/settings-rows"
 import { useAuth } from "@/lib/auth"
 import { useT } from "@/lib/i18n/i18n"
-import { fetchMyBusinesses, profileQueryKeys } from "@/lib/profile-api"
 
 import { ProfileGoogleGroup } from "./profile-google"
 import { ProfilePasswordForm } from "./profile-password-form"
@@ -21,11 +19,7 @@ export function SecuritySection() {
   const t = useT()
   const { user } = useAuth()
   const managed = user?.identity?.kind === "managed"
-  const businesses = useQuery({
-    queryKey: profileQueryKeys.businesses(),
-    queryFn: ({ signal }) => fetchMyBusinesses(signal),
-    enabled: managed,
-  })
+  const businesses = useBusinessChoices(managed)
   if (!user) return null
 
   return (

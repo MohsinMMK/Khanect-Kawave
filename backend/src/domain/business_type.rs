@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
 
+use super::starter::{self, StarterOffer};
+
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum BusinessType {
@@ -160,6 +162,8 @@ pub struct BusinessTypeOption {
     value: BusinessType,
     defaults: RetailCapabilities,
     locked: &'static [&'static str],
+    /// What the shop can start with; the owner keeps or skips each part.
+    starter: Vec<StarterOffer>,
 }
 
 /// Every type, for the screens that offer them.
@@ -170,6 +174,7 @@ pub fn options() -> Vec<BusinessTypeOption> {
             value: kind,
             defaults: kind.default_capabilities(),
             locked: kind.locked_capabilities(),
+            starter: starter::offers(kind),
         })
         .collect()
 }

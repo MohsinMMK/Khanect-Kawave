@@ -80,12 +80,13 @@ afterEach(() => {
   authState.logout.mockClear()
   resetOnboardingCompletionForTests()
   sessionRuntime.adopt(null, true)
+  window.sessionStorage.clear()
   vi.unstubAllGlobals()
 })
 
 type Settings = {
   shop_name: string
-  business_profile: "electronics" | "general_retail"
+  business_profile: "electronics" | "general_retail" | "restaurant"
   capabilities: {
     device_identity: boolean
     trade_ins: boolean
@@ -389,7 +390,7 @@ describe("OnboardingWizard", () => {
 
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
-      await screen.findByRole("heading", { name: "What you sell" })
+      await screen.findByRole("heading", { name: "What is your business?" })
     ).toBeInTheDocument()
     expect(screen.getByRole("radio", { name: /^Electronics/ })).toBeChecked()
     expect(router.state.location.search).toEqual({ step: 2 })
@@ -404,7 +405,7 @@ describe("OnboardingWizard", () => {
 
     await user.click(screen.getByRole("button", { name: "Back" }))
     expect(
-      await screen.findByRole("heading", { name: "What you sell" })
+      await screen.findByRole("heading", { name: "What is your business?" })
     ).toBeInTheDocument()
     expect(router.state.location.search).toEqual({ step: 2 })
     expect(history.length).toBe(4)
@@ -428,7 +429,7 @@ describe("OnboardingWizard", () => {
           },
           "?step=4",
           2,
-          "What you sell",
+          "What is your business?",
         ],
         [undefined, "?step=5", 4, "Invoice style"],
       ]
@@ -482,7 +483,7 @@ describe("OnboardingWizard", () => {
     const readsBefore = sessionReads()
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
-      await screen.findByRole("heading", { name: "What you sell" })
+      await screen.findByRole("heading", { name: "What is your business?" })
     ).toBeInTheDocument()
     const saves = savedBodies(api.calls)
     expect(saves.map((call) => `${call.method} ${call.path}`)).toEqual([
@@ -554,7 +555,7 @@ describe("OnboardingWizard", () => {
 
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
-      await screen.findByRole("heading", { name: "What you sell" })
+      await screen.findByRole("heading", { name: "What is your business?" })
     ).toBeInTheDocument()
     expect(sent()).toEqual([
       "PATCH /api/auth/profile",
@@ -605,7 +606,7 @@ describe("OnboardingWizard", () => {
     await user.type(shop, "Al Noor Electronics")
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
-      await screen.findByRole("heading", { name: "What you sell" })
+      await screen.findByRole("heading", { name: "What is your business?" })
     ).toBeInTheDocument()
     await user.click(screen.getByRole("radio", { name: /^General retail/ }))
     await user.click(screen.getByRole("button", { name: "Continue" }))
@@ -675,6 +676,13 @@ describe("OnboardingWizard", () => {
       "business_email",
       "business_phone",
     ])
+    // Only finishing carries the starter parts; this type has none.
+    expect(writes.map((call) => call.body)).toEqual([
+      expect.not.objectContaining({ starter: expect.anything() }),
+      expect.not.objectContaining({ starter: expect.anything() }),
+      expect.not.objectContaining({ starter: expect.anything() }),
+      expect.objectContaining({ starter: [] }),
+    ])
     expect(writes[3]?.body).toMatchObject({
       expected_version: 6,
       settings: {
@@ -696,6 +704,46 @@ describe("OnboardingWizard", () => {
     await user.click(screen.getByRole("link", { name: "Go to Home" }))
     expect(await screen.findByText("Home")).toBeInTheDocument()
     expect(router.state.location.pathname).toBe("/")
+  })
+
+  it("offers what the shop type starts with, remembers a refused part and sends only the kept parts at the end", async () => {
+    installFetch()
+    renderWizard("?step=2")
+    const user = userEvent.setup()
+    // Each type offers its own start; general retail has none.
+    expect(
+      await screen.findByRole("switch", { name: "Categories" })
+    ).toBeChecked()
+    expect(screen.getByText("Phones, Accessories")).toBeInTheDocument()
+    await user.click(screen.getByRole("radio", { name: /^General retail/ }))
+    expect(screen.queryByText("Ready to start")).toBeNull()
+    await user.click(screen.getByRole("radio", { name: /^Restaurant/ }))
+    expect(screen.getByText("1 to 8")).toBeInTheDocument()
+    await user.click(screen.getByRole("switch", { name: "Categories" }))
+    // Without table service there are no tables to add.
+    const tableService = screen.getByRole("switch", {
+      name: "Tables and kitchen tickets",
+    })
+    await user.click(tableService)
+    expect(screen.queryByRole("switch", { name: "Tables" })).toBeNull()
+    await user.click(tableService)
+    expect(screen.getByRole("switch", { name: "Tables" })).toBeChecked()
+    cleanup()
+
+    // After a refresh on the last step, the refused part stays refused.
+    const api = installFetch({
+      shop_name: "Al Noor Grill",
+      business_profile: "restaurant",
+      capabilities: { ...GENERAL_RETAIL_FEATURES, table_service: true },
+    })
+    renderWizard("?step=4")
+    await screen.findByRole("heading", { name: "Invoice style" })
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await screen.findByRole("heading", { name: "Done" })
+    const [complete] = savedBodies(api.calls)
+    expect(complete?.path).toBe("/api/business/onboarding/complete")
+    expect(complete?.body).toMatchObject({ starter: ["tables"] })
+    expect(window.sessionStorage).toHaveLength(0)
   })
 
   it("chooses the country from the list, asks for a zone only where there are several, and saves both", async () => {
@@ -721,7 +769,7 @@ describe("OnboardingWizard", () => {
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
-      await screen.findByRole("heading", { name: "What you sell" })
+      await screen.findByRole("heading", { name: "What is your business?" })
     ).toBeInTheDocument()
     expect(settingsOf(savedBodies(api.calls)[0]?.body)).toEqual({
       shop_name: "Al Noor",
@@ -758,7 +806,7 @@ describe("OnboardingWizard", () => {
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
-      await screen.findByRole("heading", { name: "What you sell" })
+      await screen.findByRole("heading", { name: "What is your business?" })
     ).toBeInTheDocument()
     const puts = savedBodies(api.calls).filter((call) => call.method === "PUT")
     expect(puts).toHaveLength(2)
@@ -866,7 +914,7 @@ describe("OnboardingWizard", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
-      await screen.findByRole("heading", { name: "What you sell" })
+      await screen.findByRole("heading", { name: "What is your business?" })
     ).toBeInTheDocument()
     const puts = savedBodies(api.calls)
     expect(commandOf(puts[0]?.body).idempotency_key).not.toBe(
@@ -1077,7 +1125,7 @@ describe("OnboardingWizard", () => {
     expect(savedBodies(calls)).toHaveLength(0)
 
     await user.click(screen.getByRole("button", { name: "Continue" }))
-    await screen.findByRole("heading", { name: "What you sell" })
+    await screen.findByRole("heading", { name: "What is your business?" })
     expect(
       screen.getByRole("progressbar", { name: "Setup progress" })
     ).toHaveAttribute("aria-valuetext", "Step 2 of 5")

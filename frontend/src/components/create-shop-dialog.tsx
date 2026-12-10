@@ -18,8 +18,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { useAuth } from "@/lib/auth"
 import { useT } from "@/lib/i18n/i18n"
-import { createMyBusiness } from "@/lib/profile-api"
-import { businessQueryKey } from "@/lib/session-runtime"
+import { createMyBusiness, profileQueryKeys } from "@/lib/profile-api"
 
 /**
  * Starts another shop owned by the signed-in person, then switches to it so
@@ -74,7 +73,7 @@ export function CreateShopDialog({
     }
     // The shop exists now; a failed switch still lists it under Shops.
     void queryClient.invalidateQueries({
-      queryKey: businessQueryKey(["auth", "businesses"]),
+      queryKey: profileQueryKeys.businesses(),
     })
     try {
       await auth.switchBusiness(businessId)

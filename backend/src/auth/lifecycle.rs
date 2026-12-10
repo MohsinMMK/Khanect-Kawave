@@ -1649,10 +1649,14 @@ async fn insert_approved_intent_tx(
     Ok((intent_id, business_id))
 }
 
+/// Shops one owner can have that are not open yet: being set up, waiting for
+/// approval or declined.
+const MAX_WAITING_SHOPS: i64 = 3;
+
 /// A shop created by a person who is already signed in (owner decision,
 /// 21 Oct 2026). They become its first admin on the same recoverable path
 /// as signup, set it up next and it waits for approval like a signup shop.
-/// While one of the shops they own still waits, they cannot start another.
+/// They cannot have more than `MAX_WAITING_SHOPS` that are not open yet.
 pub async fn create_shop_for_identity(
     control: &PgPool,
     registry: &Arc<crate::tenancy::TenantRegistry>,
@@ -1705,21 +1709,23 @@ pub async fn create_shop_for_identity(
     let (intent_id, business_id) = match in_flight {
         Some(resumed) => resumed,
         None => {
-            let waiting: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM kawave_control.memberships m
-                                  JOIN kawave_control.businesses b ON b.business_id = m.business_id
-                                 WHERE m.identity_id = $1 AND m.status = 'active'
-                                   AND m.canonical_role = 'admin'
-                                   AND b.access_status <> 'approved')",
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM kawave_control.memberships m
+                   JOIN kawave_control.businesses b ON b.business_id = m.business_id
+                  WHERE m.identity_id = $1 AND m.status = 'active'
+                    AND m.canonical_role = 'admin'
+                    AND b.access_status <> 'approved'",
             )
             .bind(identity_id)
             .fetch_one(&mut *tx)
             .await?;
-            if waiting {
+            if waiting >= MAX_WAITING_SHOPS {
                 return Err(AppError::new(
                     axum::http::StatusCode::CONFLICT,
                     "shop_waiting",
-                    "Your other new shop isn’t open yet. You can add another once it opens.",
+                    format!(
+                        "You have {MAX_WAITING_SHOPS} shops that aren’t open yet. You can add another once one opens."
+                    ),
                 ));
             }
             // An unnamed account (an invited person who never set a name)

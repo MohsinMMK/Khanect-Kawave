@@ -11,7 +11,10 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
 }))
 
-vi.mock("@/lib/profile-api", () => ({ createMyBusiness: mocks.create }))
+vi.mock("@/lib/profile-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/profile-api")>()),
+  createMyBusiness: mocks.create,
+}))
 vi.mock("@/lib/auth", () => ({
   useOptionalAuthUser: () => null,
   useAuth: () => ({ switchBusiness: mocks.switchBusiness }),
@@ -63,14 +66,14 @@ describe("CreateShopDialog", () => {
   it("keeps the dialog open with the server's reason", async () => {
     mocks.create.mockRejectedValue(
       new Error(
-        "Your other new shop isn’t open yet. You can add another once it opens."
+        "You have 3 shops that aren’t open yet. You can add another once one opens."
       )
     )
     const user = userEvent.setup()
     const onClose = renderDialog()
     await user.type(screen.getByLabelText("Shop name"), "Third Shop")
     await user.click(screen.getByRole("button", { name: "Add shop" }))
-    expect(await screen.findByText(/isn’t open yet/)).toBeInTheDocument()
+    expect(await screen.findByText(/aren’t open yet/)).toBeInTheDocument()
     // The name is fine, so the field is not marked wrong.
     expect(screen.getByLabelText("Shop name")).not.toHaveAttribute(
       "aria-invalid"

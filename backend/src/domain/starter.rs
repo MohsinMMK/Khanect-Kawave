@@ -3,7 +3,7 @@
 //! (`business_setup::save_with_access`). These become ordinary records they
 //! can rename or remove; nothing is added again later, not even when the shop
 //! changes type.
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, Transaction};
 
 use crate::error::AppError;
@@ -14,7 +14,7 @@ use super::dining_tables::{DiningTableWrite, create_dining_table_tx};
 use super::item_options::{OptionChoiceWrite, OptionGroupWrite, save_option_group_tx};
 
 /// One part of the starter setup, as the owner keeps it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StarterPart {
     /// Catalog sections.
@@ -81,6 +81,32 @@ fn option_groups(kind: BusinessType) -> &'static [OptionGroup] {
         ],
         BusinessType::Electronics | BusinessType::GeneralRetail | BusinessType::Restaurant => &[],
     }
+}
+
+/// A part this type can start with, and the names of what it adds.
+#[derive(Debug, Clone, Serialize)]
+pub struct StarterOffer {
+    part: StarterPart,
+    names: Vec<&'static str>,
+}
+
+/// The parts this type has, for the owner to keep or skip.
+pub fn offers(kind: BusinessType) -> Vec<StarterOffer> {
+    [
+        (
+            StarterPart::Sections,
+            sections(kind).iter().map(|(name, _)| *name).collect(),
+        ),
+        (StarterPart::Tables, tables(kind).to_vec()),
+        (
+            StarterPart::Options,
+            option_groups(kind).iter().map(|group| group.name).collect(),
+        ),
+    ]
+    .into_iter()
+    .map(|(part, names): (_, Vec<_>)| StarterOffer { part, names })
+    .filter(|offer| !offer.names.is_empty())
+    .collect()
 }
 
 /// Adds the kept parts of this type's starter setup, all or none with the

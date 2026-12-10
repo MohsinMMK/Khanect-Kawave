@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react"
+import { useRef, useState } from "react"
 import { toast } from "@/lib/toast"
 
 import { ErrorAlert } from "@/components/query-state"
@@ -20,11 +20,9 @@ import { askAccessAgain } from "./shop-access"
 export function AccessDeclinedNotice({
   declined,
   isOwner,
-  children,
 }: {
   declined: ShopAccessDeclined
   isOwner: boolean
-  children?: ReactNode
 }) {
   const auth = useAuth()
   const [pending, setPending] = useState(false)
@@ -99,7 +97,6 @@ export function AccessDeclinedNotice({
           The shop’s owner can ask Khanect to look again.
         </p>
       )}
-      {children}
     </AccountStep>
   )
 }

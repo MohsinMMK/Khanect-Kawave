@@ -584,6 +584,20 @@ pub async fn verified_identity_email(
     .await?)
 }
 
+/// How far a shop has got, as its people see it (`docs/specs/platform.md`,
+/// Shop access). A paused shop keeps its status; `suspended` says so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum ShopStatus {
+    /// The owner has not finished setting it up.
+    Setup,
+    /// Set up, and waiting for the product owner.
+    Waiting,
+    Declined,
+    Open,
+}
+
 /// Authorized business view: server-derived membership + business rows.
 /// No schema names, pools, versions or hashes.
 #[derive(Debug, Clone, Serialize)]
@@ -595,15 +609,20 @@ pub struct AuthorizedBusinessView {
     pub access_pending: bool,
     /// Paused by the Console: switching to it answers `shop_suspended`.
     pub suspended: bool,
+    pub status: ShopStatus,
 }
 
 pub async fn list_authorized_businesses(
     control: &PgPool,
     identity_id: &str,
 ) -> Result<Vec<AuthorizedBusinessView>, AppError> {
-    let rows: Vec<(String, String, String, bool, bool)> = sqlx::query_as(
+    let rows: Vec<(String, String, String, bool, bool, ShopStatus)> = sqlx::query_as(
         "SELECT m.business_id, b.display_name, m.canonical_role, b.access_status <> 'approved',
-                b.suspended_at IS NOT NULL
+                b.suspended_at IS NOT NULL,
+                CASE WHEN b.access_status = 'approved' THEN 'open'
+                     WHEN b.access_status = 'declined' THEN 'declined'
+                     WHEN b.access_requested_at IS NULL THEN 'setup'
+                     ELSE 'waiting' END
          FROM kawave_control.memberships m
          JOIN kawave_control.businesses b ON b.business_id = m.business_id
          WHERE m.identity_id = $1 AND m.status = 'active' AND b.status = 'ready'
@@ -615,12 +634,15 @@ pub async fn list_authorized_businesses(
     Ok(rows
         .into_iter()
         .map(
-            |(business_id, display_name, role, access_pending, suspended)| AuthorizedBusinessView {
-                business_id,
-                display_name,
-                role,
-                access_pending,
-                suspended,
+            |(business_id, display_name, role, access_pending, suspended, status)| {
+                AuthorizedBusinessView {
+                    business_id,
+                    display_name,
+                    role,
+                    access_pending,
+                    suspended,
+                    status,
+                }
             },
         )
         .collect())

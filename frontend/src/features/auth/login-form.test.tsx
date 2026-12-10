@@ -20,6 +20,7 @@ import {
   resetOnboardingCompletionForTests,
   shellOnboardingRedirect,
 } from "@/features/onboarding/onboarding-access"
+import { ThemeProvider } from "@/components/theme-provider"
 import { AuthProvider } from "@/lib/auth"
 import { googleNavigation, type GoogleResultCode } from "@/lib/google-sign-in"
 import { keys } from "@/lib/query-keys"
@@ -30,7 +31,7 @@ import type { RouterContext } from "@/routes/__root"
 
 import { LoginForm } from "./login-form"
 import { parseLoginNotice, type LoginNotice } from "./login-notice"
-import { ShopChooser } from "./shop-chooser"
+import { YourShopsPage } from "./your-shops"
 
 function resetCase() {
   vi.unstubAllGlobals()
@@ -74,7 +75,9 @@ function renderLogin(googleResult?: GoogleResultCode, notice?: LoginNotice) {
     component: () => (
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <Outlet />
+          <ThemeProvider>
+            <Outlet />
+          </ThemeProvider>
         </AuthProvider>
       </QueryClientProvider>
     ),
@@ -96,7 +99,7 @@ function renderLogin(googleResult?: GoogleResultCode, notice?: LoginNotice) {
       createRoute({
         getParentRoute: () => rootRoute,
         path: "/choose-shop",
-        component: () => <ShopChooser />,
+        component: () => <YourShopsPage arriving />,
       }),
       createRoute({
         getParentRoute: () => rootRoute,
@@ -593,7 +596,9 @@ describe("login into shop setup", () => {
       component: () => (
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
-            <Outlet />
+            <ThemeProvider>
+              <Outlet />
+            </ThemeProvider>
           </AuthProvider>
         </QueryClientProvider>
       ),
@@ -651,7 +656,7 @@ describe("login into shop setup", () => {
     const chooser = createRoute({
       getParentRoute: () => root,
       path: "/choose-shop",
-      component: ShopChooser,
+      component: () => <YourShopsPage arriving />,
     })
     const history = createMemoryHistory({ initialEntries: ["/start"] })
     const router = createRouter({

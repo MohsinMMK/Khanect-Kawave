@@ -204,7 +204,13 @@ export type BusinessTypeOption = {
   defaults: RetailCapabilities
   /** The features the type fixes at their default. */
   locked: (keyof RetailCapabilities)[]
+  /** What such a shop can start with. Older servers omit it. */
+  starter?: StarterOffer[]
 }
+
+/** One part of a shop type's starter setup. */
+export type StarterPart = "sections" | "tables" | "options"
+export type StarterOffer = { part: StarterPart; names: string[] }
 
 export type InventoryLocation = {
   id: string

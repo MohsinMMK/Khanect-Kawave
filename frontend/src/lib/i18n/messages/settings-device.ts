@@ -158,6 +158,13 @@ export const settingsDeviceEn = {
   "settings.capabilities.shopTypeHelp":
     "Choosing a type sets its usual features. Saved changes stay.",
   "settings.capabilities.features": "Features",
+  "settings.starter.title": "Ready to start",
+  "settings.starter.help":
+    "Added when setup finishes. Turn off what you don’t want.",
+  "settings.starter.sections": "Categories",
+  "settings.starter.tables": "Tables",
+  "settings.starter.tableRange": "{first} to {last}",
+  "settings.starter.options": "Option groups",
   "settings.capabilities.deviceIdentity": "Track phones by IMEI",
   "settings.capabilities.deviceIdentityHelp":
     "Ask for an IMEI or serial number on each phone.",
