@@ -1778,14 +1778,19 @@ mod live {
         let _ = pool;
     }
 
+    /// Names the connections the footprint test measures with, so it never
+    /// counts its own.
+    const METER: &str = "kawave-meter";
+
     // Client connections only: autovacuum and parallel workers also carry
     // this datname and would otherwise be counted against the budget.
     async fn backend_count(pool: &sqlx::PgPool) -> i64 {
         sqlx::query_scalar(
             "SELECT count(*) FROM pg_stat_activity
-             WHERE datname = current_database() AND pid <> pg_backend_pid()
+             WHERE datname = current_database() AND application_name <> $1
                AND backend_type = 'client backend'",
         )
+        .bind(METER)
         .fetch_one(pool)
         .await
         .expect("backend count")
@@ -1796,7 +1801,16 @@ mod live {
     async fn measured_connection_footprint_within_budget() {
         let _guard = LIVE_DB.lock().await;
         let postgres = OwnedTestPostgres::spawn();
-        let pool = postgres.migrated_pool().await;
+        let migrated = postgres.migrated_pool().await;
+        // SQLx hands a finished query's connection back in a spawned task, so
+        // even one query at a time can make this pool open another connection.
+        // Its name keeps that out of the count.
+        let pool = sqlx::postgres::PgPoolOptions::new().connect_lazy_with(
+            (*migrated.connect_options())
+                .clone()
+                .application_name(METER),
+        );
+        migrated.close().await;
         let base: sqlx::postgres::PgConnectOptions = postgres.url.parse().expect("base options");
         let registry = crate::tenancy::TenantRegistry::new();
         // Four businesses fill the tenant cache completely.
@@ -1815,7 +1829,18 @@ mod live {
         // Provisioning leaves no app-cache residue (dedicated conn closed).
         assert!(registry.cached_businesses().await.is_empty());
 
+        // PostgreSQL drops a closed connection's backend a moment later.
+        for _ in 0..50 {
+            if backend_count(&pool).await == 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
         let before = backend_count(&pool).await;
+        assert_eq!(
+            before, 0,
+            "only the meter may be connected before the count"
+        );
         let control = crate::tenancy::connect_control_pool(&postgres.url).expect("control");
         let legacy =
             crate::db::connect_pool_with_max(&postgres.url, crate::tenancy::LEGACY_POOL_MAX)
