@@ -42,7 +42,6 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "@/lib/toast"
-
 import { RecordAddFooter } from "@/components/record-add-sheet"
 import { AmountFigure, MoneyText } from "@/components/money-text"
 import { SectionTitle } from "@/components/workspace-heading"
@@ -101,7 +100,6 @@ import {
 } from "@/lib/settlement"
 import type {
   DocumentView,
-  OrderType,
   Party,
   PosQuickKey,
   SalesChannel,
@@ -109,7 +107,6 @@ import type {
   SellService,
   SellVariant,
 } from "@/lib/types"
-
 import { SellCart, type CartLine } from "./sell-cart"
 import {
   addonDraft,
@@ -249,7 +246,6 @@ import {
   salePromotionRunning,
   saleSentReasons,
   saleTillLabel,
-  type SalePaymentMethod,
   type SaleAppliedPayment,
 } from "./sale-payments"
 import { useSaleShortcuts } from "./use-sale-shortcuts"
@@ -266,31 +262,16 @@ import {
 import { useHeldCart, heldCartConflict } from "./use-held-cart"
 import { HeldCartsList } from "./held-carts-list"
 import { useHeldCartPages } from "./use-held-cart-pages"
-
-/** What the seller hears and sees once an item is in the cart. */
-const ADDED_ITEM_MESSAGE =
-  "Added to cart. Add the next item, or open the cart to continue."
-
-/** A form for entering an item by hand: a device, a counted item, a service. */
-type SaleEntryKind = "device" | "accessory" | "service"
-/**
- * Add-ons already chosen (none for a card's plain Add) and how many to add,
- * so adding asks nothing more unless the menu now needs a choice.
- */
-type QuickKeyPreset = { options: CartLineOption[]; quantity?: string }
-type SaleEntry = {
-  kind: SaleEntryKind
-  /** A device item whose card was tapped: the form lists only its units. */
-  unitsOf?: { id: string; title: string }
-}
-
-/** A body of the Sell page: the keys, the cards, or a form. */
-
-const ORDER_TYPES_SHOWN: readonly OrderType[] = [
-  "dine_in",
-  "takeaway",
-  "delivery",
-]
+import {
+  ADDED_ITEM_MESSAGE,
+  type QuickKeyPreset,
+  type SaleEntry,
+  type SaleEntryKind,
+} from "./sale-entry"
+import { useSaleDetails } from "./use-sale-details"
+import { useSaleOrder } from "./use-sale-order"
+import { useSalePayment } from "./use-sale-payment"
+import { useScanDraft } from "./use-scan-draft"
 
 export function SellWorkspace({
   open,
@@ -337,15 +318,18 @@ export function SellWorkspace({
   const [cartOpen, setCartOpen] = useState<boolean | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [shortcutFocus, setShortcutFocus] = useState<string | null>(null)
-  const [paymentMethod, setPaymentMethod] = useState<SalePaymentMethod>("cash")
-  const [nextPaymentAmount, setNextPaymentAmount] = useState<string | null>(
-    null
-  )
-  const [cashReceived, setCashReceived] = useState("")
-  const [appliedPayments, setAppliedPayments] = useState<SaleAppliedPayment[]>(
-    []
-  )
-  const appliedPaymentSequence = useRef(0)
+  const salePayment = useSalePayment()
+  const {
+    paymentMethod,
+    setPaymentMethod,
+    nextPaymentAmount,
+    setNextPaymentAmount,
+    cashReceived,
+    setCashReceived,
+    appliedPayments,
+    setAppliedPayments,
+    appliedPaymentSequence,
+  } = salePayment
   const [cartEditPending, setCartEditPending] = useState(false)
   const handleCartEditPending = useCallback(
     (pending: boolean) => setCartEditPending(pending),
@@ -360,30 +344,24 @@ export function SellWorkspace({
   // shows its section (keys, cards, or a form when the shop has neither).
   const [entry, setEntry] = useState<SaleEntry | null>(null)
   const capabilities = useShopCapabilities()
-  // Table service: the order's type and table travel with the held cart, and
-  // "Send to kitchen" prints what changed since the order was last saved.
-  const tableService = capabilities.table_service
-  // Untouched (null), a table service order is dine in; settings may load
-  // after the till mounts, so the default is derived, not stored.
-  const [orderTypeChoice, setOrderType] = useState<OrderType | "" | null>(null)
-  const orderType: OrderType | "" =
-    orderTypeChoice ?? (tableService ? "dine_in" : "")
-  const [tableLabel, setTableLabel] = useState("")
-  // Dine-in guests as typed (digits only); blank leaves it off the receipt.
-  const [guests, setGuests] = useState("")
-  // Tips and service charge (0122): staff may take the shop's service charge
-  // off this sale, and a tip is typed at payment.
-  const [serviceChargeRemoved, setServiceChargeRemoved] = useState(false)
-  const [tip, setTip] = useState("")
-  // The lines the order had when it was last saved (empty for a new order).
-  const [kitchenSent, setKitchenSent] = useState<CartLine[]>([])
-  // Lines whose note field holds a refused note, so Send can stop first.
-  const invalidNotes = useRef(new Set<string>())
-  // Delivery shows only when it is on, or when a resumed order already says so.
-  const orderTypes = ORDER_TYPES_SHOWN.filter(
-    (type) =>
-      type !== "delivery" || capabilities.delivery || orderType === "delivery"
-  )
+  const saleOrder = useSaleOrder(capabilities)
+  const {
+    tableService,
+    orderType,
+    setOrderType,
+    tableLabel,
+    setTableLabel,
+    guests,
+    setGuests,
+    serviceChargeRemoved,
+    setServiceChargeRemoved,
+    tip,
+    setTip,
+    kitchenSent,
+    setKitchenSent,
+    invalidNotes,
+    orderTypes,
+  } = saleOrder
   // The shop's quick keys. Sell works without them: a failed read only
   // leaves the Keys tab out.
   const quickKeys = useQuery({
@@ -625,26 +603,52 @@ export function SellWorkspace({
   const [promotionReviewRequired, setPromotionReviewRequired] = useState(false)
   const [pendingPartyId, setPendingPartyId] = useState<string | null>(null)
   const customerChangeSequence = useRef(0)
-  const [warrantyId, setWarrantyId] = useState("")
-  const [discount, setDiscount] = useState(zeroMoney)
-  const [manualDiscountReason, setManualDiscountReason] = useState("")
-  const [memo, setMemo] = useState("")
-  const [creditOverrideReason, setCreditOverrideReason] = useState("")
-  // Set when a sale comes back over the customer's credit limit, so the
-  // owner's "Reason for extra credit" field is shown open.
-  const [creditReasonRequested, setCreditReasonRequested] = useState(false)
-  const [lookup, setLookup] = useState("")
-  const [identifierScannerOpen, setIdentifierScannerOpen] = useState(false)
-  const [barcodeScan, setBarcodeScan] = useState("")
-  const [barcodeCameraOpen, setBarcodeCameraOpen] = useState(false)
-  const [barcodeScanError, setBarcodeScanError] = useState<string | null>(null)
-  const [pageScanError, setPageScanError] = useState<string | null>(null)
-  const [pageCameraOpen, setPageCameraOpen] = useState(false)
-  const [barcodeScanPending, setBarcodeScanPending] = useState(false)
-  const barcodeScanInFlight = useRef(false)
-  const [price, setPrice] = useState("")
-  const [deviceAddPending, setDeviceAddPending] = useState(false)
-  const deviceAddInFlight = useRef(false)
+  const saleDetails = useSaleDetails()
+  const {
+    warrantyId,
+    setWarrantyId,
+    discount,
+    setDiscount,
+    manualDiscountReason,
+    setManualDiscountReason,
+    memo,
+    setMemo,
+    creditOverrideReason,
+    setCreditOverrideReason,
+    creditReasonRequested,
+    setCreditReasonRequested,
+  } = saleDetails
+  const scanDraft = useScanDraft()
+  const {
+    lookup,
+    setLookup,
+    identifierScannerOpen,
+    setIdentifierScannerOpen,
+    barcodeScan,
+    setBarcodeScan,
+    barcodeCameraOpen,
+    setBarcodeCameraOpen,
+    barcodeScanError,
+    setBarcodeScanError,
+    pageScanError,
+    setPageScanError,
+    pageCameraOpen,
+    setPageCameraOpen,
+    barcodeScanPending,
+    setBarcodeScanPending,
+    barcodeScanInFlight,
+    price,
+    setPrice,
+    deviceAddPending,
+    setDeviceAddPending,
+    deviceAddInFlight,
+  } = scanDraft
+  const accessoryDraft = useAccessoryDraft({
+    partyId,
+    canOverridePrice,
+    scaleLabelDraft,
+    focusQuantity: () => focusItemEntryField("acc-qty"),
+  })
   const {
     accessoryId,
     accessoryPackId,
@@ -671,12 +675,8 @@ export function SellWorkspace({
     loadAccessoryPrice,
     selectAccessory,
     selectAccessoryUnit,
-  } = useAccessoryDraft({
-    partyId,
-    canOverridePrice,
-    scaleLabelDraft,
-    focusQuantity: () => focusItemEntryField("acc-qty"),
-  })
+  } = accessoryDraft
+  const serviceDraft = useServiceDraft(partyId)
   const {
     serviceId,
     servicePrice,
@@ -695,7 +695,7 @@ export function SellWorkspace({
     clearServiceDraft,
     loadServicePrice,
     selectService,
-  } = useServiceDraft(partyId)
+  } = serviceDraft
   const [lines, setLines] = useState<CartLine[]>([])
   // How much of each product the sale holds, for the cards' "n in sale",
   // and each item's plain line, which a card's stepper changes.
@@ -767,6 +767,7 @@ export function SellWorkspace({
       ),
     [variants.data, cardAddons]
   )
+  const addonsPanel = useAddonsPanel()
   const {
     addons,
     setAddons,
@@ -774,7 +775,7 @@ export function SellWorkspace({
     markAddonsFocused,
     showAddons,
     changeAddonDraft,
-  } = useAddonsPanel()
+  } = addonsPanel
   /**
    * A panel's Add: closes it, then adds (`add`, else its key) or answers its
    * waiting form. While the cart is changing it stays open and says so, so
@@ -2322,14 +2323,20 @@ export function SellWorkspace({
     },
     [lines.length, setLines]
   )
-  const acceptScannedIdentifier = useCallback((identifier: string) => {
-    setLookup(identifier)
-    setLookupError(null)
-  }, [])
-  const markNoteInvalid = useCallback((key: string, invalid: boolean) => {
-    if (invalid) invalidNotes.current.add(key)
-    else invalidNotes.current.delete(key)
-  }, [])
+  const acceptScannedIdentifier = useCallback(
+    (identifier: string) => {
+      setLookup(identifier)
+      setLookupError(null)
+    },
+    [setLookup]
+  )
+  const markNoteInvalid = useCallback(
+    (key: string, invalid: boolean) => {
+      if (invalid) invalidNotes.current.add(key)
+      else invalidNotes.current.delete(key)
+    },
+    [invalidNotes]
+  )
   const saveLineNote = useCallback((key: string, note: string) => {
     setLines((current) =>
       current.map((item) => {
