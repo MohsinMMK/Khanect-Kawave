@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{PgPool, Row};
 
+use crate::domain::business_type::{self, BusinessType};
 use crate::error::AppError;
 use crate::ids::new_id;
 use crate::money::{money_string, quantity_string};
@@ -1782,13 +1783,14 @@ async fn resolve_brand(
     Ok((found, brand.to_owned()))
 }
 
-/// Restaurants and cafés sell menu items, which need no brand (D5).
-pub(crate) async fn brand_optional(pool: &PgPool) -> Result<bool, AppError> {
-    let profile: Option<String> =
-        sqlx::query_scalar("SELECT business_profile FROM shop_settings WHERE id = 1")
-            .fetch_optional(pool)
-            .await?;
-    Ok(profile.as_deref() == Some("restaurant"))
+/// Whether this shop's items may have no brand (D5).
+pub(crate) async fn brand_optional<'e, E>(executor: E) -> Result<bool, AppError>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    Ok(business_type::of_shop(executor)
+        .await?
+        .is_some_and(BusinessType::brand_optional))
 }
 
 /// The preparing station names a ticket can go to.

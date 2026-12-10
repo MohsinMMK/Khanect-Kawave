@@ -295,13 +295,7 @@ async fn validate_import(
             (symbol.to_lowercase(), row.get("id"))
         })
         .collect();
-    // Owner decision D5: a restaurant or café menu item may have no brand.
-    let brand_optional: bool = sqlx::query_scalar(
-        "SELECT business_profile = 'restaurant' FROM shop_settings WHERE id = 1",
-    )
-    .fetch_optional(&mut *connection)
-    .await?
-    .unwrap_or(false);
+    let brand_optional = crate::domain::catalog::brand_optional(&mut *connection).await?;
     let inactive_brands: HashSet<String> =
         sqlx::query_scalar("SELECT lower(name) FROM brands WHERE NOT is_active")
             .fetch_all(&mut *connection)

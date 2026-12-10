@@ -175,7 +175,7 @@ async fn find_shop(control: &PgPool, business_id: &str) -> Result<ShopRow, AppEr
 /// What the shop chose in setup, from its own `shop_settings`.
 #[derive(Debug, Clone, Serialize)]
 pub struct ShopSetup {
-    pub business_profile: crate::domain::settings::BusinessProfile,
+    pub business_profile: crate::domain::business_type::BusinessType,
     pub country_code: String,
     pub time_zone: String,
     pub base_currency: String,

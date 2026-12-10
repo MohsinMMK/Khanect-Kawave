@@ -13,14 +13,15 @@ use crate::domain::catalog::{
 };
 use crate::domain::party::{Party, SellCustomer, list_parties, list_sell_customers};
 use crate::domain::period::{OpenPeriod, list_open_periods};
-use crate::domain::settings::{ShopSettings, get_settings};
+use crate::domain::settings::get_settings;
 use crate::domain::warranty::{WarrantyPolicy, list_policies};
 use crate::error::AppError;
 use crate::http::parties::redact_credit_for_role;
+use crate::http::settings::SettingsResponse;
 
 #[derive(Debug, Serialize)]
 pub struct PosBootstrap {
-    pub settings: ShopSettings,
+    pub settings: SettingsResponse,
     pub open_periods: Vec<OpenPeriod>,
     pub parties: Vec<Party>,
     pub variants: Vec<Variant>,
@@ -57,7 +58,7 @@ pub async fn bootstrap(
         .map(|party| redact_credit_for_role(party, user.role))
         .collect();
     Ok(Json(PosBootstrap {
-        settings,
+        settings: settings.into(),
         open_periods,
         parties,
         variants,

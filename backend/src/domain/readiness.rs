@@ -1,6 +1,7 @@
 use serde::Serialize;
 use sqlx::{PgPool, Row};
 
+use crate::domain::business_type::BusinessType;
 use crate::error::AppError;
 
 const PERIOD_ACTION_HREF: &str = "/accounting?task=new-period";
@@ -18,7 +19,7 @@ pub struct ReadinessStep {
 
 #[derive(Debug, Serialize)]
 pub struct LocalReadiness {
-    pub business_profile: String,
+    pub business_profile: BusinessType,
     pub overall_status: &'static str,
     pub observed_required_steps: usize,
     pub required_steps: usize,
@@ -75,12 +76,13 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
     )
     .fetch_one(pool)
     .await?;
-    let profile: String = row.try_get("business_profile")?;
+    let business_type = BusinessType::parse(&row.try_get::<String, _>("business_profile")?)
+        .ok_or_else(AppError::internal)?;
     let variants: i64 = row.try_get("variants")?;
     let serialized: i64 = row.try_get("serialized")?;
     let quantity: i64 = row.try_get("quantity")?;
     let catalog_ready = variants > 0
-        && if profile == "electronics" {
+        && if business_type.starts_with_devices() {
             serialized > 0
         } else {
             quantity > 0
@@ -91,7 +93,7 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
         "profile",
         "Choose what your shop sells",
         true,
-        profile_description(&profile).into(),
+        business_type.checklist_line().into(),
         "Open Features",
         "/settings?section=capabilities",
     );
@@ -100,7 +102,7 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
         "catalog",
         "Add your first item",
         catalog_ready,
-        catalog_description(&profile, serialized, quantity),
+        catalog_description(business_type, serialized, quantity),
         "Open catalog",
         "/catalog",
     );
@@ -226,7 +228,7 @@ pub async fn local_readiness(pool: &PgPool) -> Result<LocalReadiness, AppError> 
         "recorded_facts_require_review"
     };
     Ok(LocalReadiness {
-        business_profile: profile,
+        business_profile: business_type,
         overall_status,
         observed_required_steps,
         required_steps,
@@ -254,16 +256,8 @@ fn stock_activity_step(stock_events: i64) -> ReadinessStep {
     }
 }
 
-fn profile_description(profile: &str) -> &'static str {
-    match profile {
-        "electronics" => "Set to phones and electronics. You can change it in Features.",
-        "restaurant" => "Set to restaurant or café. You can change it in Features.",
-        _ => "Set to general retail. You can change it in Features.",
-    }
-}
-
-fn catalog_description(profile: &str, devices: i64, accessories: i64) -> String {
-    if profile == "electronics" {
+fn catalog_description(business_type: BusinessType, devices: i64, accessories: i64) -> String {
+    if business_type.starts_with_devices() {
         format!(
             "{} in the catalog. Add at least one device sold by IMEI or serial number.",
             count_phrase(devices, "device item", "device items")
@@ -330,8 +324,8 @@ fn push_optional_step(
 #[cfg(test)]
 mod tests {
     use super::{
-        PERIOD_ACTION_HREF, RETURN_ACTION_HREF, catalog_description, count_phrase,
-        profile_description, push_optional_step, push_step, stock_activity_step,
+        BusinessType, PERIOD_ACTION_HREF, RETURN_ACTION_HREF, catalog_description, count_phrase,
+        push_optional_step, push_step, stock_activity_step,
     };
 
     #[test]
@@ -396,15 +390,27 @@ mod tests {
         assert_eq!(count_phrase(1, "item", "items"), "1 item");
         assert_eq!(count_phrase(5, "item", "items"), "5 items");
         assert_eq!(
-            catalog_description("electronics", 5, 0),
+            catalog_description(BusinessType::Electronics, 5, 0),
             "5 device items in the catalog. Add at least one device sold by IMEI or serial number."
         );
         assert_eq!(
-            catalog_description("general_retail", 0, 0),
+            catalog_description(BusinessType::GeneralRetail, 0, 0),
             "No items in the catalog. Add at least one item counted by quantity."
         );
-        assert!(profile_description("electronics").starts_with("Set to phones"));
-        assert!(profile_description("general_retail").starts_with("Set to general retail"));
-        assert!(profile_description("restaurant").starts_with("Set to restaurant"));
+        assert!(
+            BusinessType::Electronics
+                .checklist_line()
+                .starts_with("Set to phones")
+        );
+        assert!(
+            BusinessType::GeneralRetail
+                .checklist_line()
+                .starts_with("Set to general retail")
+        );
+        assert!(
+            BusinessType::Restaurant
+                .checklist_line()
+                .starts_with("Set to restaurant")
+        );
     }
 }

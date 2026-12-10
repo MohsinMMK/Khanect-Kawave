@@ -2,9 +2,11 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use serde::Serialize;
 
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
+use crate::domain::business_type::{self, BusinessTypeOption};
 use crate::domain::document_settings::{
     self, DocumentSettingsPatch, LogoBytes, LogoRemove, LogoUpload,
 };
@@ -12,13 +14,32 @@ use crate::domain::readiness::{LocalReadiness, local_readiness};
 use crate::domain::settings::{SettingsPatch, ShopSettings, get_settings, patch_settings};
 use crate::error::AppError;
 
+/// Shop settings as the browser keeps them, with the list of business types
+/// it offers. Every answer that replaces those settings carries the list, so
+/// the browser never loses it.
+#[derive(Debug, Serialize)]
+pub struct SettingsResponse {
+    #[serde(flatten)]
+    settings: ShopSettings,
+    business_types: Vec<BusinessTypeOption>,
+}
+
+impl From<ShopSettings> for SettingsResponse {
+    fn from(settings: ShopSettings) -> Self {
+        Self {
+            settings,
+            business_types: business_type::options(),
+        }
+    }
+}
+
 pub async fn get(
     State(state): State<AppState>,
     user: AuthUser,
-) -> Result<Json<ShopSettings>, AppError> {
+) -> Result<Json<SettingsResponse>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     let pool = &__tenant_pool;
-    Ok(Json(get_settings(pool).await?))
+    Ok(Json(get_settings(pool).await?.into()))
 }
 
 pub async fn readiness(
@@ -35,7 +56,7 @@ pub async fn patch(
     State(state): State<AppState>,
     user: AuthUser,
     Json(body): Json<SettingsPatch>,
-) -> Result<Json<ShopSettings>, AppError> {
+) -> Result<Json<SettingsResponse>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner])?;
     let pool = &__tenant_pool;
@@ -48,7 +69,7 @@ pub async fn patch(
     } else {
         patch_settings(pool, &user.id, body).await?
     };
-    Ok(Json(result))
+    Ok(Json(result.into()))
 }
 
 /// Owner/accountant "Invoices & quotes" configuration with configuration_version CAS.
@@ -56,11 +77,13 @@ pub async fn patch_documents(
     State(state): State<AppState>,
     user: AuthUser,
     Json(body): Json<DocumentSettingsPatch>,
-) -> Result<Json<ShopSettings>, AppError> {
+) -> Result<Json<SettingsResponse>, AppError> {
     let pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant])?;
     Ok(Json(
-        document_settings::patch_document_settings(&pool, &user.id, body).await?,
+        document_settings::patch_document_settings(&pool, &user.id, body)
+            .await?
+            .into(),
     ))
 }
 
@@ -69,11 +92,13 @@ pub async fn put_service_charge(
     State(state): State<AppState>,
     user: AuthUser,
     Json(body): Json<crate::domain::sale_charges::ServiceChargeSettings>,
-) -> Result<Json<ShopSettings>, AppError> {
+) -> Result<Json<SettingsResponse>, AppError> {
     let pool = user.tenant_pool(&state)?;
     user.require_capability(crate::auth::capabilities::Capability::BusinessConfigure)?;
     Ok(Json(
-        crate::domain::sale_charges::update_service_charge(&pool, &user.id, body).await?,
+        crate::domain::sale_charges::update_service_charge(&pool, &user.id, body)
+            .await?
+            .into(),
     ))
 }
 
@@ -81,11 +106,13 @@ pub async fn upload_logo(
     State(state): State<AppState>,
     user: AuthUser,
     Json(body): Json<LogoUpload>,
-) -> Result<Json<ShopSettings>, AppError> {
+) -> Result<Json<SettingsResponse>, AppError> {
     let pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant])?;
     Ok(Json(
-        document_settings::upload_logo(&pool, &user.id, body).await?,
+        document_settings::upload_logo(&pool, &user.id, body)
+            .await?
+            .into(),
     ))
 }
 
@@ -93,11 +120,13 @@ pub async fn remove_logo(
     State(state): State<AppState>,
     user: AuthUser,
     Json(body): Json<LogoRemove>,
-) -> Result<Json<ShopSettings>, AppError> {
+) -> Result<Json<SettingsResponse>, AppError> {
     let pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant])?;
     Ok(Json(
-        document_settings::remove_logo(&pool, &user.id, body).await?,
+        document_settings::remove_logo(&pool, &user.id, body)
+            .await?
+            .into(),
     ))
 }
 
