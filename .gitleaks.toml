@@ -1,0 +1,12 @@
+# Secret scan: `scripts/ci-checks.sh secrets` (every commit) and the pre-commit
+# hook (staged changes). A false alarm on a new line takes a `gitleaks:allow`
+# comment on that line, saying why.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "SHA-256 file checksums in validation records that were later deleted"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^docs/(identity|party)-[a-z-]+\.json$''']
+regexes = ['''^[0-9a-f]{64}$''']

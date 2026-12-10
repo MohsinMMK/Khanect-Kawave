@@ -1,0 +1,16 @@
+# Old lines the secret scan flags wrongly, each read and confirmed on 10 Dec 2026.
+# Test idempotency and dedupe keys, and made-up test secrets.
+9afcc3601430b7d8fe25c29569d4ca74a6540a4d:backend/src/live_tests_cafe_menu.rs:generic-api-key:533
+f5efbe47ff804548f644cd77e9fc8bf93f0aaae5:backend/src/auth/two_factor.rs:generic-api-key:570
+400c0083390615c84bb9d6fb4ae7d57848f31e0e:backend/src/email/crypto.rs:generic-api-key:193
+400c0083390615c84bb9d6fb4ae7d57848f31e0e:backend/src/email/dispatch.rs:generic-api-key:203
+400c0083390615c84bb9d6fb4ae7d57848f31e0e:backend/src/email/dispatch.rs:generic-api-key:213
+400c0083390615c84bb9d6fb4ae7d57848f31e0e:backend/src/email/outbox.rs:generic-api-key:549
+400c0083390615c84bb9d6fb4ae7d57848f31e0e:backend/src/email/transport.rs:generic-api-key:483
+400c0083390615c84bb9d6fb4ae7d57848f31e0e:backend/src/live_tests_tenancy.rs:generic-api-key:64
+20d1fe1c284214a435875c5f7eeef5293a59d8d5:backend/src/live_tests_conversion_posting.rs:generic-api-key:1035
+20d1fe1c284214a435875c5f7eeef5293a59d8d5:backend/src/live_tests_conversion_posting.rs:generic-api-key:1069
+20d1fe1c284214a435875c5f7eeef5293a59d8d5:backend/src/live_tests_operational_reports.rs:generic-api-key:234
+# The name of a browser storage slot, and prose.
+05657e2f7ee33d2722399d4c11398d31a49a756e:frontend/src/lib/scale-label.ts:generic-api-key:8
+b296929ecae337e651f15a1c3b9163cd6fae3183:docs/pos-source-refinement-evidence.md:generic-api-key:32

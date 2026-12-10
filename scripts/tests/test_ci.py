@@ -622,7 +622,7 @@ class LocalCommandTests(unittest.TestCase):
             (root / "bin").mkdir()
             for name in ("verify-local.sh", "ci-checks.sh"):
                 (root / "scripts" / name).write_text((ROOT / "scripts" / name).read_text())
-            for tool in ("cargo", "pnpm", "python3"):
+            for tool in ("cargo", "pnpm", "python3", "gitleaks"):
                 binary = root / "bin" / tool
                 binary.write_text('#!/bin/bash\nprintf "%s %s\\n" "${0##*/}" "$*" >> "$CI_COMMAND_LOG"\n'
                                   'if [[ "$*" == "${CI_FAIL_COMMAND:-never}" ]]; then exit 9; fi\n')
@@ -652,7 +652,7 @@ class LocalCommandTests(unittest.TestCase):
             # Native tsc reads are invisible to the task cache, so these always run.
             self.assertIn("pnpm run typecheck", quick_commands)
             self.assertIn("pnpm run build", quick_commands)
-            self.assertFalse(any("audit" in command or "--ignored" in command for command in quick_commands))
+            self.assertFalse(any("audit" in command or "gitleaks" in command or "--ignored" in command for command in quick_commands))
             log.unlink()
             full = subprocess.run(["bash", str(script), "full"], env=env, capture_output=True)
             self.assertEqual(full.returncode, 0)
@@ -662,6 +662,7 @@ class LocalCommandTests(unittest.TestCase):
             self.assertRegex(full_commands[5], r"^python3 \S+/scripts/ci-plan\.py --full$")
             self.assertRegex(full_commands[6], r"^python3 \S+/scripts/ci-shards\.py run-lanes --artifact-dir \S+/compiled$")
             self.assertIn("pnpm audit --json", full_commands)
+            self.assertIn("gitleaks git --no-banner --redact", full_commands)
             self.assertEqual(full_commands[-1], "e2e-local ")
             self.assertNotIn("e2e-local ", quick_commands)
             self.assertIn("pnpm run lint", full_commands)

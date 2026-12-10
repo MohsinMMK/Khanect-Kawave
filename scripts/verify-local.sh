@@ -11,7 +11,7 @@ case "$verification_mode" in
   -h|--help)
     printf 'Usage: %s [quick|full|focused BASE]\n' "$0"
     printf 'quick: all normal format, lint, type, unit tests, and frontend build (unchanged frontend steps replay)\n'
-    printf 'full: quick checks uncached, plus both audits, all owned integration tests and the browser journeys\n'
+    printf 'full: quick checks uncached, plus both audits, the secret scan, all owned integration tests and the browser journeys\n'
     printf 'focused BASE: conservative affected lanes, including uncommitted source; not full validation\n'
     exit 0 ;;
   *) printf 'Unknown verification mode: %s\n' "$verification_mode" >&2; exit 2 ;;
@@ -63,7 +63,7 @@ PYFLAGS
       python3 "$repository_root/scripts/ci-shards.py" run-lanes --artifact-dir "$integration_dir/compiled"
     rm -rf "$integration_dir"
   fi
-  printf 'Focused selected lanes passed. Not a full-suite or dependency-audit result; CI audits both lockfiles.\n'
+  printf 'Focused selected lanes passed. Not a full-suite or dependency-audit result; CI audits both lockfiles and scans for secrets.\n'
   exit 0
 fi
 
@@ -81,6 +81,7 @@ if [[ "$verification_mode" == full ]]; then
   rm -rf "$integration_dir"
   KAWAVE_TASK_CACHE=0 bash "$repository_root/scripts/ci-checks.sh" frontend
   (cd "$repository_root/frontend" && pnpm audit --json)
+  bash "$repository_root/scripts/ci-checks.sh" secrets
   bash "$repository_root/scripts/ci-checks.sh" python
   # Last, because it is the slowest: the browser journeys on their own
   # disposable runtime (database 55200, API 18100, frontend 15200). The

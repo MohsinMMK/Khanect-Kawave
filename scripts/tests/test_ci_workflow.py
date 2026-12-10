@@ -126,6 +126,14 @@ class HostedWorkflowTests(unittest.TestCase):
             self.assertIn("persist-credentials: false", step)
         self.assertEqual(WORKFLOW.count("persist-credentials: false"), len(checkouts))
 
+    def test_secret_scan_reads_every_commit_with_a_checked_binary(self):
+        security = JOBS["security"]
+        self.assertIn("fetch-depth: 0\n", security)
+        self.assertRegex(security, r"[0-9a-f]{64}  \$RUNNER_TEMP/gitleaks\.tar\.gz\" \| sha256sum --check --strict\n")
+        self.assertLess(security.index("sha256sum --check"), security.index("tar -xzf"))
+        lane = (ROOT / "scripts/ci-checks.sh").read_text().split("\n  security)\n")[1]
+        self.assertTrue(lane.lstrip().startswith('bash "$repository_root/scripts/ci-checks.sh" secrets\n'))
+
     def test_python_and_security_start_with_the_plan_and_the_gate_still_needs_them(self):
         for name in ("python", "security"):
             self.assertNotIn("needs:", JOBS[name], name)

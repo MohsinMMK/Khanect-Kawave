@@ -4,7 +4,7 @@ set -euo pipefail
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Only frontend-tests takes a second argument: the part of the suite to run, such as 1/3.
 if (( $# < 1 || $# > 2 )) || { (( $# == 2 )) && [[ "$1" != frontend-tests || ! "$2" =~ ^[1-9]/[1-9]$ ]]; }; then
-  printf 'Usage: %s backend|backend-format|backend-lint|backend-test|frontend|frontend-checks|python|security\n' "$0" >&2
+  printf 'Usage: %s backend|backend-format|backend-lint|backend-test|frontend|frontend-checks|python|secrets|security\n' "$0" >&2
   printf '       %s frontend-tests [PART/PARTS]\n' "$0" >&2
   exit 2
 fi
@@ -52,7 +52,13 @@ case "$1" in
   python)
     python3 -m unittest discover -s "$repository_root/scripts/tests" -v
     ;;
+  # Every commit on every branch, so a secret removed later is still found.
+  secrets)
+    cd "$repository_root"
+    gitleaks git --no-banner --redact
+    ;;
   security)
+    bash "$repository_root/scripts/ci-checks.sh" secrets
     (cd "$repository_root/backend" && cargo audit)
     (cd "$repository_root/frontend" && pnpm audit --json)
     ;;
