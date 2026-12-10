@@ -1,0 +1,102 @@
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Kbd, KbdGroup } from "@/components/ui/kbd"
+
+/** The Sell page's keyboard shortcuts, opened with ? or from the help menu. */
+export function SellShortcutsDialog({
+  open,
+  onOpenChange,
+  tableService,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** Table service holds a sale by sending it to the kitchen. */
+  tableService: boolean
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Sale keyboard shortcuts</DialogTitle>
+          <DialogDescription>
+            Shortcuts pause while editing a field or using another dialog.
+          </DialogDescription>
+        </DialogHeader>
+        <ul className="flex flex-col gap-3">
+          {[
+            ["P", "Go to payment"],
+            ["Enter", "Complete sale"],
+            ["C", "Focus customer"],
+            ["D", "Focus discount"],
+            ["H", tableService ? "Send to kitchen" : "Hold sale"],
+            ["N", "New sale (outside this panel)"],
+          ].map(([key, label]) => (
+            <li
+              key={key}
+              className="flex flex-wrap items-center justify-between gap-2"
+            >
+              <span>{label}</span>
+              <KbdGroup>
+                <Kbd>Alt</Kbd>
+                <Kbd>{key}</Kbd>
+              </KbdGroup>
+            </li>
+          ))}
+          <li className="flex items-center justify-between gap-2">
+            <span>Show shortcuts</span>
+            <Kbd>?</Kbd>
+          </li>
+        </ul>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Asks before clearing an unsold sale draft. */
+export function SellDiscardDialog({
+  open,
+  onOpenChange,
+  pending,
+  onDiscard,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** A sale action is still running, so the draft cannot be cleared yet. */
+  pending: boolean
+  onDiscard: () => void
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Discard this sale draft?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Clear the items, customer and payment details. Nothing has been
+            sold.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep editing</AlertDialogCancel>
+          <AlertDialogAction disabled={pending} onClick={onDiscard}>
+            Discard draft
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}

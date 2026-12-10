@@ -73,13 +73,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { AppSelect } from "@/components/app-select"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { RecordAddFooter } from "@/components/record-add-sheet"
 import { RecordFieldRow, RecordFieldSection } from "@/components/record-profile"
 import { AmountFigure, MoneyText } from "@/components/money-text"
@@ -212,6 +205,7 @@ import {
 import { useAccessoryDraft, type ScaleLabelDraft } from "./use-accessory-draft"
 import { useServiceDraft } from "./use-service-draft"
 import { useAddonsPanel, type AddonsOpen } from "./use-addons-panel"
+import { SellDiscardDialog, SellShortcutsDialog } from "./sell-dialogs"
 import { useSalePosting } from "./use-sale-posting"
 import { promotionPreviewQueryRoot, useSaleTotals } from "./use-sale-totals"
 import {
@@ -246,7 +240,6 @@ import { SaleDeviceFinder } from "./sale-device-finder"
 import { DeviceSalePreview } from "./device-sale-preview"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { variantTitle } from "@/features/sales-documents/use-item-lookup"
-import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { CountStepper, QuantityStepper } from "@/components/quantity-stepper"
 import { SegmentedChoice } from "@/components/segmented-choice"
 import { SaleCustomerBalance } from "./sale-customer-balance"
@@ -5216,70 +5209,26 @@ export function SellWorkspace({
           cartBar={completionFooter ?? checkoutFooter}
         />
       </SellPageSurface>
-      <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Sale keyboard shortcuts</DialogTitle>
-            <DialogDescription>
-              Shortcuts pause while editing a field or using another dialog.
-            </DialogDescription>
-          </DialogHeader>
-          <ul className="flex flex-col gap-3">
-            {[
-              ["P", "Go to payment"],
-              ["Enter", "Complete sale"],
-              ["C", "Focus customer"],
-              ["D", "Focus discount"],
-              ["H", tableService ? "Send to kitchen" : "Hold sale"],
-              ["N", "New sale (outside this panel)"],
-            ].map(([key, label]) => (
-              <li
-                key={key}
-                className="flex flex-wrap items-center justify-between gap-2"
-              >
-                <span>{label}</span>
-                <KbdGroup>
-                  <Kbd>Alt</Kbd>
-                  <Kbd>{key}</Kbd>
-                </KbdGroup>
-              </li>
-            ))}
-            <li className="flex items-center justify-between gap-2">
-              <span>Show shortcuts</span>
-              <Kbd>?</Kbd>
-            </li>
-          </ul>
-        </DialogContent>
-      </Dialog>
-      <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
-        <AlertDialogContent size="sm">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Discard this sale draft?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Clear the items, customer and payment details. Nothing has been
-              sold.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={checkoutPending}
-              onClick={() => {
-                setDiscardOpen(false)
-                if (
-                  salePosting.isRetained() ||
-                  held.isRetained() ||
-                  resumeInFlight.current
-                )
-                  return
-                onStartAnother()
-              }}
-            >
-              Discard draft
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <SellShortcutsDialog
+        open={shortcutsOpen}
+        onOpenChange={setShortcutsOpen}
+        tableService={tableService}
+      />
+      <SellDiscardDialog
+        open={discardOpen}
+        onOpenChange={setDiscardOpen}
+        pending={checkoutPending}
+        onDiscard={() => {
+          setDiscardOpen(false)
+          if (
+            salePosting.isRetained() ||
+            held.isRetained() ||
+            resumeInFlight.current
+          )
+            return
+          onStartAnother()
+        }}
+      />
     </>
   )
 }
