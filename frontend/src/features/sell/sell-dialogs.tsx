@@ -100,3 +100,42 @@ export function SellDiscardDialog({
     </AlertDialog>
   )
 }
+
+/** Asks before a held sale replaces the sale on screen. */
+export function SellResumeDialog({
+  open,
+  onCancel,
+  pending,
+  onReplace,
+}: {
+  open: boolean
+  onCancel: () => void
+  /** A sale action is still running, so the held sale cannot open yet. */
+  pending: boolean
+  onReplace: () => void
+}) {
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onCancel()
+      }}
+    >
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Replace the current sale?</AlertDialogTitle>
+          <AlertDialogDescription>
+            The items and payment on screen will be replaced by the held sale.
+            Nothing is sold yet.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep current sale</AlertDialogCancel>
+          <AlertDialogAction disabled={pending} onClick={onReplace}>
+            Replace and resume
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}

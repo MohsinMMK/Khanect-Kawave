@@ -6,12 +6,6 @@ import type { TransactionDateInput } from "@/lib/transaction-date"
 import { cn } from "@/lib/utils"
 import { useSellView } from "@/lib/appearance-context"
 import { RecordPanel } from "@/components/ui/record-panel"
-import {
-  InputGroup,
-  InputGroupInput,
-  InputGroupAddon,
-  InputGroupButton,
-} from "@/components/ui/input-group"
 import { DatabaseBar } from "@/components/ui/database"
 import {
   DropdownMenu,
@@ -38,8 +32,6 @@ import {
   Add01Icon,
   ArrowDown01Icon,
   ArrowLeft01Icon,
-  BarcodeScanIcon,
-  Camera01Icon,
   CheckmarkCircle02Icon,
   CircleQuestionMarkIcon,
   Invoice01Icon,
@@ -51,16 +43,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "@/lib/toast"
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
 import { RecordAddFooter } from "@/components/record-add-sheet"
 import { AmountFigure, MoneyText } from "@/components/money-text"
 import { SectionTitle } from "@/components/workspace-heading"
@@ -79,12 +61,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Toggle } from "@/components/ui/toggle"
 import { Spinner } from "@/components/ui/spinner"
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/components/ui/field"
+import { FieldError } from "@/components/ui/field"
 import {
   fetchCashSessions,
   fetchOptionGroups,
@@ -102,10 +79,6 @@ import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
-import {
-  readKeyboardWedgeConfig,
-  shouldSubmitKeyboardWedge,
-} from "@/lib/keyboard-wedge"
 import {
   addMoney,
   formatMoney,
@@ -188,7 +161,11 @@ import {
 import { useAccessoryDraft, type ScaleLabelDraft } from "./use-accessory-draft"
 import { useServiceDraft } from "./use-service-draft"
 import { useAddonsPanel, type AddonsOpen } from "./use-addons-panel"
-import { SellDiscardDialog, SellShortcutsDialog } from "./sell-dialogs"
+import {
+  SellDiscardDialog,
+  SellResumeDialog,
+  SellShortcutsDialog,
+} from "./sell-dialogs"
 import {
   ENTRY_BODY,
   SellAccessoryEntry,
@@ -228,6 +205,11 @@ import {
 } from "./sell-checkout-sections"
 import { SaleChargeFields } from "./sale-charge-fields"
 import { SaleSplitBill } from "./sale-split-bill"
+import {
+  PAGE_SCAN_ID,
+  SellBarcodeScanField,
+  SellPageScanField,
+} from "./sell-scan-fields"
 import { SalePaymentFields } from "./sale-payment-fields"
 import { useDefaultSaleTill } from "./use-default-sale-till"
 import { SaleLoadingBody } from "./sale-sheet-parts"
@@ -303,8 +285,6 @@ type SaleEntry = {
 }
 
 /** A body of the Sell page: the keys, the cards, or a form. */
-/** The scan field above keys and cards, where a scanner types on arrival. */
-const PAGE_SCAN_ID = "sell-page-scan"
 
 const ORDER_TYPES_SHOWN: readonly OrderType[] = [
   "dine_in",
@@ -3308,229 +3288,59 @@ export function SellWorkspace({
 
   const pageScanPending = deviceAddPending || barcodeScanPending
   const pageScanField = (
-    <Field data-invalid={Boolean(pageScanError)}>
-      <InputGroup>
-        <InputGroupAddon align="inline-start">
-          <HugeiconsIcon icon={BarcodeScanIcon} aria-hidden="true" />
-        </InputGroupAddon>
-        <InputGroupInput
-          id={PAGE_SCAN_ID}
-          aria-label="Search or scan"
-          value={search.value}
-          autoComplete="off"
-          spellCheck={false}
-          dir="auto"
-          enterKeyHint="search"
-          // Phones keep the field's own name; it is too narrow for more.
-          placeholder={
-            isPhone
-              ? "Search or scan"
-              : capabilities.device_identity
-                ? "Search, or scan IMEI, serial or barcode"
-                : "Search or scan barcode"
-          }
-          aria-invalid={Boolean(pageScanError)}
-          aria-describedby={pageScanError ? "sell-page-scan-note" : undefined}
-          onFocus={search.onFocus}
-          onBlur={search.onBlur}
-          onChange={(event) => {
-            search.onChange(event)
-            setPageScanError(null)
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.repeat) return
-            if (pageScanPending) {
-              if (event.key === "Enter") event.preventDefault()
-              return
-            }
-            const submit = shouldSubmitKeyboardWedge({
-              key: event.key,
-              suffix: readKeyboardWedgeConfig().suffix,
-              value: search.value,
-              shiftKey: event.shiftKey,
-              altKey: event.altKey,
-              ctrlKey: event.ctrlKey,
-              metaKey: event.metaKey,
-            })
-            if (event.key === "Enter" || submit) event.preventDefault()
-            const text = search.value.trim()
-            if (
-              (submit || (event.key === "Enter" && text)) &&
-              (!text || readsAsCode(text))
-            )
-              void scanOnPage(text)
-          }}
-          // Read-only, not disabled, so focus stays for the next scan.
-          readOnly={pageScanPending}
-          aria-busy={pageScanPending}
-        />
-        <InputGroupAddon align="inline-end">
-          <InputGroupButton
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label={pageScanPending ? "Finding item" : "Scan with camera"}
-            aria-haspopup="dialog"
-            aria-expanded={pageCameraOpen}
-            disabled={pageScanPending}
-            onClick={() => setPageCameraOpen(true)}
-          >
-            {pageScanPending ? (
-              <Spinner aria-hidden="true" />
-            ) : (
-              <HugeiconsIcon icon={Camera01Icon} aria-hidden="true" />
-            )}
-          </InputGroupButton>
-        </InputGroupAddon>
-      </InputGroup>
-      {pageScanError ? (
-        <FieldError id="sell-page-scan-note">{pageScanError}</FieldError>
-      ) : null}
-      {pageCameraOpen ? (
-        <IdentifierCameraScanner
-          title={
-            capabilities.device_identity
-              ? "Scan IMEI, serial or barcode"
-              : "Scan barcode"
-          }
-          description="Point the camera at the code on the device or box."
-          onOpenChange={setPageCameraOpen}
-          onScan={(code) => void scanOnPage(code)}
-        />
-      ) : null}
-    </Field>
+    <SellPageScanField
+      deviceIdentity={capabilities.device_identity}
+      isPhone={isPhone}
+      value={search.value}
+      onFocus={search.onFocus}
+      onBlur={search.onBlur}
+      onChange={(event) => {
+        search.onChange(event)
+        setPageScanError(null)
+      }}
+      error={pageScanError}
+      pending={pageScanPending}
+      readsAsCode={readsAsCode}
+      onScan={(text) => void scanOnPage(text)}
+      cameraOpen={pageCameraOpen}
+      onCameraOpenChange={setPageCameraOpen}
+    />
   )
 
   // Scan to fill: a scanner, the camera or a typed code and Enter finds the
   // accessory in place, with no dialog over the sale sheet.
   const accessoryBarcodeField = (
-    <Field data-invalid={Boolean(barcodeScanError)}>
-      <FieldLabel htmlFor="sell-barcode-scan">Scan to fill</FieldLabel>
-      <InputGroup>
-        <InputGroupInput
-          id="sell-barcode-scan"
-          value={barcodeScan}
-          autoComplete="off"
-          spellCheck={false}
-          dir="ltr"
-          enterKeyHint="search"
-          placeholder={
-            capabilities.device_identity ? "Accessory barcode" : "Barcode"
-          }
-          aria-invalid={Boolean(barcodeScanError)}
-          aria-describedby="sell-barcode-scan-note"
-          onChange={(event) => {
-            setBarcodeScan(event.target.value)
-            setBarcodeScanError(null)
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.repeat) return
-            if (accessoryAddPending) {
-              if (event.key === "Enter") event.preventDefault()
-              return
-            }
-            const submit = shouldSubmitKeyboardWedge({
-              key: event.key,
-              suffix: readKeyboardWedgeConfig().suffix,
-              value: barcodeScan,
-              shiftKey: event.shiftKey,
-              altKey: event.altKey,
-              ctrlKey: event.ctrlKey,
-              metaKey: event.metaKey,
-            })
-            if (event.key === "Enter" || submit) event.preventDefault()
-            if (submit || (event.key === "Enter" && barcodeScan.trim()))
-              void scanBarcode()
-          }}
-          // Read-only, not disabled, while an accessory is added so focus
-          // stays in the field for the next scan.
-          readOnly={barcodeScanPending || accessoryAddPending}
-          aria-busy={barcodeScanPending || accessoryAddPending}
-        />
-        <InputGroupAddon align="inline-end">
-          <InputGroupButton
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label={
-              barcodeScanPending
-                ? capabilities.device_identity
-                  ? "Finding accessory"
-                  : "Finding item"
-                : capabilities.device_identity
-                  ? "Scan accessory barcode with camera"
-                  : "Scan barcode with camera"
-            }
-            aria-haspopup="dialog"
-            aria-expanded={barcodeCameraOpen}
-            disabled={barcodeScanPending || accessoryAddPending}
-            onClick={() => setBarcodeCameraOpen(true)}
-          >
-            {barcodeScanPending ? (
-              <Spinner aria-hidden="true" />
-            ) : (
-              <HugeiconsIcon icon={BarcodeScanIcon} aria-hidden="true" />
-            )}
-          </InputGroupButton>
-        </InputGroupAddon>
-      </InputGroup>
-      {barcodeScanError ? (
-        <FieldError id="sell-barcode-scan-note">{barcodeScanError}</FieldError>
-      ) : (
-        <FieldDescription id="sell-barcode-scan-note">
-          Scan or type the barcode and press Enter to pick the{" "}
-          {capabilities.device_identity ? "accessory" : "item"}. A scanner ends
-          each code with the key chosen in Settings → Printer and scanner.
-        </FieldDescription>
-      )}
-      {barcodeCameraOpen ? (
-        <IdentifierCameraScanner
-          title={
-            capabilities.device_identity
-              ? "Scan accessory barcode"
-              : "Scan barcode"
-          }
-          description="Point the camera at the barcode on the box."
-          onOpenChange={setBarcodeCameraOpen}
-          onScan={(code) => {
-            setBarcodeScan(code.trim())
-            void scanBarcode(code)
-          }}
-        />
-      ) : null}
-    </Field>
+    <SellBarcodeScanField
+      deviceIdentity={capabilities.device_identity}
+      value={barcodeScan}
+      onValueChange={(value) => {
+        setBarcodeScan(value)
+        setBarcodeScanError(null)
+      }}
+      error={barcodeScanError}
+      scanPending={barcodeScanPending}
+      addPending={accessoryAddPending}
+      onSubmit={() => void scanBarcode()}
+      onCameraScan={(code) => {
+        setBarcodeScan(code.trim())
+        void scanBarcode(code)
+      }}
+      cameraOpen={barcodeCameraOpen}
+      onCameraOpenChange={setBarcodeCameraOpen}
+    />
   )
 
   const resumeConfirmation = (
-    <AlertDialog
+    <SellResumeDialog
       open={resumeRequest !== null}
-      onOpenChange={(next) => {
-        if (!next) setResumeRequest(null)
+      onCancel={() => setResumeRequest(null)}
+      pending={checkoutPending}
+      onReplace={() => {
+        const id = resumeRequest
+        setResumeRequest(null)
+        if (id) void loadHeldSale(id)
       }}
-    >
-      <AlertDialogContent size="sm">
-        <AlertDialogHeader>
-          <AlertDialogTitle>Replace the current sale?</AlertDialogTitle>
-          <AlertDialogDescription>
-            The items and payment on screen will be replaced by the held sale.
-            Nothing is sold yet.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep current sale</AlertDialogCancel>
-          <AlertDialogAction
-            disabled={checkoutPending}
-            onClick={() => {
-              const id = resumeRequest
-              setResumeRequest(null)
-              if (id) void loadHeldSale(id)
-            }}
-          >
-            Replace and resume
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    />
   )
   if (heldListOpen)
     return (
