@@ -156,7 +156,7 @@ export const settingsDeviceEn = {
     "Dishes and drinks, with tables and kitchen tickets.",
   "settings.capabilities.profile.cafeHelp": "Drinks and food made to order.",
   "settings.capabilities.shopTypeHelp":
-    "Choosing a type sets its usual features. Ones you changed stay.",
+    "Choosing a type sets its usual features. Changes you saved earlier stay.",
   "settings.capabilities.features": "Features",
   "settings.capabilities.deviceIdentity": "Track phones by IMEI",
   "settings.capabilities.deviceIdentityHelp":

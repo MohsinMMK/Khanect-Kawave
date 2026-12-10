@@ -103,6 +103,7 @@ import { filterCatalog } from "./sell-catalog"
 import { useCartBeside } from "./use-cart-beside"
 import { SellSalePanes } from "./sell-sale-panes"
 import {
+  pastDateSaleBlock,
   salePaymentDraft,
   saleSentReasons,
   type SaleAppliedPayment,
@@ -421,15 +422,12 @@ export function SellWorkspace({
     ),
     unsupportedReason: initialReplacementFor
       ? "Replacement sales can only use today’s date."
-      : features.warranties &&
-          (lines.some((line) => line.kind === "device") || warrantyId)
-        ? "Device sales with a warranty can only use today’s date."
-        : buildSettlements(settlement, true).some(
-              (entry) =>
-                entry.method === "cash" || entry.method === "card_terminal"
-            )
-          ? "Past-dated sales must be paid by bank transfer or put on account."
-          : null,
+      : pastDateSaleBlock({
+          warrantiesOn: features.warranties,
+          hasDevice: lines.some((line) => line.kind === "device"),
+          warrantyId,
+          settlement,
+        }),
   })
 
   const choices = useSaleChoices({
@@ -1552,6 +1550,7 @@ export function SellWorkspace({
               onOpenEntry={openEntry}
               deviceIdentity={features.device_identity}
               taxApplied={settings.data?.tax_applied}
+              warrantiesOn={features.warranties}
               forms={
                 <SellItemForms
                   itemTab={itemTab}

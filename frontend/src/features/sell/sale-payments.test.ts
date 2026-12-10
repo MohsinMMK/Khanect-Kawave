@@ -10,6 +10,7 @@ import {
   MANUAL_DISCOUNT_REPLACEMENT_DENIED_MESSAGE,
   manualDiscountReasonNeeded,
   manualDiscountReplacementError,
+  pastDateSaleBlock,
   remainingSaleBalance,
   saleCashChange,
   salePaymentDraft,
@@ -18,6 +19,36 @@ import {
   saleTillLabel,
 } from "./sale-payments"
 import type { CashSessionView } from "@/lib/types"
+
+describe("a past date on a sale", () => {
+  const sale = {
+    warrantiesOn: true,
+    hasDevice: false,
+    warrantyId: "",
+    settlement: EMPTY_SETTLEMENT,
+  }
+
+  it("is refused for a warranty only while warranties are on", () => {
+    for (const warranty of [{ hasDevice: true }, { warrantyId: "policy" }]) {
+      expect(pastDateSaleBlock({ ...sale, ...warranty })).toMatch(/warranty/)
+      expect(
+        pastDateSaleBlock({ ...sale, ...warranty, warrantiesOn: false })
+      ).toBeNull()
+    }
+    expect(pastDateSaleBlock(sale)).toBeNull()
+  })
+
+  it("is refused for till payments whatever the switch", () => {
+    for (const warrantiesOn of [true, false])
+      expect(
+        pastDateSaleBlock({
+          ...sale,
+          warrantiesOn,
+          settlement: { ...EMPTY_SETTLEMENT, cash: "10.00" },
+        })
+      ).toMatch(/bank transfer/)
+  })
+})
 
 function command(draft: SettlementDraft) {
   return buildSaleCommand({

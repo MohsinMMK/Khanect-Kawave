@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 430.8,
+      "estimated_seconds": 432.9,
       "tests": [
         {
           "name": "document_delivery::live_tests::lease_expiry_exhaustion_and_deadletter_failure_retain_source",
@@ -244,6 +244,10 @@
           "estimated_seconds": 2.6
         },
         {
+          "name": "live_tests_lots_expiry::lot_register_location_filter_lists_only_batches_held_there",
+          "estimated_seconds": 2.1
+        },
+        {
           "name": "live_tests_lots_expiry::lot_settings_changes_append_before_after_audit",
           "estimated_seconds": 2.3
         },
@@ -395,7 +399,7 @@
     },
     {
       "index": 1,
-      "estimated_seconds": 430.8,
+      "estimated_seconds": 432.9,
       "tests": [
         {
           "name": "document_delivery::live_tests::admission_defers_without_attempt_and_source_lock_survives_dispatch_ack",
@@ -468,6 +472,10 @@
         {
           "name": "live_tests_business_access::configuration::configuration_denies_staff_and_revoked_admin_compatible_patch_stays_atomic",
           "estimated_seconds": 5.5
+        },
+        {
+          "name": "live_tests_business_access::context::legacy_login_context_matches_me_and_omitted_assertion_remains_compatible",
+          "estimated_seconds": 2.1
         },
         {
           "name": "live_tests_business_access::context::switch_rotates_server_context_and_old_ui_key_cannot_write_new_business",
@@ -829,7 +837,7 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 430.8,
+      "estimated_seconds": 433.0,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -928,16 +936,12 @@
           "estimated_seconds": 0.6
         },
         {
-          "name": "live_tests_business_access::configuration::configuration_audit_failure_rolls_back_completion_name_version_and_receipt",
-          "estimated_seconds": 2.5
-        },
-        {
           "name": "live_tests_business_access::configuration::configuration_adds_the_kept_starter_parts_once",
           "estimated_seconds": 7.0
         },
         {
-          "name": "live_tests_business_access::context::legacy_login_context_matches_me_and_omitted_assertion_remains_compatible",
-          "estimated_seconds": 2.1
+          "name": "live_tests_business_access::configuration::configuration_audit_failure_rolls_back_completion_name_version_and_receipt",
+          "estimated_seconds": 2.5
         },
         {
           "name": "live_tests_business_access::member_receipts_scope_versions_legacy_containment_and_projection_rollback",
@@ -1116,10 +1120,6 @@
           "estimated_seconds": 2.7
         },
         {
-          "name": "live_tests_lots_expiry::lot_register_location_filter_lists_only_batches_held_there",
-          "estimated_seconds": 2.1
-        },
-        {
           "name": "live_tests_lots_expiry::mixed_post_opt_out_sale_partial_returns_quarantine_repeatedly",
           "estimated_seconds": 2.6
         },
@@ -1158,10 +1158,6 @@
         {
           "name": "live_tests_phase4_posting_transfers::variant_stock_reads_quantity_per_location_for_every_role",
           "estimated_seconds": 3.9
-        },
-        {
-          "name": "live_tests_phase4_posting_transfers::zero_variance_approval_requires_open_period",
-          "estimated_seconds": 2.1
         },
         {
           "name": "live_tests_pos_held_carts::live_tests_pos_held_carts_no_business_effects",
@@ -1271,7 +1267,7 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 430.7,
+      "estimated_seconds": 432.8,
       "tests": [
         {
           "name": "document_delivery::line_discount_tests::chrome_renders_line_discount_pdf",
@@ -1596,6 +1592,10 @@
         {
           "name": "live_tests_phase4_posting_transfers::stocktake_shortage_bounds_issue_by_pool_value",
           "estimated_seconds": 2.6
+        },
+        {
+          "name": "live_tests_phase4_posting_transfers::zero_variance_approval_requires_open_period",
+          "estimated_seconds": 2.1
         },
         {
           "name": "live_tests_pos_held_carts::live_tests_pos_held_carts_atomic_failure_and_replay",

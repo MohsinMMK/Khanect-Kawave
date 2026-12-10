@@ -27,6 +27,7 @@ import {
   type CartLine,
   type SaleDraftLink,
 } from "@/features/sell/sale-lines"
+import { pastDateSaleBlock } from "@/features/sell/sale-payments"
 import { useSalePosting } from "@/features/sell/use-sale-posting"
 import { promotionPreviewQueryRoot } from "@/features/sell/use-sale-totals"
 import { fetchOpenPeriods } from "@/lib/api"
@@ -130,15 +131,12 @@ export function InvoiceReviewSheet({
     variantIds: lines.flatMap((line) =>
       line.kind === "accessory" ? [line.variant_id] : []
     ),
-    unsupportedReason:
-      warranties && (hasDevice || state.warranty_policy_id)
-        ? "Sales with warranty devices can only use today’s date."
-        : buildSettlements(settlement, true).some(
-              (entry) =>
-                entry.method === "cash" || entry.method === "card_terminal"
-            )
-          ? "Past-dated sales must be paid by bank transfer or put on account."
-          : null,
+    unsupportedReason: pastDateSaleBlock({
+      warrantiesOn: warranties,
+      hasDevice,
+      warrantyId: state.warranty_policy_id,
+      settlement,
+    }),
   })
 
   const posting = useSalePosting({

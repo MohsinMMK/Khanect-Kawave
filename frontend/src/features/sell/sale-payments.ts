@@ -12,7 +12,11 @@ import {
 import { shopCurrency } from "@/lib/shop-location"
 import { formatShopPostedOn } from "@/lib/posted-on"
 import type { CashSessionView, PromotionPreview } from "@/lib/types"
-import { settlementsDraftTotal, type SettlementDraft } from "@/lib/settlement"
+import {
+  buildSettlements,
+  settlementsDraftTotal,
+  type SettlementDraft,
+} from "@/lib/settlement"
 
 export type SalePaymentMethod = "cash" | "card" | "bank" | "on_account"
 
@@ -22,6 +26,27 @@ export type SaleAppliedPayment = {
   amount: string
   /** Local tender information only; never persisted in a held cart or command. */
   change?: string
+}
+
+/** Why a sale cannot have a past date, if it cannot; Sell and invoices alike. */
+export function pastDateSaleBlock({
+  warrantiesOn,
+  hasDevice,
+  warrantyId,
+  settlement,
+}: {
+  warrantiesOn: boolean
+  hasDevice: boolean
+  warrantyId: string
+  settlement: SettlementDraft
+}): string | null {
+  if (warrantiesOn && (hasDevice || warrantyId))
+    return "Device sales with a warranty can only use today’s date."
+  return buildSettlements(settlement, true).some(
+    (entry) => entry.method === "cash" || entry.method === "card_terminal"
+  )
+    ? "Past-dated sales must be paid by bank transfer or put on account."
+    : null
 }
 
 /** Which till cash goes to. The till's starting cash is not part of a payment. */

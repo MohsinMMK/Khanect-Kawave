@@ -52,6 +52,7 @@ export function SellItemsPane({
   addedItemMessage,
   deviceIdentity,
   taxApplied,
+  warrantiesOn,
   canEditCatalog,
   acceptScannedIdentifier,
   quickKeys,
@@ -75,6 +76,7 @@ export function SellItemsPane({
   addedItemMessage: string
   deviceIdentity: boolean
   taxApplied: boolean | undefined
+  warrantiesOn: boolean
   canEditCatalog: boolean
   acceptScannedIdentifier: (identifier: string) => void
   quickKeys: ReturnType<typeof useQuickKeys>
@@ -191,7 +193,10 @@ export function SellItemsPane({
                       shownItemTab={shownItemTab}
                       onOpen={onOpenEntry}
                     />
-                    <SellSaleHelp taxApplied={taxApplied} />
+                    <SellSaleHelp
+                      taxApplied={taxApplied}
+                      warrantiesOn={warrantiesOn}
+                    />
                   </div>
                   {/* With the cart open beside the items the line is only
                   heard, since the cart shows it; showing it would push

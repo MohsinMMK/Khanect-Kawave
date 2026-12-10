@@ -1,6 +1,7 @@
 //! Every kind of business Kawave fits, and what each one is: the switches it
-//! starts with, the ones it fixes and the words the server uses for it. No
-//! other file asks which type a shop is; it asks what the type does. The wire
+//! starts with, the ones it fixes and the words the server uses for it. Except
+//! for the starter setup (`starter.rs`), no other file asks which type a shop
+//! is; it asks what the type does. The wire
 //! names `business_profile` and `capabilities` are older and stay.
 
 use serde::{Deserialize, Serialize};

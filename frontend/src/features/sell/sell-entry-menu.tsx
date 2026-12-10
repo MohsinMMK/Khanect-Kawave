@@ -26,7 +26,13 @@ import { Button } from "@/components/ui/button"
  * How a sale goes and its tax and warranty, in one small help at the end of
  * the search row (owner decision, 5 Dec 2026).
  */
-export function SellSaleHelp({ taxApplied }: { taxApplied?: boolean }) {
+export function SellSaleHelp({
+  taxApplied,
+  warrantiesOn,
+}: {
+  taxApplied?: boolean
+  warrantiesOn: boolean
+}) {
   const t = useT()
   return (
     <Popover>
@@ -53,8 +59,9 @@ export function SellSaleHelp({ taxApplied }: { taxApplied?: boolean }) {
         <p>
           {taxApplied
             ? "Tax follows the shop configuration."
-            : "No tax is currently applied."}{" "}
-          Warranty terms are saved with the device when the sale is completed.
+            : "No tax is currently applied."}
+          {warrantiesOn &&
+            " Warranty terms are saved with the device when the sale is completed."}
         </p>
       </PopoverContent>
     </Popover>
