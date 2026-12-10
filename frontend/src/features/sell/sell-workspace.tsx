@@ -7,14 +7,7 @@ import { cn } from "@/lib/utils"
 import { useSellView } from "@/lib/appearance-context"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { DatabaseBar } from "@/components/ui/database"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { useIsMobile } from "@/hooks/use-mobile"
-import { useT } from "@/lib/i18n/i18n"
 import {
   useCallback,
   useEffect,
@@ -29,30 +22,17 @@ import {
 import { flushSync } from "react-dom"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
-  Add01Icon,
-  ArrowDown01Icon,
   ArrowLeft01Icon,
   CheckmarkCircle02Icon,
-  CircleQuestionMarkIcon,
   Invoice01Icon,
   KeyboardIcon,
   PauseIcon,
   ShoppingCart01Icon,
 } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
 import { toast } from "@/lib/toast"
-import { RecordAddFooter } from "@/components/record-add-sheet"
-import { AmountFigure, MoneyText } from "@/components/money-text"
+import { MoneyText } from "@/components/money-text"
 import { SectionTitle } from "@/components/workspace-heading"
-import {
-  Popover,
-  PopoverContent,
-  PopoverDescription,
-  PopoverHeader,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@/components/ui/popover"
 import { ErrorAlert } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -77,10 +57,8 @@ import {
 import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
-import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import {
   addMoney,
-  formatMoney,
   moneyEqual,
   moneyPositive,
   multiplyMoneyByQuantity,
@@ -251,7 +229,6 @@ import {
 import { useSaleShortcuts } from "./use-sale-shortcuts"
 import { fetchPosHeldCart, fetchSaleKitchenTickets } from "@/lib/api"
 import { sessionRuntime } from "@/lib/session-runtime"
-import { orderServiceText } from "@/features/documents/invoice-labels"
 import { heldCartContent, resumeHeldCart } from "./held-cart-content"
 import { tableTitle } from "./kitchen-note"
 import {
@@ -272,6 +249,9 @@ import { useSaleDetails } from "./use-sale-details"
 import { useSaleOrder } from "./use-sale-order"
 import { useSalePayment } from "./use-sale-payment"
 import { useScanDraft } from "./use-scan-draft"
+import { SellEntryMenu, SellSaleHelp } from "./sell-entry-menu"
+import { SellCartBar, SellCompletionBody } from "./sell-cart-bar"
+import { SellSaleAlerts } from "./sell-sale-alerts"
 
 export function SellWorkspace({
   open,
@@ -579,7 +559,6 @@ export function SellWorkspace({
     enabled: open && checkoutStep >= 1 && capabilities.warranties,
   })
   const settings = useQuery(settingsQueryOptions())
-  const t = useT()
   const isPhone = useIsMobile()
 
   const [periodId, setPeriodId] = useState("")
@@ -2793,89 +2772,6 @@ export function SellWorkspace({
       ? Invoice01Icon
       : ShoppingCart01Icon
 
-  // How a sale goes and its tax and warranty, in one small help at the end
-  // of the search row (owner decision, 5 Dec 2026).
-  const saleHelp = (
-    <Popover>
-      <PopoverTrigger
-        openOnHover
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={t("onboarding.tip.sell.title")}
-          />
-        }
-      >
-        <HugeiconsIcon icon={CircleQuestionMarkIcon} />
-      </PopoverTrigger>
-      <PopoverContent align="end">
-        <PopoverHeader>
-          <PopoverTitle>{t("onboarding.tip.sell.title")}</PopoverTitle>
-          <PopoverDescription>
-            {t("onboarding.tip.sell.text")}
-          </PopoverDescription>
-        </PopoverHeader>
-        <p>
-          {settings.data?.tax_applied
-            ? "Tax follows the shop configuration."
-            : "No tax is currently applied."}{" "}
-          Warranty terms are saved with the device when the sale is completed.
-        </p>
-      </PopoverContent>
-    </Popover>
-  )
-
-  // Entering an item by hand: one menu, or one button when the shop sells
-  // only stock items (owner decision, 5 Dec 2026).
-  const entryKinds: { kind: SaleEntryKind; label: string }[] = [
-    ...(capabilities.device_identity
-      ? [{ kind: "device" as const, label: "Device" }]
-      : []),
-    {
-      kind: "accessory",
-      label: capabilities.device_identity ? "Accessory" : "Item",
-    },
-    ...(servicesOn ? [{ kind: "service" as const, label: "Service" }] : []),
-  ]
-  const entryMenu =
-    entryKinds.length === 1 ? (
-      <Button
-        type="button"
-        variant="outline"
-        aria-label="Enter an item by hand"
-        aria-pressed={shownItemTab === "accessory"}
-        onClick={() => openEntry("accessory")}
-      >
-        <HugeiconsIcon icon={Add01Icon} data-icon="inline-start" />
-        Item
-      </Button>
-    ) : (
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              type="button"
-              variant="outline"
-              aria-label="Enter an item by hand"
-            />
-          }
-        >
-          <HugeiconsIcon icon={Add01Icon} data-icon="inline-start" />
-          Item
-          <HugeiconsIcon icon={ArrowDown01Icon} data-icon="inline-end" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" width="auto" className="w-44">
-          {entryKinds.map(({ kind, label }) => (
-            <DropdownMenuItem key={kind} onClick={() => openEntry(kind)}>
-              {label}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    )
-
   function currentHeldContent(
     tender: SettlementDraft = settlement,
     includeNext = false
@@ -3050,179 +2946,6 @@ export function SellWorkspace({
     if (lines.length) setResumeRequest(id)
     else void loadHeldSale(id)
   }
-  const holdAction = lines.length ? (
-    <Button
-      type="button"
-      variant="outline"
-      disabled={
-        held.pending ||
-        resumePending ||
-        salePosting.isRetained() ||
-        (!held.uncertain && checkoutPending) ||
-        held.reloadRequired
-      }
-      onClick={() => void holdSale()}
-    >
-      {held.pending ? <Spinner data-icon="inline-start" /> : null}
-      {held.uncertain
-        ? "Try again"
-        : tableService
-          ? "Send to kitchen"
-          : "Hold sale"}
-    </Button>
-  ) : null
-  // While a sale is posting or unconfirmed the button itself says so.
-  const showBlockedReason = Boolean(
-    reviewBlockedReason && !salePosting.isPending && !uncertain
-  )
-  const checkoutFooter =
-    checkoutStep === 0 ? (
-      // The cart's bar (owner direction, 4 and 5 Dec 2026): the subtotal,
-      // Hold, then Discard and Continue in one row.
-      <div className="flex w-full flex-col gap-2">
-        <RecordPanel
-          variant="muted"
-          padding="sm"
-          spacing="tight"
-          className="flex items-center justify-between"
-          aria-live="polite"
-        >
-          <div className="min-w-0">
-            <p className="text-sm font-medium">Subtotal</p>
-            <p className="text-xs text-muted-foreground">
-              {cartReady
-                ? `${lines.length} ${lines.length === 1 ? "item" : "items"} in cart`
-                : "Add at least one valid item to continue"}
-            </p>
-          </div>
-          <strong className="shrink-0 text-lg font-medium tabular-nums">
-            {draftGross ? <MoneyText value={draftGross} /> : "—"}
-          </strong>
-        </RecordPanel>
-        {/* Hold (or Send to kitchen) across the cart, then Discard and
-            Continue in one row (owner direction, 5 Dec 2026). */}
-        {holdAction ? <div className="grid">{holdAction}</div> : null}
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={checkoutPending}
-            onClick={() => setDiscardOpen(true)}
-          >
-            Discard
-          </Button>
-          <Button
-            type="button"
-            className="grow"
-            disabled={!cartReady || checkoutPending}
-            onClick={() => setCheckoutStep(1)}
-          >
-            Continue to payment
-          </Button>
-        </div>
-      </div>
-    ) : (
-      <div
-        className={cn(
-          "flex w-full flex-wrap items-center justify-between gap-3",
-          showBlockedReason && "py-3"
-        )}
-      >
-        {holdAction}
-        <Button
-          type="button"
-          variant="outline"
-          disabled={checkoutPending}
-          onClick={() => setCheckoutStep(0)}
-        >
-          Back
-        </Button>
-        <Button
-          type="button"
-          disabled={
-            salePosting.isPending ||
-            (!uncertain && (checkoutPending || !canPost))
-          }
-          aria-describedby={
-            showBlockedReason ? "sell-review-blocked" : undefined
-          }
-          onClick={() => void completeSale()}
-        >
-          {salePosting.isPending ? (
-            <>
-              <Spinner data-icon="inline-start" />
-              Completing…
-            </>
-          ) : uncertain ? (
-            "Try again"
-          ) : (
-            "Complete sale"
-          )}
-        </Button>
-        {showBlockedReason ? (
-          <p
-            id="sell-review-blocked"
-            role="status"
-            className="w-full text-sm text-muted-foreground"
-          >
-            {reviewBlockedReason}
-          </p>
-        ) : null}
-      </div>
-    )
-  // Calm-flow rule 2: the posted result has one primary next action.
-  const completionFooter = postedSale ? (
-    <RecordAddFooter>
-      <Button
-        variant="outline"
-        nativeButton={false}
-        role="link"
-        render={
-          <Link
-            to="/documents/$documentId"
-            params={{ documentId: postedSale.id }}
-          />
-        }
-      >
-        View receipt
-      </Button>
-      <Button disabled={checkoutPending} onClick={onStartAnother}>
-        New sale
-      </Button>
-    </RecordAddFooter>
-  ) : null
-  const completionBody = postedSale ? (
-    <div className="flex flex-col gap-4">
-      {moneyPositive(changeDue) ? (
-        <p role="status" aria-atomic="true" className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Change due </span>
-          <bdi dir="ltr">
-            <AmountFigure>{formatMoney(changeDue)}</AmountFigure>
-          </bdi>
-        </p>
-      ) : null}
-      {/* Café orders are called out by the number the server gave (0120). */}
-      {postedSale.render_document?.service ? (
-        <p className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Order</span>
-          <AmountFigure>
-            {postedSale.render_document.service.order_number}
-          </AmountFigure>
-          <span className="text-sm text-muted-foreground">
-            {orderServiceText(postedSale.render_document.service)}
-          </span>
-        </p>
-      ) : null}
-      <Alert>
-        <AlertTitle>{postedSale.doc_number} is saved</AlertTitle>
-        <AlertDescription>
-          The sale, stock and payment were saved together. You can view or print
-          the receipt, or start a new sale.
-        </AlertDescription>
-      </Alert>
-    </div>
-  ) : null
-
   function retryAccessoryVariants() {
     void variants.refetch()
   }
@@ -3480,73 +3203,21 @@ export function SellWorkspace({
           cartShown={cartShown}
           itemsKey={JSON.stringify(catalogView)}
           top={
-            <>
-              {promotionReviewRequired ? (
-                <Alert>
-                  <AlertTitle>Promotion changed. Check the total.</AlertTitle>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={
-                      promotionPreview.isFetching ||
-                      !promotionPreview.data?.token
-                    }
-                    onClick={() => setPromotionReviewRequired(false)}
-                  >
-                    {promotionPreview.isFetching
-                      ? "Refreshing promotion…"
-                      : "Review renewed promotion"}
-                  </Button>
-                </Alert>
-              ) : null}
-              {initialReplacementFor ? (
-                <Alert>
-                  <AlertTitle>Separate replacement sale</AlertTitle>
-                  <AlertDescription>
-                    This is a new replacement sale. Record any return
-                    separately; completing this sale does not cancel the
-                    original.
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              {held.error || heldPostingConflict || resumeError ? (
-                <Alert variant="warning" layout="stacked">
-                  <AlertTitle>
-                    {heldPostingConflict || heldCartConflict(held.error)
-                      ? "This held sale changed or is no longer open."
-                      : held.uncertain
-                        ? "We couldn't confirm this sale was held"
-                        : "Held sale needs attention"}
-                  </AlertTitle>
-                  <AlertDescription>
-                    {held.uncertain
-                      ? UNCERTAIN_OUTCOME_MESSAGE
-                      : held.reloadRequired
-                        ? "Your changes are still here. Reload the held sale before checking payment."
-                        : resumeError instanceof Error
-                          ? resumeError.message
-                          : held.error instanceof Error
-                            ? held.error.message
-                            : "Reload the held sale before continuing."}
-                  </AlertDescription>
-                  {held.active &&
-                  (held.reloadRequired || heldPostingConflict) ? (
-                    <Button
-                      variant="outline"
-                      disabled={checkoutPending}
-                      onClick={() => requestResume(held.active!.id)}
-                    >
-                      Reload
-                    </Button>
-                  ) : null}
-                </Alert>
-              ) : null}
-              {held.active && checkoutStep === 1 && !postedSale ? (
-                <p role="status" className="text-sm text-muted-foreground">
-                  Resumed sale — review payment and till before continuing.
-                </p>
-              ) : null}
-            </>
+            <SellSaleAlerts
+              promotionReviewRequired={promotionReviewRequired}
+              promotionRefreshing={promotionPreview.isFetching}
+              promotionReady={Boolean(promotionPreview.data?.token)}
+              onReviewPromotion={() => setPromotionReviewRequired(false)}
+              initialReplacementFor={initialReplacementFor}
+              held={held}
+              heldPostingConflict={heldPostingConflict}
+              resumeError={resumeError}
+              resumedReview={Boolean(
+                held.active && checkoutStep === 1 && !postedSale
+              )}
+              checkoutPending={checkoutPending}
+              onReload={requestResume}
+            />
           }
           items={
             <div className="flex min-w-0 flex-col gap-4">
@@ -3613,8 +3284,15 @@ export function SellWorkspace({
                             ) : (
                               <div className="flex-1" />
                             )}
-                            {entryMenu}
-                            {saleHelp}
+                            <SellEntryMenu
+                              deviceIdentity={capabilities.device_identity}
+                              servicesOn={servicesOn}
+                              shownItemTab={shownItemTab}
+                              onOpen={openEntry}
+                            />
+                            <SellSaleHelp
+                              taxApplied={settings.data?.tax_applied}
+                            />
                           </div>
                           {/* With the cart open beside the items the line is only
                           heard, since the cart shows it; showing it would push
@@ -3960,7 +3638,10 @@ export function SellWorkspace({
                 className="min-w-0"
               >
                 {postedSale ? (
-                  completionBody
+                  <SellCompletionBody
+                    postedSale={postedSale}
+                    changeDue={changeDue}
+                  />
                 ) : checkoutStep === 0 ? (
                   <section
                     aria-labelledby="sale-cart-heading"
@@ -4217,7 +3898,27 @@ export function SellWorkspace({
               </fieldset>
             </div>
           }
-          cartBar={completionFooter ?? checkoutFooter}
+          cartBar={
+            <SellCartBar
+              lines={lines}
+              draftGross={draftGross}
+              cartReady={cartReady}
+              checkoutStep={checkoutStep}
+              held={held}
+              resumePending={resumePending}
+              salePosting={salePosting}
+              checkoutPending={checkoutPending}
+              tableService={tableService}
+              canPost={canPost}
+              reviewBlockedReason={reviewBlockedReason}
+              postedSale={postedSale}
+              onHold={() => void holdSale()}
+              onDiscard={() => setDiscardOpen(true)}
+              onStep={setCheckoutStep}
+              onComplete={() => void completeSale()}
+              onStartAnother={onStartAnother}
+            />
+          }
         />
       </SellPageSurface>
       <SellShortcutsDialog
