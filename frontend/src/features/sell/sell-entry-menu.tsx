@@ -56,7 +56,7 @@ export function SellSaleHelp({
             {t("onboarding.tip.sell.text")}
           </PopoverDescription>
         </PopoverHeader>
-        <p>
+        <p className="text-sm text-muted-foreground">
           {taxApplied
             ? "Tax follows the shop configuration."
             : "No tax is currently applied."}

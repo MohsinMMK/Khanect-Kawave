@@ -149,7 +149,7 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
     "أطباق ومشروبات، مع الطاولات وتذاكر المطبخ.",
   "settings.capabilities.profile.cafeHelp": "مشروبات ومأكولات تُحضّر عند الطلب.",
   "settings.capabilities.shopTypeHelp":
-    "اختيار النوع يضبط ميزاته المعتادة، وتبقى التغييرات التي حفظتها سابقًا.",
+    "اختيار النوع يضبط ميزاته المعتادة، وتبقى التغييرات المحفوظة.",
   "settings.capabilities.features": "الميزات",
   "settings.capabilities.deviceIdentity": "تتبع الهواتف برقم IMEI",
   "settings.capabilities.deviceIdentityHelp":
