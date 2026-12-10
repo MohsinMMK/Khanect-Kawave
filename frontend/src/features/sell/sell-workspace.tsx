@@ -61,7 +61,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { AppSelect } from "@/components/app-select"
 import { RecordAddFooter } from "@/components/record-add-sheet"
 import { AmountFigure, MoneyText } from "@/components/money-text"
 import { SectionTitle } from "@/components/workspace-heading"
@@ -84,10 +83,8 @@ import {
   Field,
   FieldDescription,
   FieldError,
-  FieldGroup,
   FieldLabel,
 } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
 import {
   fetchCashSessions,
   fetchOptionGroups,
@@ -120,7 +117,6 @@ import {
 } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { settingsQueryOptions, useShopCapabilities } from "@/lib/settings-query"
-import { shopCurrency } from "@/lib/shop-location"
 import { STALE } from "@/lib/query-policy"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
@@ -195,6 +191,7 @@ import { useAddonsPanel, type AddonsOpen } from "./use-addons-panel"
 import { SellDiscardDialog, SellShortcutsDialog } from "./sell-dialogs"
 import {
   ENTRY_BODY,
+  SellAccessoryEntry,
   SellDeviceEntry,
   SellServiceEntry,
 } from "./sell-entry-forms"
@@ -222,12 +219,8 @@ import {
   saleChannelSwitch,
 } from "./sale-channel"
 import { IdentifierCameraScanner } from "./identifier-camera-scanner"
-import {
-  SaleAccessoryFinder,
-  type AccessoryChoice,
-} from "./sale-accessory-finder"
+import { type AccessoryChoice } from "./sale-accessory-finder"
 import { variantTitle } from "@/features/sales-documents/use-item-lookup"
-import { QuantityStepper } from "@/components/quantity-stepper"
 import {
   SellCheckoutCustomer,
   SellMoreDetails,
@@ -3992,254 +3985,54 @@ export function SellWorkspace({
                         />
                       ) : null}
                       {shownItemTab === "accessory" ? (
-                        <section
-                          aria-label={
-                            capabilities.device_identity
-                              ? "Enter an accessory"
-                              : "Enter an item"
+                        <SellAccessoryEntry
+                          deviceIdentity={capabilities.device_identity}
+                          barcodeField={accessoryBarcodeField}
+                          choices={accessoryChoices}
+                          variantsStatus={variants.status}
+                          accessoryId={accessoryId}
+                          addPending={accessoryAddPending}
+                          onPick={(id) => selectAccessory(id, true)}
+                          onRetry={retryAccessoryVariants}
+                          profile={selectedAccessoryProfile}
+                          variant={selectedAccessoryVariant}
+                          packs={selectedAccessoryPacks}
+                          packId={accessoryPackId}
+                          onPackChange={selectAccessoryUnit}
+                          pack={selectedAccessoryPack}
+                          conversion={accessoryConversion}
+                          quantity={accessoryQty}
+                          onQuantityChange={(quantity) => {
+                            setAccessoryQty(quantity)
+                            setAccessoryConversion(null)
+                            setAccessoryQuantityError(null)
+                            setAccessoryPriceError(null)
+                          }}
+                          quantityError={accessoryQuantityError}
+                          onEnterKey={(event) =>
+                            addOnEnter(event, addAccessory)
                           }
-                          data-sell-body=""
-                          className={ENTRY_BODY}
-                        >
-                          <FieldGroup density="form-compact">
-                            {accessoryBarcodeField}
-                            <SaleAccessoryFinder
-                              choices={accessoryChoices}
-                              status={variants.status}
-                              selectedId={accessoryId}
-                              disabled={accessoryAddPending}
-                              onPick={(id) => selectAccessory(id, true)}
-                              onRetry={retryAccessoryVariants}
-                            />
-                            {accessoryId &&
-                            selectedAccessoryPacks.length > 0 ? (
-                              <Field>
-                                <FieldLabel htmlFor="sell-accessory-unit">
-                                  Unit
-                                </FieldLabel>
-                                <AppSelect
-                                  id="sell-accessory-unit"
-                                  value={accessoryPackId}
-                                  onChange={selectAccessoryUnit}
-                                  placeholder={
-                                    selectedAccessoryProfile?.base_unit_symbol
-                                      ? `Single unit (${selectedAccessoryProfile.base_unit_symbol})`
-                                      : "Single unit"
-                                  }
-                                  disabled={accessoryAddPending}
-
-                                  options={[
-                                    {
-                                      value: "",
-                                      label:
-                                        selectedAccessoryProfile?.base_unit_symbol
-                                          ? `Single unit (${selectedAccessoryProfile.base_unit_symbol})`
-                                          : "Single unit",
-                                    },
-                                    ...selectedAccessoryPacks.map((pack) => ({
-                                      value: pack.id,
-                                      label: `${pack.name} (${pack.symbol}) · ${pack.stock_numerator}/${pack.stock_denominator} ${selectedAccessoryProfile?.base_unit_symbol ?? "stock"}`,
-                                    })),
-                                  ]}
-                                />
-                                {selectedAccessoryPack ? (
-                                  <FieldDescription>
-                                    <bdi dir="ltr">
-                                      1 {selectedAccessoryPack.symbol} ={" "}
-                                      {selectedAccessoryPack.stock_numerator}/
-                                      {selectedAccessoryPack.stock_denominator}{" "}
-                                      {selectedAccessoryProfile?.base_unit_symbol ??
-                                        "stock"}
-                                    </bdi>
-                                    . The stock quantity is checked before the
-                                    item is added.
-                                    {accessoryConversion ? (
-                                      <span className="block pt-1">
-                                        {
-                                          accessoryConversion.transaction_quantity
-                                        }{" "}
-                                        {selectedAccessoryPack.symbol} →{" "}
-                                        {accessoryConversion.stock_quantity}{" "}
-                                        {selectedAccessoryProfile?.base_unit_symbol ??
-                                          "stock"}
-                                      </span>
-                                    ) : null}
-                                  </FieldDescription>
-                                ) : null}
-                              </Field>
-                            ) : null}
-                            {accessoryId ? (
-                              <>
-                                <FieldDescription role="status">
-                                  Next, check the quantity and price, then
-                                  choose Add accessory.
-                                </FieldDescription>
-                                <div className="grid gap-4 md:grid-cols-2">
-                                  <Field>
-                                    <FieldLabel htmlFor="acc-qty">
-                                      Quantity
-                                      {selectedAccessoryPack
-                                        ? ` (${selectedAccessoryPack.symbol})`
-                                        : selectedAccessoryVariant?.base_unit_symbol
-                                          ? ` (${selectedAccessoryVariant.base_unit_symbol})`
-                                          : ""}
-                                    </FieldLabel>
-                                    <QuantityStepper
-                                      id="acc-qty"
-                                      label={
-                                        accessoryChoices.find(
-                                          (choice) => choice.id === accessoryId
-                                        )?.title ?? "accessory"
-                                      }
-                                      aria-invalid={Boolean(
-                                        accessoryQuantityError
-                                      )}
-                                      aria-describedby={
-                                        accessoryQuantityError
-                                          ? "sell-accessory-quantity-error"
-                                          : undefined
-                                      }
-                                      value={accessoryQty}
-                                      onValueChange={(quantity) => {
-                                        setAccessoryQty(quantity)
-                                        setAccessoryConversion(null)
-                                        setAccessoryQuantityError(null)
-                                        setAccessoryPriceError(null)
-                                      }}
-                                      readOnly={accessoryAddPending}
-                                      onKeyDown={(event) =>
-                                        addOnEnter(event, addAccessory)
-                                      }
-                                    />
-                                  </Field>
-                                  <Field>
-                                    <FieldLabel htmlFor="acc-price">
-                                      Unit price ({shopCurrency()})
-                                      {selectedAccessoryPack
-                                        ? ` per ${selectedAccessoryPack.symbol}`
-                                        : ""}
-                                    </FieldLabel>
-                                    <Input
-                                      id="acc-price"
-                                      aria-invalid={Boolean(
-                                        accessoryPriceError
-                                      )}
-                                      aria-describedby={
-                                        accessoryPriceError
-                                          ? "sell-accessory-price-error"
-                                          : undefined
-                                      }
-                                      value={accessoryPrice}
-                                      onChange={(event) => {
-                                        accessoryPriceEdit.current += 1
-                                        setAccessoryPrice(event.target.value)
-                                        setAccessoryPriceError(null)
-                                      }}
-                                      readOnly={accessoryAddPending}
-                                      aria-busy={accessoryAddPending}
-                                      onKeyDown={(event) =>
-                                        addOnEnter(event, addAccessory)
-                                      }
-                                      inputMode="decimal"
-                                      autoComplete="off"
-                                      placeholder="0.00"
-                                    />
-                                    {!accessoryPricingError ? (
-                                      <FieldDescription>
-                                        {selectedAccessoryPack
-                                          ? "Enter price for selected transaction unit."
-                                          : accessoryPricingPending
-                                            ? "Loading saved price…"
-                                            : accessoryPriceSource?.price
-                                              ? `${accessoryPriceSource.source_label}: ${shopCurrency()} ${accessoryPriceSource.price}`
-                                              : accessoryPriceSource
-                                                ? "No saved price. Enter the selling price."
-                                                : "Loading saved price…"}
-                                      </FieldDescription>
-                                    ) : null}
-                                    {accessoryCost ? (
-                                      <FieldDescription>
-                                        Cost price {formatMoney(accessoryCost)}
-                                      </FieldDescription>
-                                    ) : null}
-                                  </Field>
-                                </div>
-                              </>
-                            ) : null}
-                          </FieldGroup>
-                          {accessoryId ? (
-                            <Button
-                              size="lg"
-                              type="button"
-                              className="mt-2 w-full"
-                              disabled={
-                                accessoryPricingPending ||
-                                accessoryAddPending ||
-                                cartEditPending ||
-                                Boolean(accessoryPricingError) ||
-                                !accessoryPriceSource ||
-                                !accessoryPrice.trim()
-                              }
-                              onClick={() => void addAccessory()}
-                            >
-                              <HugeiconsIcon
-                                icon={Add01Icon}
-                                data-icon="inline-start"
-                                aria-hidden="true"
-                              />
-                              Add accessory
-                            </Button>
-                          ) : null}
-                          <div aria-live="polite">
-                            {accessoryQuantityError ? (
-                              <p
-                                id="sell-accessory-quantity-error"
-                                role="alert"
-                                className="text-sm text-destructive"
-                              >
-                                {accessoryQuantityError}
-                              </p>
-                            ) : null}
-                            {accessoryPriceError ? (
-                              <p
-                                id="sell-accessory-price-error"
-                                role="alert"
-                                className="text-sm text-destructive"
-                              >
-                                {accessoryPriceError}
-                              </p>
-                            ) : null}
-                            {accessoryPricingError ? (
-                              <div className="flex flex-wrap items-center gap-2">
-                                <p
-                                  id="sell-accessory-pricing-error"
-                                  role="alert"
-                                  className="text-sm text-destructive"
-                                >
-                                  {accessoryPricingError}
-                                </p>
-                                {accessoryId &&
-                                !accessoryPackId &&
-                                !accessoryAddPending ? (
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() =>
-                                      void loadAccessoryPrice(
-                                        accessoryId,
-                                        partyId,
-                                        accessoryPriceEdit.current
-                                      )
-                                    }
-                                  >
-                                    Reload saved price
-                                  </Button>
-                                ) : null}
-                              </div>
-                            ) : null}
-                          </div>
-                        </section>
+                          price={accessoryPrice}
+                          onPriceChange={(value) => {
+                            accessoryPriceEdit.current += 1
+                            setAccessoryPrice(value)
+                            setAccessoryPriceError(null)
+                          }}
+                          priceError={accessoryPriceError}
+                          pricingError={accessoryPricingError}
+                          pricingPending={accessoryPricingPending}
+                          priceSource={accessoryPriceSource}
+                          cost={accessoryCost}
+                          cartEditPending={cartEditPending}
+                          onAdd={() => void addAccessory()}
+                          onReloadPrice={() =>
+                            void loadAccessoryPrice(
+                              accessoryId,
+                              partyId,
+                              accessoryPriceEdit.current
+                            )
+                          }
+                        />
                       ) : null}
                       {shownItemTab === "service" ? (
                         <SellServiceEntry
