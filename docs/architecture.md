@@ -133,9 +133,9 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (115 files, latest `0126_cafe_review_fixes.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0022_no_country_default.sql`).
-- **Next free business number: 0127.** Next free control number: 0023.
-- Planned for the [business-type program](status.md#business-type-program), not yet written: business 0127–0131, control 0023–0024.
+- `backend/migrations/` holds business migrations (116 files, latest `0127_cafe_shop_type.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0022_no_country_default.sql`).
+- **Next free business number: 0128.** Next free control number: 0023.
+- Planned for the [business-type program](status.md#business-type-program), not yet written: business 0128–0132, control 0023–0024.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - A change that adds a business or control migration also adds a saved shop at the production release, so the [upgrade tests](development.md#upgrade-tests) prove the new migration on a shop with records. An edited applied migration fails those tests.
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
@@ -201,6 +201,7 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | 0124 | Recipes and waste (café step P5, 3 Dec 2026): `recipe_lines` (`variant_id` a made-to-order item, `ingredient_variant_id` a counted item kept by quantity and not the item itself, `quantity` above zero up to 1,000,000 at 4 decimals, unique per item and ingredient, `sort_order`). `option_choices` gains `ingredient_variant_id` and `ingredient_quantity`, both or neither. Triggers refuse a recipe on a counted item, an ingredient that is not counted by quantity, and a mode change that would break either (`23514`: `400` on a recipe or choice save, `409` on an item's mode change). `stock_cost_events.event_kind` gains `recipe_use`; `inventory_adjustments.reason_code` gains `waste`, `staff_meal` and `comp`. A sale line freezes what its recipe used in `identity_snapshot.recipe` |
 | 0125 | Delivery channels (café step P6, 3 Dec 2026): `sales_channels` (name 1–60 trimmed characters unique ignoring case, `commission_percent` 0–100 at 2 decimals, optional `customer_id` unique among channels, `active`; never deleted) and `document_issue_sale_channels` (one immutable row per sale: channel id, frozen name and percent; insert only for an issued, unsealed sale; update, delete and truncate refused). `provision_table_service_accounts()` also gives every business 6150 Delivery app commission (expense, purpose `channel_commission`, manual journals allowed). A customer receipt from a channel's customer may carry a commission: Dr 6150, and AR is credited the payment plus the commission. No render document or digest changes |
 | 0126 | Café review fixes (3 Dec 2026): `kitchen_ticket_lines.quantity` becomes NUMERIC(20, 4) so `align_money_columns()` no longer rounds it to the shop's money places; an option choice holds its ingredient counted only while it and its group are active; `sales_channels` rows are never deleted or truncated. No render document or digest changes |
+| 0127 | Café shop type (10 Dec 2026): `shop_settings.business_profile` accepts `cafe`, which like `restaurant` never tracks devices. No record changes |
 | Control 0010 | External sign-in: `kawave_control.identity_links` (Google subject per identity), `kawave_control.oidc_flows` (single-use sign-in flows, indexed by identity and session for the first-password proof) |
 | Control 0011 | Shop access approval: `kawave_control.businesses` gains `access_status` (existing shops `approved`), hashed access code and approve link, failure lockout and approval time and route |
 | Control 0012 | Account security: nullable `kawave_control.sessions.user_agent`; `kawave_control.identity_two_factor` (one authenticator factor per identity, covering every shop) |
