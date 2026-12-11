@@ -1029,6 +1029,10 @@ describe("Quote record page", () => {
           posts().some((post) => post.url.endsWith("/work-1/mark-expired"))
         ).toBe(true)
       )
+      // The version and revision on screen, so a newer one is never ended.
+      expect(
+        posts().find((post) => post.url.endsWith("/work-1/mark-expired"))!.body
+      ).toEqual({ expected_version: 5, revision_id: "revision-1" })
     })
 
     it("hides versions and Mark expired when the server does not list versions", async () => {

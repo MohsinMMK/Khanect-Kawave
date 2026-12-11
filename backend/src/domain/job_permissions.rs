@@ -3,7 +3,10 @@
 //! permission wins; without one their job's default applies; with no row at
 //! all the built-in default (`Capability::allowed`) applies, as before.
 //! Only adjustable permissions can be changed for a job, the same rule as
-//! for one person.
+//! for one person. Price changes and earlier-date posting are never a job
+//! default (docs/policies.md): they stay per-person grants only, so they are
+//! left out of the matrix and a job value that differs from the built-in is
+//! refused `per_person_only`.
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -15,6 +18,16 @@ use crate::auth::job::Job;
 use crate::domain::staff_permissions::all_job_grants;
 use crate::error::AppError;
 use crate::ids::new_id;
+
+/// Permissions only ever granted to one person, never to a whole job.
+pub const PER_PERSON_ONLY: [Capability; 2] = [Capability::PriceOverride, Capability::Backdate];
+
+/// The permissions a job default may hold.
+fn job_keys() -> impl Iterator<Item = Capability> {
+    Capability::PERSONAL
+        .into_iter()
+        .filter(|key| !PER_PERSON_ONLY.contains(key))
+}
 
 /// Jobs that take defaults. The owner always has everything.
 pub const JOBS: [Job; 6] = [
@@ -106,8 +119,7 @@ pub async fn read(pool: &PgPool) -> Result<JobPermissions, AppError> {
         .into_iter()
         .map(|job| {
             let job_grants = stored.get(&job).unwrap_or(&empty);
-            let values = Capability::PERSONAL
-                .into_iter()
+            let values = job_keys()
                 .map(|key| (key, key.effective(job, job_grants)))
                 .collect();
             (job, values)
@@ -116,16 +128,13 @@ pub async fn read(pool: &PgPool) -> Result<JobPermissions, AppError> {
     let adjustable = JOBS
         .into_iter()
         .map(|job| {
-            let keys = Capability::PERSONAL
-                .into_iter()
-                .filter(|key| key.adjustable(job))
-                .collect();
+            let keys = job_keys().filter(|key| key.adjustable(job)).collect();
             (job, keys)
         })
         .collect();
     Ok(JobPermissions {
         jobs,
-        capabilities: Capability::PERSONAL.to_vec(),
+        capabilities: job_keys().collect(),
         grants,
         adjustable,
         version: version(pool).await?,
@@ -143,9 +152,14 @@ fn wanted_rows(
     request: &BTreeMap<String, BTreeMap<String, bool>>,
     current: &BTreeMap<Job, Vec<PermissionOverride>>,
 ) -> Result<BTreeMap<Job, Vec<PermissionOverride>>, AppError> {
+    // Any per-person-only row stored before this rule is dropped on save.
     let mut wanted: BTreeMap<Job, Vec<PermissionOverride>> = JOBS
         .into_iter()
-        .map(|job| (job, current.get(&job).cloned().unwrap_or_default()))
+        .map(|job| {
+            let mut rows = current.get(&job).cloned().unwrap_or_default();
+            rows.retain(|(key, _)| !PER_PERSON_ONLY.contains(key));
+            (job, rows)
+        })
         .collect();
     let mut rejected = BTreeMap::new();
     for (job_name, values) in request {
@@ -165,7 +179,9 @@ fn wanted_rows(
             if *allowed == key.allowed(job) {
                 continue;
             }
-            if key.adjustable(job) {
+            if PER_PERSON_ONLY.contains(&key) {
+                rejected.insert(format!("{job_name}.{key_name}"), "per_person_only");
+            } else if key.adjustable(job) {
                 rows.push((key, *allowed));
             } else {
                 rejected.insert(format!("{job_name}.{key_name}"), "not_adjustable");
@@ -313,17 +329,14 @@ mod tests {
     #[test]
     fn rows_keep_only_differences_and_refuse_what_a_job_cannot_change() {
         let request = BTreeMap::from([(
-            "cashier".to_owned(),
+            "waiter".to_owned(),
             BTreeMap::from([
-                ("price_override".to_owned(), true),
                 ("sale_return".to_owned(), true),
+                ("party_write".to_owned(), true),
             ]),
         )]);
         let wanted = wanted_rows(&request, &BTreeMap::new()).unwrap();
-        assert_eq!(
-            wanted[&Job::Cashier],
-            vec![(Capability::PriceOverride, true)]
-        );
+        assert_eq!(wanted[&Job::Waiter], vec![(Capability::SaleReturn, true)]);
         assert!(wanted[&Job::Manager].is_empty());
 
         let refused = BTreeMap::from([(
@@ -344,10 +357,36 @@ mod tests {
         let current = BTreeMap::from([(Job::Waiter, vec![(Capability::SaleReturn, true)])]);
         let request = BTreeMap::from([(
             "manager".to_owned(),
-            BTreeMap::from([("backdate".to_owned(), false)]),
+            BTreeMap::from([("party_write".to_owned(), false)]),
         )]);
         let wanted = wanted_rows(&request, &current).unwrap();
         assert_eq!(wanted[&Job::Waiter], vec![(Capability::SaleReturn, true)]);
-        assert_eq!(wanted[&Job::Manager], vec![(Capability::Backdate, false)]);
+        assert_eq!(wanted[&Job::Manager], vec![(Capability::PartyWrite, false)]);
+    }
+
+    #[test]
+    fn price_changes_and_earlier_dates_stay_per_person() {
+        for (job, key, value) in [
+            ("cashier", "price_override", true),
+            ("waiter", "backdate", true),
+            ("manager", "backdate", false),
+        ] {
+            let request =
+                BTreeMap::from([(job.to_owned(), BTreeMap::from([(key.to_owned(), value)]))]);
+            let error = wanted_rows(&request, &BTreeMap::new()).unwrap_err();
+            assert_eq!(
+                error.details.unwrap()["fields"][format!("{job}.{key}")],
+                json!("per_person_only")
+            );
+        }
+        // The built-in value is no change; an old stored row is dropped.
+        let current = BTreeMap::from([(Job::Cashier, vec![(Capability::PriceOverride, true)])]);
+        let request = BTreeMap::from([(
+            "manager".to_owned(),
+            BTreeMap::from([("price_override".to_owned(), true)]),
+        )]);
+        let wanted = wanted_rows(&request, &current).unwrap();
+        assert!(wanted[&Job::Cashier].is_empty());
+        assert!(wanted[&Job::Manager].is_empty());
     }
 }

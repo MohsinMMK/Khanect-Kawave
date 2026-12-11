@@ -57,12 +57,22 @@ export function useQuoteVersions(workId: string, enabled: boolean) {
 
 /**
  * Ends a sent, undecided quote's offer now: the customer link stops
- * accepting. Idempotent on the server.
+ * accepting. Sends the version and revision on screen, so a newer version
+ * is never ended (409 instead); a retry for the same revision is a no-op.
  */
-export function markQuoteExpired(workId: string) {
+export function markQuoteExpired(
+  workId: string,
+  seen: { expected_version: number; revision_id: string }
+) {
   return apiRequest<unknown>(
     "POST",
-    `/api/sales-work/${encodeURIComponent(workId)}/mark-expired`
+    `/api/sales-work/${encodeURIComponent(workId)}/mark-expired`,
+    {
+      body: {
+        expected_version: seen.expected_version,
+        revision_id: seen.revision_id,
+      },
+    }
   )
 }
 

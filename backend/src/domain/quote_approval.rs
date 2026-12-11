@@ -1858,18 +1858,29 @@ pub async fn list_quote_revisions(
         .collect()
 }
 
+/// The body of `POST /api/sales-work/{id}/mark-expired`: the quote version
+/// and the revision the person saw, so a newer version is never ended.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuoteMarkExpired {
+    pub expected_version: i32,
+    pub revision_id: String,
+}
+
 /// `POST /api/sales-work/{id}/mark-expired`: staff end a sent quote that is
 /// still waiting for an answer. Records the fact, ends every customer link
-/// and leaves the version's own validity date unchanged. Repeating it is a
-/// no-op; a new version afterwards is not expired.
+/// and leaves the version's own validity date unchanged. Repeating it for
+/// the same revision is a no-op; another version or revision than the one
+/// sent is a `409 version_conflict`. A new version afterwards is not expired.
 pub async fn mark_quote_expired(
     scope: &QuoteBusinessScope<'_>,
     actor_id: &str,
     quote_id: &str,
+    request: QuoteMarkExpired,
 ) -> Result<(), AppError> {
     let mut tx = scope.pool.begin().await?;
     let work = sqlx::query(
-        "SELECT swi.kind, swi.status, swi.quote_revision_id, qr.state,
+        "SELECT swi.kind, swi.status, swi.version, swi.quote_revision_id, qr.state,
                 x.revision_id IS NOT NULL AS already_marked
          FROM sales_work_items swi
          LEFT JOIN quote_revisions qr ON qr.id = swi.quote_revision_id AND qr.business_id = $2
@@ -1881,11 +1892,17 @@ pub async fn mark_quote_expired(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::not_found("Quote not found."))?;
-    if work.try_get::<bool, _>("already_marked")? {
+    let version: i32 = work.try_get("version")?;
+    let revision_id: Option<String> = work.try_get("quote_revision_id")?;
+    let same_revision = revision_id.as_deref() == Some(request.revision_id.as_str());
+    if same_revision && work.try_get::<bool, _>("already_marked")? {
+        // A retry of the same request: already done.
         tx.commit().await?;
         return Ok(());
     }
-    let revision_id: Option<String> = work.try_get("quote_revision_id")?;
+    if !same_revision || version != request.expected_version {
+        return Err(AppError::version_conflict(version));
+    }
     let (Some(revision_id), true, true, true) = (
         revision_id,
         work.try_get::<String, _>("kind")? == "quotation",

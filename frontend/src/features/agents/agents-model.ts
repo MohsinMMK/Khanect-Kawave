@@ -134,8 +134,8 @@ export function agentInput(agent: Agent): AgentInput {
     model: agent.model,
     tone: agent.tone,
     can_read: [...agent.can_read],
-    instructions: agent.instructions,
-    always_know: agent.always_know,
+    instructions: agent.instructions ?? "",
+    always_know: agent.always_know ?? "",
     enabled: agent.enabled,
   }
 }

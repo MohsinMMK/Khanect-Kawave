@@ -7,6 +7,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use sqlx::{PgPool, Row};
 
+use crate::auth::extract::Role;
+use crate::domain::custom_properties::hidden_property_ids;
 use crate::error::AppError;
 
 /// Events in one page of the activity log.
@@ -444,8 +446,10 @@ pub struct Trash {
 
 /// Archived records that can come back, newest first: customers and
 /// suppliers (a party that is both is listed as a customer), custom fields
-/// and agents. Posted documents are never archived, so never here.
-pub async fn trash(pool: &PgPool) -> Result<Trash, AppError> {
+/// and agents. Posted documents are never archived, so never here. A custom
+/// field hidden from this role is left out.
+pub async fn trash(pool: &PgPool, role: Role) -> Result<Trash, AppError> {
+    let hidden = hidden_property_ids(pool, role).await?;
     let rows = sqlx::query(
         "SELECT * FROM (
             (SELECT CASE WHEN p.is_customer THEN 'customer' ELSE 'supplier' END AS kind,
@@ -482,10 +486,15 @@ pub async fn trash(pool: &PgPool) -> Result<Trash, AppError> {
     let names = staff_names(pool).await?;
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
+        let kind: String = row.try_get("kind")?;
+        let id: String = row.try_get("id")?;
+        if kind == "custom_field" && hidden.contains(&id) {
+            continue;
+        }
         let by: Option<String> = row.try_get("archived_by")?;
         items.push(TrashItem {
-            kind: row.try_get("kind")?,
-            id: row.try_get("id")?,
+            kind,
+            id,
             name: row.try_get("name")?,
             archived_at: row.try_get("archived_at")?,
             archived_by_name: by.and_then(|by| names.get(&by).cloned()),

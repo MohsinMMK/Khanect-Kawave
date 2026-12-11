@@ -176,10 +176,11 @@ describe("RolesSection", () => {
           custom: false,
         },
       ],
-      capabilities: ["price_override"],
+      // Price changes are per-person only: never a job column, even if sent.
+      capabilities: ["party_write", "price_override"],
       grants: {
-        owner: { price_override: true },
-        cashier: { price_override: false },
+        owner: { party_write: true },
+        cashier: { party_write: false },
       },
       version: 7,
     }
@@ -202,6 +203,9 @@ describe("RolesSection", () => {
     expect(ownerBox).toBeChecked()
     expect(ownerBox).toHaveAttribute("aria-disabled", "true")
 
+    expect(
+      screen.getAllByRole("checkbox", { name: /^Cashier: / })
+    ).toHaveLength(1)
     await user.click(screen.getByRole("checkbox", { name: /^Cashier: / }))
     await waitFor(() =>
       expect(calls.find((call) => call.method === "PUT")).toBeDefined()
@@ -209,8 +213,8 @@ describe("RolesSection", () => {
     // Exactly what JobPermissionsWrite accepts: no idempotency key.
     expect(calls.find((call) => call.method === "PUT")!.body).toEqual({
       grants: {
-        owner: { price_override: true },
-        cashier: { price_override: true },
+        owner: { party_write: true },
+        cashier: { party_write: true },
       },
       expected_version: 7,
     })

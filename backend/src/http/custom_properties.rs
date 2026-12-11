@@ -356,7 +356,7 @@ pub async fn usage(
     let pool = user.tenant_pool(&state)?;
     user.require_capability(Capability::SchemaManage)?;
     Ok(Json(
-        property_usage(&pool, user.role == Role::Cashier).await?,
+        property_usage(&pool, user.role, user.role == Role::Cashier).await?,
     ))
 }
 
@@ -371,7 +371,7 @@ pub async fn option_usage_counts(
     user.require_capability(Capability::SchemaManage)?;
     let (kind, target) = custom_property_kind(&pool, &id).await?;
     require_schema(&user, kind, &[target])?;
-    Ok(Json(option_usage(&pool, &id).await?))
+    Ok(Json(option_usage(&pool, user.role, &id).await?))
 }
 
 /// `POST /api/custom-properties/{id}/restore` `{expected_version}`: brings a

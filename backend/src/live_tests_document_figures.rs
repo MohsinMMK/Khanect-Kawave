@@ -562,6 +562,17 @@ async fn quote_views_versions_and_staff_expiry() {
         assert_eq!(response.status(), StatusCode::OK);
     }
     let _ = router.clone().oneshot(public("/logo")).await.unwrap();
+    // A view counter that cannot be written never costs the customer the page.
+    sqlx::query("ALTER TABLE quote_grant_views RENAME TO quote_grant_views_away")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let response = router.clone().oneshot(public("")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    sqlx::query("ALTER TABLE quote_grant_views_away RENAME TO quote_grant_views")
+        .execute(&pool)
+        .await
+        .unwrap();
     let versions = list_quote_revisions(&pool, &revision.quote_id)
         .await
         .unwrap();
@@ -603,31 +614,46 @@ async fn quote_views_versions_and_staff_expiry() {
     assert_eq!(response.status(), StatusCode::OK);
     let owner = cookies_from(&response);
     let path = format!("/api/sales-work/{}/mark-expired", revision.quote_id);
-    let first = send(
-        router.clone(),
-        json_request(
-            Method::POST,
-            &path,
-            serde_json::json!({}),
-            Some(&owner),
-            true,
-        ),
-    )
-    .await;
-    assert_eq!(first.status(), StatusCode::OK);
+    let before = get_sales_work(&pool, &revision.quote_id).await.unwrap();
+    let mark = |body: serde_json::Value| {
+        let router = router.clone();
+        let path = path.clone();
+        let owner = &owner;
+        async move {
+            send(
+                router,
+                json_request(Method::POST, &path, body, Some(owner), true),
+            )
+            .await
+            .status()
+        }
+    };
+    // The version and revision the person saw are required and checked.
+    assert!(mark(serde_json::json!({})).await.is_client_error());
+    assert_eq!(
+        mark(serde_json::json!({
+            "expected_version": before.version - 1,
+            "revision_id": revision.revision_id,
+        }))
+        .await,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        mark(serde_json::json!({
+            "expected_version": before.version,
+            "revision_id": "another-revision",
+        }))
+        .await,
+        StatusCode::CONFLICT
+    );
+    let body = serde_json::json!({
+        "expected_version": before.version,
+        "revision_id": revision.revision_id,
+    });
+    assert_eq!(mark(body.clone()).await, StatusCode::OK);
     let marked = get_sales_work(&pool, &revision.quote_id).await.unwrap();
-    let again = send(
-        router.clone(),
-        json_request(
-            Method::POST,
-            &path,
-            serde_json::json!({}),
-            Some(&owner),
-            true,
-        ),
-    )
-    .await;
-    assert_eq!(again.status(), StatusCode::OK);
+    // A retry of the same request is a no-op.
+    assert_eq!(mark(body).await, StatusCode::OK);
     assert_eq!(
         get_sales_work(&pool, &revision.quote_id)
             .await

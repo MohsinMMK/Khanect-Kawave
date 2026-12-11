@@ -6,7 +6,7 @@
 //! stock. Agents are archived and chats are cleared, never deleted.
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Transaction};
 
 use crate::auth::extract::Role;
@@ -62,7 +62,9 @@ pub struct AgentSettings {
 
 #[derive(Debug, Serialize)]
 pub struct AgentList {
-    pub agents: Vec<Agent>,
+    /// Each `Agent`; without `instructions` and `always_know` for a person
+    /// who may chat but not manage agents (setup stays with managers).
+    pub agents: Vec<Value>,
     pub settings: AgentSettings,
     pub can_manage: bool,
 }
@@ -129,6 +131,17 @@ pub async fn list(pool: &PgPool, can_manage: bool) -> Result<AgentList, AppError
     .bind(can_manage)
     .fetch_all(pool)
     .await?;
+    let agents = agents
+        .into_iter()
+        .map(|agent| {
+            let mut value = serde_json::to_value(agent).map_err(|_| AppError::internal())?;
+            if !can_manage && let Some(fields) = value.as_object_mut() {
+                fields.remove("instructions");
+                fields.remove("always_know");
+            }
+            Ok(value)
+        })
+        .collect::<Result<Vec<Value>, AppError>>()?;
     Ok(AgentList {
         agents,
         settings: load_settings(pool).await?,
@@ -1058,11 +1071,10 @@ pub async fn set_favourite(
     pool: &PgPool,
     user_id: &str,
     chat_id: &str,
-    favourite: Option<bool>,
+    favourite: bool,
 ) -> Result<Chat, AppError> {
     let mut tx = pool.begin().await?;
-    let chat = own_chat(&mut *tx, user_id, chat_id, true).await?;
-    let favourite = favourite.unwrap_or(!chat.favourite);
+    own_chat(&mut *tx, user_id, chat_id, true).await?;
     sqlx::query("UPDATE agent_chats SET favourite = $2 WHERE id = $1")
         .bind(chat_id)
         .bind(favourite)

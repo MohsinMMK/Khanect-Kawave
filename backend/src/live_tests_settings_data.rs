@@ -3,7 +3,10 @@
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
+use crate::auth::extract::Role;
 use crate::bootstrap_owner;
+use crate::domain::custom_properties::{option_usage, property_usage};
+use crate::domain::settings_data::trash as settings_trash;
 use crate::test_support::{
     LIVE_DB, OwnedTestPostgres, SessionCookies, cookies_from, get_authed, json_body, json_request,
     send, wait_until_ready,
@@ -45,6 +48,25 @@ async fn read(router: axum::Router, path: &str, cookies: &SessionCookies) -> (St
     let response = get_authed(router, path, cookies).await;
     let status = response.status();
     (status, json_body(response).await)
+}
+
+async fn hide_from_accountants(pool: &sqlx::PgPool, property: &str) {
+    sqlx::query(
+        "INSERT INTO custom_property_access (property_id, role, access, updated_by_user_id)
+         SELECT $1, 'accountant', 'hidden', id FROM users WHERE username = 'data_owner'",
+    )
+    .bind(property)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn show_to_accountants(pool: &sqlx::PgPool, property: &str) {
+    sqlx::query("DELETE FROM custom_property_access WHERE property_id = $1")
+        .bind(property)
+        .execute(pool)
+        .await
+        .unwrap();
 }
 
 async fn owner_and_cashier(
@@ -154,6 +176,26 @@ async fn trash_lists_archived_records_and_a_custom_field_comes_back_with_its_val
     assert_eq!((&counts[&gold], &counts[&silver]), (&json!(1), &json!(1)));
     assert_eq!(counts.as_object().unwrap().len(), 2);
 
+    // A field hidden from accountants leaves their usage counts, and its
+    // option counts are not found for them; the owner still sees both.
+    hide_from_accountants(&pool, &tier).await;
+    let accountant_usage = property_usage(&pool, Role::Accountant, false)
+        .await
+        .unwrap();
+    assert!(!accountant_usage.contains_key(&tier));
+    assert!(
+        property_usage(&pool, Role::Owner, false)
+            .await
+            .unwrap()
+            .contains_key(&tier)
+    );
+    let hidden = option_usage(&pool, Role::Accountant, &tier)
+        .await
+        .unwrap_err();
+    assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+    assert!(option_usage(&pool, Role::Owner, &tier).await.is_ok());
+    show_to_accountants(&pool, &tier).await;
+
     // Hiding Silver keeps it on the record that has it, but nobody picks it
     // anew.
     let version = created["version"].as_i64().unwrap();
@@ -233,6 +275,25 @@ async fn trash_lists_archived_records_and_a_custom_field_comes_back_with_its_val
     );
     assert_eq!(trash["items"][0]["archived_by_name"], json!("data_owner"));
     assert!(trash["items"][2]["archived_at"].is_string());
+    // A hidden field stays out of an accountant's trash.
+    hide_from_accountants(&pool, &tier).await;
+    let accountant_trash = settings_trash(&pool, Role::Accountant).await.unwrap();
+    assert!(
+        accountant_trash
+            .items
+            .iter()
+            .all(|item| item.kind != "custom_field"),
+    );
+    assert_eq!(accountant_trash.items.len(), 2);
+    assert_eq!(
+        settings_trash(&pool, Role::Owner)
+            .await
+            .unwrap()
+            .items
+            .len(),
+        3
+    );
+    show_to_accountants(&pool, &tier).await;
     // The field carries the version its restore needs; parties carry none.
     assert_eq!(trash["items"][0]["version"], json!(version + 1));
     assert_eq!(trash["items"][1]["version"], Value::Null);
