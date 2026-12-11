@@ -114,4 +114,23 @@ export const settingsMoreEn = {
   "settings.data.kind.items": "Items",
   "settings.data.kind.customers": "Customers",
   "settings.data.kind.suppliers": "Suppliers",
+  "settings.data.import.title": "Import",
+  "settings.data.import.kind": "What to import",
+  "settings.data.import.upload": "Upload a CSV file",
+  "settings.data.import.hint.items":
+    "One item per row, with a header row. You’ll match columns next.",
+  "settings.data.import.hint.customers":
+    "One customer per row, with a header row. You’ll check them next.",
+  "settings.data.import.hint.suppliers":
+    "One supplier per row, with a header row. You’ll check them next.",
+  "settings.data.import.choose": "Choose file",
+  "settings.data.import.sample": "Use a sample file",
+  "settings.data.export.sales": "Sales",
+  "settings.data.export.salesHint": "Every sale with its lines.",
+  "settings.data.export.items": "Items and stock",
+  "settings.data.export.customers": "Customers",
+  "settings.data.export.open": "Open to download",
+  "settings.data.backup": "Full backup",
+  "settings.data.backupHint": "Every record and setting, as one file.",
+  "settings.data.status.done": "Done",
 } satisfies Record<string, string>

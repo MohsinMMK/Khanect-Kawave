@@ -108,4 +108,23 @@ export const settingsMoreAr: Record<keyof typeof settingsMoreEn, string> = {
   "settings.data.kind.items": "الأصناف",
   "settings.data.kind.customers": "العملاء",
   "settings.data.kind.suppliers": "الموردون",
+  "settings.data.import.title": "الاستيراد",
+  "settings.data.import.kind": "ما الذي تستورده",
+  "settings.data.import.upload": "ارفع ملف CSV",
+  "settings.data.import.hint.items":
+    "صنف واحد في كل صف، مع صف للعناوين. ستطابق الأعمدة بعد ذلك.",
+  "settings.data.import.hint.customers":
+    "عميل واحد في كل صف، مع صف للعناوين. ستراجعهم بعد ذلك.",
+  "settings.data.import.hint.suppliers":
+    "مورد واحد في كل صف، مع صف للعناوين. ستراجعهم بعد ذلك.",
+  "settings.data.import.choose": "اختر ملفًا",
+  "settings.data.import.sample": "استخدم ملفًا نموذجيًا",
+  "settings.data.export.sales": "المبيعات",
+  "settings.data.export.salesHint": "كل عملية بيع مع بنودها.",
+  "settings.data.export.items": "الأصناف والمخزون",
+  "settings.data.export.customers": "العملاء",
+  "settings.data.export.open": "افتح للتنزيل",
+  "settings.data.backup": "نسخة احتياطية كاملة",
+  "settings.data.backupHint": "كل سجل وإعداد في ملف واحد.",
+  "settings.data.status.done": "تم",
 }

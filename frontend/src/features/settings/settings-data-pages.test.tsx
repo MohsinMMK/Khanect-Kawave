@@ -12,6 +12,7 @@ import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { ActivityLogSection } from "./settings-activity"
+import { DataSection } from "./settings-data"
 import { NotificationChannels } from "./settings-notification-channels"
 import { RolesSection } from "./settings-roles"
 import { TrashSection } from "./settings-trash"
@@ -265,5 +266,39 @@ describe("ActivityLogSection", () => {
         true
       )
     )
+  })
+})
+
+describe("DataSection", () => {
+  it("picks what to import, opens that import and lists past imports with a translated status", async () => {
+    stub((url) => {
+      if (url.endsWith("/api/imports/history"))
+        return json({
+          imports: [
+            {
+              id: "i1",
+              kind: "items",
+              at: "2026-12-02T08:00:00Z",
+              by_name: "Sample Person",
+              rows: 248,
+              status: "done",
+            },
+          ],
+        })
+      return json({})
+    })
+    const user = renderPage(<DataSection />)
+    expect(
+      await screen.findByRole("heading", { name: "Imports & exports" })
+    ).toBeVisible()
+    expect(screen.getByText("Upload a CSV file")).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Use a sample file" })
+    ).toBeVisible()
+    expect(screen.getByText("Full backup")).toBeVisible()
+    expect(await screen.findByText("Items: 248 rows")).toBeVisible()
+    expect(screen.getByText("Done")).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "Choose file" }))
+    expect(await screen.findByRole("dialog")).toBeVisible()
   })
 })
