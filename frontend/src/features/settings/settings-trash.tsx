@@ -16,7 +16,6 @@ import {
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { useAuth } from "@/lib/auth"
-import { newIdempotencyKey } from "@/lib/idempotency"
 import { useT, type MessageKey } from "@/lib/i18n/i18n"
 import { formatShopDay } from "@/lib/shop-time"
 import { toast } from "@/lib/toast"
@@ -66,8 +65,7 @@ export function TrashSection() {
     retry: settingsDataRetry,
   })
   const restore = useMutation({
-    mutationFn: (item: TrashItem) =>
-      restoreTrashItem(item, newIdempotencyKey("trash-restore")),
+    mutationFn: (item: TrashItem) => restoreTrashItem(item),
     onSuccess: async (_, item) => {
       toast.success(t("settings.trash.restored", { name: item.name }))
       await queryClient.invalidateQueries({

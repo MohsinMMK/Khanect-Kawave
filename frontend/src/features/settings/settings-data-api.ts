@@ -48,17 +48,13 @@ export function fetchJobPermissions() {
 export function saveJobPermissions(body: {
   grants: Record<string, Record<string, boolean>>
   expected_version: number
-  idempotency_key: string
 }) {
   return apiRequest<JobPermissions>("PUT", "/api/business/job-permissions", {
     body,
   })
 }
 
-export function resetJobPermissions(body: {
-  expected_version: number
-  idempotency_key: string
-}) {
+export function resetJobPermissions(body: { expected_version: number }) {
   return apiRequest<JobPermissions>(
     "POST",
     "/api/business/job-permissions/reset",
@@ -105,7 +101,6 @@ export function fetchNotificationPreferences() {
 export function saveNotificationPreferences(
   body: Omit<NotificationPreferences, "version"> & {
     expected_version: number
-    idempotency_key: string
   }
 ) {
   return apiRequest<NotificationPreferences>(
@@ -177,6 +172,8 @@ export type TrashItem = {
   name: string
   archived_at: string
   archived_by_name: string | null
+  /** The restore's `expected_version` for agents and custom fields; `null` for parties. */
+  version: number | null
 }
 
 export function fetchTrash() {
@@ -188,9 +185,9 @@ export function fetchTrash() {
  * Custom fields have no route of their own in this contract; the server's
  * trash answer decides which kinds appear.
  */
-export function restoreTrashItem(item: TrashItem, idempotencyKey: string) {
+export function restoreTrashItem(item: TrashItem) {
   const id = encodeURIComponent(item.id)
-  const body = { idempotency_key: idempotencyKey }
+  const body = { expected_version: item.version }
   switch (item.kind) {
     case "customer":
     case "supplier":

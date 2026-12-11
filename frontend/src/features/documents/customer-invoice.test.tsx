@@ -92,7 +92,7 @@ describe("CustomerInvoice with its own look (template v2)", () => {
     const paper = container.querySelector("[data-template='2']")
     expect(paper).toHaveAttribute("data-layout", "split")
     expect(paper).toHaveAttribute("data-spacing", "tight")
-    expect(paper).toHaveAttribute("data-accent", "cyan")
+    expect(paper).toHaveAttribute("data-doc-accent", "cyan")
     expect(screen.getByRole("heading", { name: "Invoice" })).toBeInTheDocument()
     expect(screen.getByText("Phones and setup")).toBeInTheDocument()
     expect(screen.getByText("Invoice no.")).toBeInTheDocument()
@@ -113,7 +113,7 @@ describe("CustomerInvoice with its own look (template v2)", () => {
       />
     )
     expect(container.querySelector("[data-template='2']")).toHaveAttribute(
-      "data-accent",
+      "data-doc-accent",
       "ink"
     )
     rerender(

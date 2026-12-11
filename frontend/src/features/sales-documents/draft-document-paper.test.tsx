@@ -224,7 +224,7 @@ describe("DraftLookPaper", () => {
     const paper = screen.getByRole("article", { name: "Draft quote preview" })
     expect(paper).toHaveAttribute("data-template", "2")
     expect(paper).toHaveAttribute("data-layout", "ledger")
-    expect(paper).toHaveAttribute("data-accent", "rose")
+    expect(paper).toHaveAttribute("data-doc-accent", "rose")
     expect(paper).toHaveAttribute("data-spacing", "tight")
     expect(
       within(paper).getByRole("heading", { level: 2, name: "Quote" })

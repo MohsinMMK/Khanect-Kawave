@@ -432,6 +432,9 @@ pub struct TrashItem {
     pub name: String,
     pub archived_at: Option<DateTime<Utc>>,
     pub archived_by_name: Option<String>,
+    /// The `expected_version` a custom field's or agent's restore needs;
+    /// `null` for customers and suppliers, whose restore takes no body.
+    pub version: Option<i32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -447,7 +450,7 @@ pub async fn trash(pool: &PgPool) -> Result<Trash, AppError> {
         "SELECT * FROM (
             (SELECT CASE WHEN p.is_customer THEN 'customer' ELSE 'supplier' END AS kind,
                     p.id, p.display_name AS name, archived.occurred_at AS archived_at,
-                    archived.actor_user_id AS archived_by
+                    archived.actor_user_id AS archived_by, NULL::integer AS version
              FROM parties p
              LEFT JOIN LATERAL (
                  SELECT a.occurred_at, a.actor_user_id FROM audit_events a
@@ -459,13 +462,13 @@ pub async fn trash(pool: &PgPool) -> Result<Trash, AppError> {
              ORDER BY archived.occurred_at DESC NULLS LAST, p.id
              LIMIT $1)
             UNION ALL
-            (SELECT 'custom_field', c.id, c.name, c.archived_at, c.archived_by_user_id
+            (SELECT 'custom_field', c.id, c.name, c.archived_at, c.archived_by_user_id, c.version
              FROM custom_properties c
              WHERE c.archived_at IS NOT NULL
              ORDER BY c.archived_at DESC, c.id
              LIMIT $1)
             UNION ALL
-            (SELECT 'agent', g.id, g.name, g.archived_at, g.archived_by_user_id
+            (SELECT 'agent', g.id, g.name, g.archived_at, g.archived_by_user_id, g.version
              FROM agents g
              WHERE g.archived_at IS NOT NULL
              ORDER BY g.archived_at DESC, g.id
@@ -486,6 +489,7 @@ pub async fn trash(pool: &PgPool) -> Result<Trash, AppError> {
             name: row.try_get("name")?,
             archived_at: row.try_get("archived_at")?,
             archived_by_name: by.and_then(|by| names.get(&by).cloned()),
+            version: row.try_get("version")?,
         });
     }
     Ok(Trash { items })

@@ -24,7 +24,6 @@ import {
 } from "@/components/ui/table"
 import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
-import { newIdempotencyKey } from "@/lib/idempotency"
 import { useT } from "@/lib/i18n/i18n"
 import {
   isPermissionKey,
@@ -105,17 +104,13 @@ export function RolesSection() {
       saveJobPermissions({
         grants,
         expected_version: matrix.data!.version,
-        idempotency_key: newIdempotencyKey("job-permissions"),
       }),
     onSuccess: settle,
     onError: onWriteError,
   })
   const reset = useMutation({
     mutationFn: () =>
-      resetJobPermissions({
-        expected_version: matrix.data!.version,
-        idempotency_key: newIdempotencyKey("job-permissions-reset"),
-      }),
+      resetJobPermissions({ expected_version: matrix.data!.version }),
     onSuccess: (next) => {
       settle(next)
       setConfirmReset(false)

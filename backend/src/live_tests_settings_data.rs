@@ -233,6 +233,10 @@ async fn trash_lists_archived_records_and_a_custom_field_comes_back_with_its_val
     );
     assert_eq!(trash["items"][0]["archived_by_name"], json!("data_owner"));
     assert!(trash["items"][2]["archived_at"].is_string());
+    // The field carries the version its restore needs; parties carry none.
+    assert_eq!(trash["items"][0]["version"], json!(version + 1));
+    assert_eq!(trash["items"][1]["version"], Value::Null);
+    assert_eq!(trash["items"][2]["version"], Value::Null);
 
     // Restoring it brings both values back; a stale version is refused.
     let restore = format!("/api/custom-properties/{tier}/restore");
@@ -249,7 +253,7 @@ async fn trash_lists_archived_records_and_a_custom_field_comes_back_with_its_val
         router.clone(),
         Method::POST,
         &restore,
-        json!({"expected_version": version + 1}),
+        json!({"expected_version": trash["items"][0]["version"]}),
         &owner,
     )
     .await;

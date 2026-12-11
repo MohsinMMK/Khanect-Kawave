@@ -25,15 +25,20 @@ export const DOCUMENT_ACCENTS = [
 ] as const
 export type DocumentAccent = (typeof DOCUMENT_ACCENTS)[number]["value"]
 
+/** What the paper may show or leave out, each a switch on the look. */
+export const DOCUMENT_SHOWS = [
+  "show_logo",
+  "show_line_details",
+  "show_discount",
+  "show_terms",
+] as const
+export type DocumentShow = (typeof DOCUMENT_SHOWS)[number]
+
 export type DocumentAppearance = {
   layout: DocumentLayout
   accent: DocumentAccent
   spacing: DocumentSpacing
-  show_logo: boolean
-  show_line_details: boolean
-  show_discount: boolean
-  show_terms: boolean
-}
+} & Record<DocumentShow, boolean>
 
 export const DEFAULT_DOCUMENT_APPEARANCE: DocumentAppearance = {
   layout: "classic",

@@ -91,7 +91,6 @@ export function updateAgent(
       body: {
         ...input,
         expected_version: agent.version,
-        idempotency_key: newIdempotencyKey("agent-update"),
       },
     }
   )
@@ -104,10 +103,7 @@ export function archiveAgent(
     "POST",
     `/api/agents/${encodeURIComponent(agent.id)}/archive`,
     {
-      body: {
-        expected_version: agent.version,
-        idempotency_key: newIdempotencyKey("agent-archive"),
-      },
+      body: { expected_version: agent.version },
     }
   )
 }
@@ -118,9 +114,9 @@ export function saveAgentSettings(
 ): Promise<AgentSettings> {
   return apiRequest<AgentSettings>("PUT", "/api/agent-settings", {
     body: {
-      ...settings,
+      keep_days: settings.keep_days,
+      allowed_roles: settings.allowed_roles,
       expected_version: expectedVersion,
-      idempotency_key: newIdempotencyKey("agent-settings"),
     },
   })
 }
@@ -195,10 +191,7 @@ export async function setAgentChatFavourite(
     "POST",
     `/api/agent-chats/${encodeURIComponent(chatId)}/favourite`,
     {
-      body: {
-        favourite,
-        idempotency_key: newIdempotencyKey("agent-favourite"),
-      },
+      body: { favourite },
     }
   )
 }
@@ -206,6 +199,6 @@ export async function setAgentChatFavourite(
 /** Removes every saved chat in the shop. */
 export async function clearAgentChats(): Promise<void> {
   await apiRequest("POST", "/api/agent-chats/clear", {
-    body: { idempotency_key: newIdempotencyKey("agent-chats-clear") },
+    body: {},
   })
 }

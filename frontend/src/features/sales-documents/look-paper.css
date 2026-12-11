@@ -20,16 +20,16 @@
   gap: var(--doc-gap);
 }
 /* The accent allow-list (document-look.ts); the server accepts the same. */
-.doc-paper[data-accent="cyan"] {
+.doc-paper[data-doc-accent="cyan"] {
   --doc-accent: #005f7a;
 }
-.doc-paper[data-accent="blue"] {
+.doc-paper[data-doc-accent="blue"] {
   --doc-accent: #2a6fdb;
 }
-.doc-paper[data-accent="green"] {
+.doc-paper[data-doc-accent="green"] {
   --doc-accent: #1f8a5b;
 }
-.doc-paper[data-accent="rose"] {
+.doc-paper[data-doc-accent="rose"] {
   --doc-accent: #b03060;
 }
 .doc-paper[data-spacing="tight"] {
@@ -287,7 +287,7 @@
   --doc-line: var(--border);
   font-size: 0.875rem;
 }
-.dark .doc-paper[data-editing][data-accent="ink"] {
+.dark .doc-paper[data-editing][data-doc-accent="ink"] {
   --doc-accent: var(--foreground);
 }
 .dark .doc-paper[data-editing][data-layout="ledger"] .doc-paper-head {

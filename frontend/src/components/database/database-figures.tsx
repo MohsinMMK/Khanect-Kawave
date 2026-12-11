@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { cn } from "cn"
 
+import { Sparkline } from "@/components/charts/sparkline"
 import { AmountFigure } from "@/components/money-text"
 import { Skeleton } from "@/components/ui/skeleton"
 
@@ -71,9 +72,10 @@ export function DatabaseFigures({
               ) : null}
               {figure.series && figure.series.length > 1 ? (
                 <Sparkline
-                  points={figure.series}
+                  values={figure.series}
+                  tone="current"
                   className={cn(
-                    "absolute end-4 top-3 sm:end-6",
+                    "absolute end-4 top-3 h-6 sm:end-6 rtl:-scale-x-100",
                     figure.tone === "destructive"
                       ? "text-destructive-foreground"
                       : "text-muted-foreground"
@@ -85,49 +87,5 @@ export function DatabaseFigures({
         </div>
       ))}
     </section>
-  )
-}
-
-const SPARK_WIDTH = 72
-const SPARK_HEIGHT = 24
-
-/** A small trend line, decorative: the figure beside it is what counts. */
-export function Sparkline({
-  points,
-  className,
-}: {
-  points: readonly number[]
-  className?: string
-}) {
-  const low = Math.min(...points)
-  const high = Math.max(...points)
-  const span = high - low || 1
-  const step = SPARK_WIDTH / (points.length - 1)
-  const path = points
-    .map((point, index) => {
-      const x = index * step
-      const y = SPARK_HEIGHT - 2 - ((point - low) / span) * (SPARK_HEIGHT - 4)
-      return `${index === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`
-    })
-    .join(" ")
-  return (
-    <svg
-      aria-hidden="true"
-      data-slot="sparkline"
-      width={SPARK_WIDTH}
-      height={SPARK_HEIGHT}
-      viewBox={`0 0 ${SPARK_WIDTH} ${SPARK_HEIGHT}`}
-      // A trend reads left to right in either direction of text.
-      className={cn("rtl:-scale-x-100", className)}
-    >
-      <path
-        d={path}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.5}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
   )
 }

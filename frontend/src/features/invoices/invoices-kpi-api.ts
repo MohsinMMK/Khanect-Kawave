@@ -31,7 +31,9 @@ export type SalesKpis = {
   collected_month: {
     amount: string
     prev_amount: string
-    change_pct: number | null
+    /** Change on the month before as a percent with one decimal
+     * ("21.0", "-4.5"); null when the month before had nothing. */
+    change_pct: string | null
     series: readonly KpiPoint[]
   }
 }

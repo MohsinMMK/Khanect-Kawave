@@ -15,17 +15,17 @@ import type { QuoteQuery } from "./quote-register-source"
 import type { QuoteStatusTab } from "./quote-search"
 import {
   fetchQuoteStageCounts,
+  QUOTE_KPI_DAYS,
   quoteKpiKeys,
   type QuoteKpis,
   type QuoteStageCounts,
 } from "./quotes-kpi-api"
 
+export { QUOTE_KPI_DAYS }
+
 export type QuoteTab = "all" | QuoteStatusTab
 
 export const QUOTE_SUMMARY_STALE_MS = 30_000
-
-/** The days the Approved and rate figures look back over. */
-export const QUOTE_KPI_DAYS = 90
 
 /**
  * The server stage of each tab. Sent is a sent quote still waiting on the
@@ -126,8 +126,8 @@ export function quoteQueryTotals(
 export const quotesNote = (count: number) =>
   `${formatCount(count)} ${count === 1 ? "quote" : "quotes"}`
 
-/** The rate as a whole percent; the server sends a share from 0 to 1. */
-const percent = (rate: number) => Math.round(rate * 100)
+/** The rate as a whole percent; the server sends a percent ("62.5"). */
+const percent = (rate: string) => Math.round(Number(rate))
 
 function rateChange(kpis: QuoteKpis): string | null {
   if (kpis.approval_rate === null || kpis.approval_rate_prev === null) {
@@ -178,7 +178,7 @@ export function quoteFigures(kpis: QuoteKpis): DatabaseFigure[] {
       value:
         kpis.median_hours_to_approve === null
           ? "—"
-          : approveTime(kpis.median_hours_to_approve),
+          : approveTime(Number(kpis.median_hours_to_approve)),
       note: `Last ${QUOTE_KPI_DAYS} days`,
     },
   ]
