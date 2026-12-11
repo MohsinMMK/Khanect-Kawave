@@ -26,6 +26,9 @@ pub struct ActivityEvent {
     /// Related document the viewer may open (receipt, return, invoice).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub document_id: Option<String>,
+    /// The quote an invoice was made from (its `posted` event only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work_item_id: Option<String>,
 }
 
 fn event(
@@ -42,6 +45,7 @@ fn event(
         actor_name,
         detail,
         document_id: None,
+        work_item_id: None,
     }
 }
 
@@ -158,7 +162,7 @@ pub async fn invoice_activity(
         ));
     }
     let posted_at: Option<DateTime<Utc>> = invoice.try_get("posted_at")?;
-    events.push(event(
+    let mut posted = event(
         posted_at.unwrap_or(invoice.try_get("created_at")?),
         "posted",
         format!(
@@ -167,7 +171,11 @@ pub async fn invoice_activity(
         ),
         invoice.try_get("actor_name")?,
         Some(posted_detail.join(" · ")),
-    ));
+    );
+    if let Some(row) = &quote {
+        posted.work_item_id = Some(row.try_get("id")?);
+    }
+    events.push(posted);
 
     // Owner corrections (0084): what changed and why, newest last.
     let corrections = sqlx::query(concat!(

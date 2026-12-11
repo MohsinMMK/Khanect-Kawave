@@ -150,8 +150,9 @@ pub struct DocumentPageQuery {
     pub oldest_first: Option<bool>,
     pub offset: Option<i64>,
     pub limit: Option<i64>,
-    /// Comma-separated `open | overdue | paid`, sale scope only; filtered
-    /// before paging. A row matches any listed state.
+    /// Comma-separated `open | overdue | paid | due_soon`, sale scope only;
+    /// filtered before paging. A row matches any listed state; `due_soon`
+    /// rows are also `open`.
     pub payment_state: Option<String>,
     /// `<date|due|total|customer|number>_<asc|desc>`; overrides
     /// `oldest_first`. Due and total are sale scope only.
@@ -622,15 +623,20 @@ pub async fn documents(
     Ok(Json(serde_json::to_value(rows).unwrap()))
 }
 
-pub async fn documents_page(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Query(query): Query<DocumentPageQuery>,
-    RawQuery(raw_query): RawQuery,
-) -> Result<Json<serde_json::Value>, AppError> {
-    let __tenant_pool = user.tenant_pool(&state)?;
-    staff(&user)?;
-    let pool = &__tenant_pool;
+/// The register query a page, its totals and its counts share: the shop's
+/// own property filters and sort, the payment states and the order.
+pub(crate) struct RegisterQueryParts {
+    pub custom: crate::domain::custom_properties::CustomRecordQuery,
+    pub payment_states: Vec<RegisterPaymentFilter>,
+    pub sort: Option<RegisterSort>,
+}
+
+pub(crate) async fn register_query_parts(
+    pool: &sqlx::PgPool,
+    user: &AuthUser,
+    query: &DocumentPageQuery,
+    raw_query: Option<&str>,
+) -> Result<RegisterQueryParts, AppError> {
     // `cp_filter` (repeatable) and `cp_sort` by the shop's sale or purchase
     // properties; the register rejects a scope the user may not read.
     let custom_kind = if matches!(query.scope.as_str(), "sale" | "sale_return") {
@@ -642,7 +648,7 @@ pub async fn documents_page(
         // Left to the register, which forbids purchase scopes to cashiers.
         Default::default()
     } else {
-        custom_query_from_raw(pool, custom_kind, user.role, raw_query.as_deref()).await?
+        custom_query_from_raw(pool, custom_kind, user.role, raw_query).await?
     };
     let payment_states = query
         .payment_state
@@ -651,6 +657,23 @@ pub async fn documents_page(
         .transpose()?
         .unwrap_or_default();
     let sort = query.sort.as_deref().map(RegisterSort::parse).transpose()?;
+    Ok(RegisterQueryParts {
+        custom,
+        payment_states,
+        sort,
+    })
+}
+
+pub async fn documents_page(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<DocumentPageQuery>,
+    RawQuery(raw_query): RawQuery,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    staff(&user)?;
+    let pool = &__tenant_pool;
+    let parts = register_query_parts(pool, &user, &query, raw_query.as_deref()).await?;
     let page = list_document_register_page_filtered(
         pool,
         &RegisterPageFilter {
@@ -662,9 +685,9 @@ pub async fn documents_page(
             oldest_first: query.oldest_first.unwrap_or(false),
             offset: query.offset.unwrap_or(0),
             limit: query.limit.unwrap_or(50),
-            payment_states: &payment_states,
-            sort,
-            custom: &custom,
+            payment_states: &parts.payment_states,
+            sort: parts.sort,
+            custom: &parts.custom,
         },
     )
     .await?;

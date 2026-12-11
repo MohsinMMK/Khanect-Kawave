@@ -109,6 +109,15 @@ pub struct DocumentSummary {
     pub reversed: bool,
     /// At least one posted sale return references this sale.
     pub has_returns: bool,
+    /// Sales: when the invoice was first emailed or shared by link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sent_at: Option<String>,
+    /// Sales: customer views over every public link; omitted without a link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view_count: Option<i64>,
+    /// Who saved the document, when recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub made_by_name: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1326,11 +1335,13 @@ pub async fn list_document_register_page(
 
 /// Register summary-card bucket. `Open` is unpaid or partially paid and not
 /// yet overdue; `Overdue` and `Paid` follow [`derive_payment_state`].
+/// `DueSoon` is the part of `Open` due within seven shop days.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegisterPaymentFilter {
     Open,
     Overdue,
     Paid,
+    DueSoon,
 }
 
 impl RegisterPaymentFilter {
@@ -1339,7 +1350,10 @@ impl RegisterPaymentFilter {
             "open" => Ok(Self::Open),
             "overdue" => Ok(Self::Overdue),
             "paid" => Ok(Self::Paid),
-            _ => Err(AppError::validation("Choose open, overdue or paid.")),
+            "due_soon" => Ok(Self::DueSoon),
+            _ => Err(AppError::validation(
+                "Choose open, overdue, paid or due soon.",
+            )),
         }
     }
     /// Parses a comma-separated list (`open,overdue`), dropping repeats.
@@ -1362,6 +1376,7 @@ impl RegisterPaymentFilter {
             Self::Open => "open",
             Self::Overdue => "overdue",
             Self::Paid => "paid",
+            Self::DueSoon => "due_soon",
         }
     }
     /// Summary bucket of a register row `payment_state`. `None` (reversed,
@@ -1449,22 +1464,20 @@ impl RegisterSort {
     }
 }
 
-pub async fn list_document_register_page_filtered(
-    pool: &sqlx::PgPool,
-    filter: &RegisterPageFilter<'_>,
-) -> Result<DocumentPage, AppError> {
+/// Checks a register filter; returns the trimmed search. Paging limits are
+/// checked by the page only.
+fn checked_register_filter<'a>(
+    filter: &RegisterPageFilter<'a>,
+) -> Result<Option<&'a str>, AppError> {
     let RegisterPageFilter {
         scope,
         cashier_only,
         search,
         date_from,
         date_to,
-        oldest_first,
-        offset,
-        limit,
         payment_states,
         sort,
-        custom,
+        ..
     } = *filter;
     if !payment_states.is_empty() && scope != "sale" {
         return Err(AppError::validation(
@@ -1478,15 +1491,6 @@ pub async fn list_document_register_page_filtered(
             "Due date and amount order can only be used for sales.",
         ));
     }
-    // Date order keeps its own direction; other orders break ties newest first.
-    let oldest_first = match sort {
-        Some(RegisterSort {
-            key: RegisterSortKey::Date,
-            ascending,
-        }) => ascending,
-        Some(_) => false,
-        None => oldest_first,
-    };
     if !matches!(
         scope,
         "sale"
@@ -1506,11 +1510,6 @@ pub async fn list_document_register_page_filtered(
     {
         return Err(AppError::forbidden());
     }
-    if !(1..=100).contains(&limit) || offset < 0 {
-        return Err(AppError::validation(
-            "The list could not be loaded further. Reload and try again.",
-        ));
-    }
     let search = search.map(str::trim).filter(|value| !value.is_empty());
     if search.is_some_and(|value| value.chars().count() > 120) {
         return Err(AppError::validation("Search is too long."));
@@ -1518,6 +1517,41 @@ pub async fn list_document_register_page_filtered(
     if date_from.zip(date_to).is_some_and(|(from, to)| from > to) {
         return Err(AppError::validation(
             "The start date must be on or before the end date.",
+        ));
+    }
+    Ok(search)
+}
+
+pub async fn list_document_register_page_filtered(
+    pool: &sqlx::PgPool,
+    filter: &RegisterPageFilter<'_>,
+) -> Result<DocumentPage, AppError> {
+    let search = checked_register_filter(filter)?;
+    let RegisterPageFilter {
+        scope,
+        cashier_only,
+        date_from,
+        date_to,
+        oldest_first,
+        offset,
+        limit,
+        payment_states,
+        sort,
+        custom,
+        ..
+    } = *filter;
+    // Date order keeps its own direction; other orders break ties newest first.
+    let oldest_first = match sort {
+        Some(RegisterSort {
+            key: RegisterSortKey::Date,
+            ascending,
+        }) => ascending,
+        Some(_) => false,
+        None => oldest_first,
+    };
+    if !(1..=100).contains(&limit) || offset < 0 {
+        return Err(AppError::validation(
+            "The list could not be loaded further. Reload and try again.",
         ));
     }
     let (mut rows, business_date) = list_documents_page(
@@ -1693,6 +1727,82 @@ pub async fn list_party_documents(
     .0)
 }
 
+/// The register's row predicate as a SQL literal for `concat!`, shared by
+/// the page, its totals and its tab counts so they always agree. The table is
+/// `documents` without an alias; binds `$1` scope, `$2` party, `$3` cashier
+/// only, `$6` search, `$7`/`$8` dates, `$10` business date, `$11` payment
+/// states and `$14`–`$16` the shop property filters.
+macro_rules! document_register_where_sql {
+    () => {
+        concat!(
+            "
+            WHERE ($1::text IS NULL OR doc_type = $1 OR
+                   ($1 = 'purchases' AND doc_type IN ('supplier_purchase', 'customer_purchase')))
+              AND ($2::text IS NULL OR (party_id = $2 AND status IN ('posted', 'reversed')))
+              AND (NOT $3::boolean OR doc_type IN (
+                  'sale', 'sale_return', 'customer_receipt', 'customer_deposit',
+                  'customer_deposit_refund', 'cash_movement', 'warranty_claim'
+              ))
+              AND ($6::text IS NULL OR strpos(lower(doc_number), lower($6)) > 0
+                   OR (party_id IS NULL AND strpos('walk-in customer', lower($6)) > 0)
+                   -- Each list is read once, not once per document. The
+                   -- names agree with document_recorded_customer_name.
+                   OR documents.id IN (
+                       SELECT known.document_id FROM document_issue_snapshots known
+                       WHERE strpos(lower(known.customer->>'name'), lower($6)) > 0
+                         AND NOT EXISTS (SELECT 1 FROM document_render_revisions corrected
+                                         WHERE corrected.document_id = known.document_id))
+                   OR documents.id IN (
+                       SELECT corrected.document_id FROM document_render_revisions corrected
+                       WHERE strpos(lower(corrected.render_document->'customer'->>'name'), lower($6)) > 0
+                         AND NOT EXISTS (SELECT 1 FROM document_render_revisions later
+                                         WHERE later.document_id = corrected.document_id
+                                           AND later.revision > corrected.revision))
+                   OR (documents.party_id IN (
+                           SELECT search_party.id FROM parties search_party
+                           WHERE strpos(lower(search_party.display_name), lower($6)) > 0)
+                       AND NOT EXISTS (SELECT 1 FROM document_issue_snapshots known
+                                       WHERE known.document_id = documents.id))
+                   OR documents.id IN (
+                       SELECT search_line.document_id FROM document_lines search_line
+                       WHERE strpos(lower(search_line.identity_snapshot::text), lower($6)) > 0))
+              AND ($7::date IS NULL OR COALESCE(transaction_date,(posted_at AT TIME ZONE business_time_zone())::date) >= $7)
+              AND ($8::date IS NULL OR COALESCE(transaction_date,(posted_at AT TIME ZONE business_time_zone())::date) <= $8)
+              AND (cardinality($11::text[]) = 0 OR (
+                  doc_type = 'sale' AND status <> 'reversed'
+                  AND NOT EXISTS (SELECT 1 FROM documents filter_rev
+                                  WHERE filter_rev.originating_document_id = documents.id
+                                    AND filter_rev.doc_type = 'reversal' AND filter_rev.status = 'posted')
+                  AND (SELECT COALESCE(SUM(CASE WHEN filter_line.line_kind = 'account'
+                                               THEN -filter_line.line_amount ELSE filter_line.line_amount END), 0)
+                       FROM document_lines filter_line WHERE filter_line.document_id = documents.id) <> 0
+                  -- A row's tags are its bucket, plus `due_soon` when it is
+                  -- open and due within seven shop days; it matches when any
+                  -- tag is listed, so `open` keeps every open row.
+                  AND (SELECT ARRAY[filter_tags.bucket,
+                                    CASE WHEN filter_tags.bucket = 'open'
+                                              AND filter_tags.due_on <= $10 + 7
+                                         THEN 'due_soon' END]
+                       FROM (SELECT CASE WHEN EXISTS (SELECT 1 FROM subledger_entries filter_open
+                                         WHERE filter_open.document_id = documents.id
+                                           AND filter_open.entry_kind = 'receivable'
+                                           AND filter_open.open_amount > 0)
+                                 AND (SELECT SUM(filter_ar.open_amount) FROM subledger_entries filter_ar
+                                      WHERE filter_ar.document_id = documents.id
+                                        AND filter_ar.entry_kind = 'receivable') > 0
+                            THEN CASE WHEN COALESCE(filter_due.due_on < $10, FALSE)
+                                      THEN 'overdue' ELSE 'open' END
+                            ELSE 'paid' END AS bucket, filter_due.due_on
+                             FROM (SELECT MIN(filter_min.due_on) AS due_on FROM subledger_entries filter_min
+                                   WHERE filter_min.document_id = documents.id
+                                     AND filter_min.entry_kind = 'receivable') filter_due) filter_tags
+                      ) && $11::text[]))
+              AND ",
+            crate::custom_property_filter_sql!("documents.id", "$14", "$15", "$16")
+        )
+    };
+}
+
 async fn list_documents_page(
     pool: &sqlx::PgPool,
     doc_type: Option<&str>,
@@ -1794,7 +1904,20 @@ async fn list_documents_page(
                     SELECT 1 FROM documents ret
                     WHERE ret.originating_document_id = d.id
                       AND ret.doc_type = 'sale_return' AND ret.status = 'posted'
-                ) AS has_returns
+                ) AS has_returns,
+                -- First time the invoice left the shop: emailed or shared.
+                (SELECT MIN(sent.at) FROM (
+                    SELECT sent_mail.created_at AS at FROM document_deliveries sent_mail
+                    WHERE sent_mail.document_id = d.id AND sent_mail.purpose = 'document'
+                    UNION ALL
+                    SELECT sent_link.created_at FROM invoice_share_links sent_link
+                    WHERE sent_link.document_id = d.id
+                 ) sent WHERE d.doc_type = 'sale') AS sent_at,
+                (SELECT SUM(seen.view_count) FROM invoice_share_links seen
+                 WHERE seen.document_id = d.id AND d.doc_type = 'sale') AS view_count,
+                (SELECT ",
+        crate::staff_name_sql!("maker."),
+        " FROM users maker WHERE maker.id = d.posted_by_user_id) AS made_by_name
          FROM (
             SELECT id, ROW_NUMBER() OVER (ORDER BY
                      -- A shop property, then a chosen column; the business
@@ -1850,61 +1973,7 @@ async fn list_documents_page(
                    ) AS page_rank
             FROM documents",
         crate::custom_property_sort_join_sql!("documents.id", "$17"),
-        "
-            WHERE ($1::text IS NULL OR doc_type = $1 OR
-                   ($1 = 'purchases' AND doc_type IN ('supplier_purchase', 'customer_purchase')))
-              AND ($2::text IS NULL OR (party_id = $2 AND status IN ('posted', 'reversed')))
-              AND (NOT $3::boolean OR doc_type IN (
-                  'sale', 'sale_return', 'customer_receipt', 'customer_deposit',
-                  'customer_deposit_refund', 'cash_movement', 'warranty_claim'
-              ))
-              AND ($6::text IS NULL OR strpos(lower(doc_number), lower($6)) > 0
-                   OR (party_id IS NULL AND strpos('walk-in customer', lower($6)) > 0)
-                   -- Each list is read once, not once per document. The
-                   -- names agree with document_recorded_customer_name.
-                   OR documents.id IN (
-                       SELECT known.document_id FROM document_issue_snapshots known
-                       WHERE strpos(lower(known.customer->>'name'), lower($6)) > 0
-                         AND NOT EXISTS (SELECT 1 FROM document_render_revisions corrected
-                                         WHERE corrected.document_id = known.document_id))
-                   OR documents.id IN (
-                       SELECT corrected.document_id FROM document_render_revisions corrected
-                       WHERE strpos(lower(corrected.render_document->'customer'->>'name'), lower($6)) > 0
-                         AND NOT EXISTS (SELECT 1 FROM document_render_revisions later
-                                         WHERE later.document_id = corrected.document_id
-                                           AND later.revision > corrected.revision))
-                   OR (documents.party_id IN (
-                           SELECT search_party.id FROM parties search_party
-                           WHERE strpos(lower(search_party.display_name), lower($6)) > 0)
-                       AND NOT EXISTS (SELECT 1 FROM document_issue_snapshots known
-                                       WHERE known.document_id = documents.id))
-                   OR documents.id IN (
-                       SELECT search_line.document_id FROM document_lines search_line
-                       WHERE strpos(lower(search_line.identity_snapshot::text), lower($6)) > 0))
-              AND ($7::date IS NULL OR COALESCE(transaction_date,(posted_at AT TIME ZONE business_time_zone())::date) >= $7)
-              AND ($8::date IS NULL OR COALESCE(transaction_date,(posted_at AT TIME ZONE business_time_zone())::date) <= $8)
-              AND (cardinality($11::text[]) = 0 OR (
-                  doc_type = 'sale' AND status <> 'reversed'
-                  AND NOT EXISTS (SELECT 1 FROM documents filter_rev
-                                  WHERE filter_rev.originating_document_id = documents.id
-                                    AND filter_rev.doc_type = 'reversal' AND filter_rev.status = 'posted')
-                  AND (SELECT COALESCE(SUM(CASE WHEN filter_line.line_kind = 'account'
-                                               THEN -filter_line.line_amount ELSE filter_line.line_amount END), 0)
-                       FROM document_lines filter_line WHERE filter_line.document_id = documents.id) <> 0
-                  AND (CASE WHEN EXISTS (SELECT 1 FROM subledger_entries filter_open
-                                         WHERE filter_open.document_id = documents.id
-                                           AND filter_open.entry_kind = 'receivable'
-                                           AND filter_open.open_amount > 0)
-                                 AND (SELECT SUM(filter_ar.open_amount) FROM subledger_entries filter_ar
-                                      WHERE filter_ar.document_id = documents.id
-                                        AND filter_ar.entry_kind = 'receivable') > 0
-                            THEN CASE WHEN COALESCE((SELECT MIN(filter_due.due_on) FROM subledger_entries filter_due
-                                                     WHERE filter_due.document_id = documents.id
-                                                       AND filter_due.entry_kind = 'receivable') < $10, FALSE)
-                                      THEN 'overdue' ELSE 'open' END
-                            ELSE 'paid' END) = ANY($11)))
-              AND ",
-        crate::custom_property_filter_sql!("documents.id", "$14", "$15", "$16"),
+        document_register_where_sql!(),
         "
             ORDER BY page_rank
             LIMIT $4 OFFSET $5
@@ -1992,10 +2061,157 @@ async fn list_documents_page(
                 payment_state: payment_state.to_string(),
                 reversed,
                 has_returns: row.try_get("has_returns")?,
+                sent_at: row
+                    .try_get::<Option<DateTime<Utc>>, _>("sent_at")?
+                    .map(|value| value.to_rfc3339()),
+                view_count: row.try_get("view_count")?,
+                made_by_name: row.try_get("made_by_name")?,
             })
         })
         .collect::<Result<Vec<_>, AppError>>()?;
     Ok((rows, business_date))
+}
+
+/// Figures over every row a register filter matches, not one page: the
+/// row count, the money and the payment buckets of the status tabs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisterAggregate {
+    pub business_date: chrono::NaiveDate,
+    /// Every matching row, reversed ones included (the register lists them).
+    pub count: i64,
+    /// Sum of the row totals, leaving out reversed documents.
+    pub total: Decimal,
+    /// Sum of the open receivable of sales, leaving out reversed sales.
+    pub balance: Decimal,
+    /// Rows per [`derive_payment_state`] bucket: unpaid and partly paid
+    /// (`open`), `overdue` and `paid`; `due_soon` is the part of `open` due
+    /// within seven shop days.
+    pub open: i64,
+    pub overdue: i64,
+    pub paid: i64,
+    pub due_soon: i64,
+}
+
+/// Totals and tab counts for a register filter, using the page's own row
+/// predicate (`document_register_where_sql!`) so they always agree with the
+/// pages. Grouped once per table rather than looked up per row.
+pub async fn document_register_aggregate(
+    pool: &sqlx::PgPool,
+    filter: &RegisterPageFilter<'_>,
+) -> Result<RegisterAggregate, AppError> {
+    let search = checked_register_filter(filter)?;
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let business_date: chrono::NaiveDate =
+        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date")
+            .fetch_one(&mut *tx)
+            .await?;
+    let query = sqlx::query(concat!(
+        "WITH matched AS (
+            SELECT documents.id, documents.doc_type, documents.status FROM documents",
+        document_register_where_sql!(),
+        "
+         ), line_totals AS (
+            SELECT dl.document_id,
+                   SUM(CASE WHEN dl.line_kind = 'account'
+                            THEN -dl.line_amount ELSE dl.line_amount END) AS total
+            FROM document_lines dl JOIN matched m ON m.id = dl.document_id
+            GROUP BY dl.document_id
+         ), return_settlements AS (
+            SELECT rs.document_id, SUM(rs.amount) AS amount
+            FROM recorded_settlements rs
+            JOIN matched m ON m.id = rs.document_id AND m.doc_type = 'sale_return'
+            GROUP BY rs.document_id
+         ), return_on_account AS (
+            SELECT se.document_id, SUM(se.amount) AS amount
+            FROM subledger_entries se
+            JOIN matched m ON m.id = se.document_id AND m.doc_type = 'sale_return'
+            WHERE se.entry_kind IN ('receivable', 'payable')
+              AND EXISTS (SELECT 1 FROM journals j
+                          JOIN journal_lines jl ON jl.journal_id = j.id AND jl.memo = 'on_account'
+                          WHERE j.document_id = se.document_id)
+            GROUP BY se.document_id
+         ), receivables AS (
+            SELECT se.document_id, SUM(se.open_amount) AS ar_open,
+                   MIN(se.due_on) AS ar_due_on, COUNT(*) AS ar_entries
+            FROM subledger_entries se
+            JOIN matched m ON m.id = se.document_id AND m.doc_type = 'sale'
+            WHERE se.entry_kind = 'receivable'
+            GROUP BY se.document_id
+         ), reversed_documents AS (
+            SELECT DISTINCT rev.originating_document_id AS id
+            FROM documents rev JOIN matched m ON m.id = rev.originating_document_id
+            WHERE rev.doc_type = 'reversal' AND rev.status = 'posted'
+         ), facts AS (
+            SELECT m.doc_type,
+                   (m.status = 'reversed' OR r.id IS NOT NULL) AS reversed,
+                   CASE WHEN m.doc_type = 'sale_return'
+                        THEN COALESCE(rs.amount, 0) + abs(COALESCE(ra.amount, 0))
+                        ELSE COALESCE(l.total, 0) END AS total,
+                   COALESCE(ar.ar_open, 0) AS ar_open, ar.ar_due_on,
+                   COALESCE(ar.ar_entries, 0) AS ar_entries
+            FROM matched m
+            LEFT JOIN line_totals l ON l.document_id = m.id
+            LEFT JOIN return_settlements rs ON rs.document_id = m.id
+            LEFT JOIN return_on_account ra ON ra.document_id = m.id
+            LEFT JOIN receivables ar ON ar.document_id = m.id
+            LEFT JOIN reversed_documents r ON r.id = m.id
+         ), classified AS (
+            -- Mirrors derive_payment_state.
+            SELECT facts.*, CASE
+                     WHEN doc_type <> 'sale' OR reversed OR total = 0 THEN 'not_applicable'
+                     WHEN ar_entries = 0 OR ar_open <= 0 THEN 'paid'
+                     WHEN COALESCE(ar_due_on < $10, FALSE) THEN 'overdue'
+                     ELSE 'open'
+                   END AS bucket
+            FROM facts
+         )
+         SELECT COUNT(*) AS row_count,
+                COALESCE(SUM(total) FILTER (WHERE NOT reversed), 0) AS total,
+                COALESCE(SUM(ar_open) FILTER (WHERE doc_type = 'sale' AND NOT reversed), 0) AS balance,
+                COUNT(*) FILTER (WHERE bucket = 'open') AS open_count,
+                COUNT(*) FILTER (WHERE bucket = 'overdue') AS overdue_count,
+                COUNT(*) FILTER (WHERE bucket = 'paid') AS paid_count,
+                COUNT(*) FILTER (WHERE bucket = 'open' AND ar_due_on <= $10 + 7) AS due_soon_count
+         FROM classified"
+    ))
+    .bind(filter.scope)
+    .bind(None::<String>)
+    .bind(filter.cashier_only)
+    .bind(0_i64)
+    .bind(0_i64)
+    .bind(search)
+    .bind(filter.date_from)
+    .bind(filter.date_to)
+    .bind(false)
+    .bind(business_date)
+    .bind(
+        filter
+            .payment_states
+            .iter()
+            .map(|state| state.as_str())
+            .collect::<Vec<_>>(),
+    )
+    .bind(None::<String>)
+    .bind(true);
+    let row = filter
+        .custom
+        .bind_filters(query)
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(RegisterAggregate {
+        business_date,
+        count: row.try_get("row_count")?,
+        total: row.try_get("total")?,
+        balance: row.try_get("balance")?,
+        open: row.try_get("open_count")?,
+        overdue: row.try_get("overdue_count")?,
+        paid: row.try_get("paid_count")?,
+        due_soon: row.try_get("due_soon_count")?,
+    })
 }
 
 async fn load_journal_lines(

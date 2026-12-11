@@ -680,6 +680,36 @@ pub async fn list_invoice_draft_page(
     Ok(InvoiceDraftPage { items, next_cursor })
 }
 
+/// Open drafts the actor sees, with the draft list's own search: the
+/// register's Drafts tab count.
+pub async fn count_open_invoice_drafts(
+    pool: &PgPool,
+    actor: DraftActor<'_>,
+    search: Option<&str>,
+) -> Result<i64, AppError> {
+    let search = search.map(str::trim).filter(|value| !value.is_empty());
+    if search.is_some_and(|value| value.chars().count() > MAX_SEARCH_CHARS) {
+        return Err(AppError::validation("Search is too long."));
+    }
+    Ok(sqlx::query_scalar(concat!(
+        "SELECT COUNT(*) FROM invoice_drafts d
+         LEFT JOIN parties p ON p.id = d.party_id
+         JOIN users cu ON cu.id = d.created_by_user_id
+         WHERE d.status = 'open'
+           AND ($1::text IS NULL OR d.created_by_user_id = $1)
+           AND ($2::text IS NULL OR strpos(lower(
+                 COALESCE(p.display_name, 'Walk-in customer') || ' ' ||
+                 COALESCE(d.content->>'customer_reference', '') || ' ' || ",
+        crate::staff_name_sql!("cu."),
+        "),
+                 lower($2)) > 0)"
+    ))
+    .bind(actor.scope_filter())
+    .bind(search)
+    .fetch_one(pool)
+    .await?)
+}
+
 /// Optional top-level link on `POST /api/sales`; removed before the strict
 /// `SaleRequest` so existing idempotency hashes are unchanged without it.
 #[derive(Debug, Clone, PartialEq, Eq)]

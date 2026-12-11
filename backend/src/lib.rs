@@ -61,6 +61,8 @@ mod live_tests_device_buyback;
 #[cfg(test)]
 mod live_tests_device_paging;
 #[cfg(test)]
+mod live_tests_document_figures;
+#[cfg(test)]
 mod live_tests_document_paging;
 #[cfg(test)]
 mod live_tests_document_settings;
