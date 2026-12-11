@@ -102,7 +102,9 @@ export function CredentialForm({
   )
   const [checking, setChecking] = useState(Boolean(token))
   const [error, setError] = useState<unknown>(null)
-  const [unavailable, setUnavailable] = useState(!token)
+  // A reload loses the link, which this page never stores; it may still work.
+  const [missing] = useState(!token)
+  const [unavailable, setUnavailable] = useState(missing)
   const [completed, setCompleted] = useState(false)
   const [pending, setPending] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -297,6 +299,15 @@ export function CredentialForm({
         >
           {googleResultMessage(googleResult).message} To try again, open the
           invitation link from your email.
+        </AccountAlert>
+      </CredentialStep>
+    )
+  if (missing)
+    return (
+      <CredentialStep purpose={purpose} description={undefined}>
+        <AccountAlert title="Open the link again" variant="default">
+          Go back to your email and open the link again. This page doesn’t keep
+          it after a reload.
         </AccountAlert>
       </CredentialStep>
     )

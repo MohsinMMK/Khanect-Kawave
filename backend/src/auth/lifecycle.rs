@@ -2018,23 +2018,8 @@ type InspectCapRow = (
 
 pub async fn inspect_capability(
     control: &PgPool,
-    ip: Option<std::net::IpAddr>,
     raw_token: &str,
 ) -> Result<CapInspection, AppError> {
-    // Cheap per-IP abuse gate before any cap lookup; cooling stays generic.
-    // Keyed by the resolved client IP (`ClientIp`): the TCP peer, or the
-    // right-most X-Forwarded-For entry only when the operator opted in to a
-    // trusted loopback proxy. Without that, behind Caddy this would be one
-    // global cooldown for every visitor.
-    if !check_and_set_cooldown(
-        control,
-        &cooldown_key("inspect", ip, "-"),
-        REQUEST_COOLDOWN_SECS,
-    )
-    .await?
-    {
-        return Err(AppError::unauthenticated());
-    }
     if !valid_cap_token(raw_token) {
         return Err(AppError::unauthenticated());
     }

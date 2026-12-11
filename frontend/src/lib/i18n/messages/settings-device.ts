@@ -158,6 +158,7 @@ export const settingsDeviceEn = {
   "settings.capabilities.roomsHelp":
     "Book rooms, check guests in and out, and track cleaning.",
   "settings.starter.rooms": "Rooms",
+  "settings.starter.roomPrice": "Price per night in {currency} (optional)",
   "settings.capabilities.profile.electronicsHelp":
     "Phones and devices with IMEI or serial numbers.",
   "settings.capabilities.profile.generalRetailHelp":

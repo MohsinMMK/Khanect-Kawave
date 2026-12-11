@@ -87,13 +87,16 @@ import {
 } from "@/features/settings/shop-types"
 import { LocationPreview } from "./location-preview"
 import { businessTypeFor } from "@/lib/business-type"
+import { moneyDecimalsRule } from "@/lib/money"
 import { SetupAccessSteps, SetupNextSteps } from "./setup-done"
 import {
   keptParts,
   readStarterChoice,
   saveStarterChoice,
   skippedParts,
+  roomPrice,
   starterOffers,
+  type StarterChoice,
 } from "./starter-choice"
 import { StarterFields } from "./starter-fields"
 
@@ -369,13 +372,13 @@ function WizardEditor({
           STEP_PREFIX[current] ?? "onboarding"
         ),
         settings: patchFor(current),
-        ...(current === DOCUMENTS_STEP ? { starter: starterParts() } : {}),
+        ...(current === DOCUMENTS_STEP ? starterSetup() : {}),
       },
       complete: current === DOCUMENTS_STEP,
     }
   }
 
-  function starterParts() {
+  function starterSetup() {
     // The saved type, not the one on screen: the browser's Back can skip the
     // step's own save.
     const { business_types, settings } = savedRef.current
@@ -383,7 +386,15 @@ function WizardEditor({
     const offered = business_types?.find(
       (option) => option.value === type
     )?.starter
-    return keptParts(offered, settings.capabilities, starterRef.current, type)
+    const choice = starterRef.current
+    const kept = keptParts(offered, settings.capabilities, choice, type)
+    const price = kept.includes("rooms")
+      ? roomPrice(choice, settings.money_scale)
+      : null
+    return {
+      starter: kept,
+      ...(price ? { starter_room_price: price } : {}),
+    }
   }
 
   function patchFor(current: number): ConfigurationCommand["settings"] {
@@ -653,6 +664,11 @@ function WizardEditor({
     }
   }
 
+  function chooseStarter(choice: StarterChoice) {
+    setStarter(choice)
+    saveStarterChoice(saved.business_id, choice)
+  }
+
   const nameError = shopNameError(shopName)
   const personError = personNameError(managed, personName)
   // A new owner starts with both names empty: say they are needed once the
@@ -671,7 +687,17 @@ function WizardEditor({
     !(blocked && step === SHOP_STEP)
   const shopTypes = shopTypeChoices(saved.business_types)
   const chosenType = shopTypes.find((choice) => choice.value === profile)
+  const roomPriceError =
+    starterOffers(chosenType?.starter, features).some(
+      ({ part }) => part === "rooms"
+    ) &&
+    !skippedParts(starter, profile).includes("rooms") &&
+    starter.roomPrice?.trim() &&
+    !roomPrice(starter, saved.settings.money_scale)
+      ? `Enter a price above 0, ${moneyDecimalsRule(saved.settings.money_scale)}.`
+      : null
   const profileValid =
+    !roomPriceError &&
     Boolean(businessTypeFor(profile)) &&
     !capabilitiesError(chosenType, features) &&
     !(blocked && step === PROFILE_STEP)
@@ -986,10 +1012,19 @@ function WizardEditor({
               offers={starterOffers(chosenType?.starter, features)}
               skipped={skippedParts(starter, profile)}
               disabled={frozen}
-              onSkippedChange={(skipped) => {
-                const choice = { type: profile, skipped }
-                setStarter(choice)
-                saveStarterChoice(saved.business_id, choice)
+              onSkippedChange={(skipped) =>
+                chooseStarter({ ...starter, type: profile, skipped })
+              }
+              roomPrice={{
+                value: starter.roomPrice ?? "",
+                currency: saved.settings.base_currency,
+                error: roomPriceError,
+                onChange: (price) =>
+                  chooseStarter({
+                    type: profile,
+                    skipped: skippedParts(starter, profile),
+                    roomPrice: price,
+                  }),
               }}
             />
           </FieldGroup>

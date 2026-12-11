@@ -18,6 +18,9 @@ pub struct ConfigurationCommand {
     /// completion, and none are added when it is left out.
     #[serde(default)]
     pub starter: Vec<StarterPart>,
+    /// What a night in a starter room costs, when the owner gave it.
+    #[serde(default)]
+    pub starter_room_price: Option<String>,
 }
 async fn sync_business_name(
     tx: &mut Transaction<'_, Postgres>,
@@ -64,6 +67,9 @@ pub async fn save_with_access(
     if !request.starter.is_empty() {
         hashed["starter"] = serde_json::json!(request.starter);
     }
+    if let Some(price) = &request.starter_room_price {
+        hashed["starter_room_price"] = serde_json::json!(price);
+    }
     let hash = scoped_request_hash(actor, operation, hashed)?;
     let mut tx = actor.pool.begin().await?;
     lock_actor(&mut tx, actor, &[], true, None).await?;
@@ -102,6 +108,7 @@ pub async fn save_with_access(
                 &actor.meta.actor_user_id,
                 settings.business_profile,
                 &request.starter,
+                request.starter_room_price.as_deref(),
             )
             .await?;
         }

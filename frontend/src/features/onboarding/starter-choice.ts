@@ -1,4 +1,5 @@
 import type { MessageKey } from "@/lib/i18n/i18n"
+import { parseStaffMoney } from "@/lib/money"
 import type {
   BusinessProfile,
   RetailCapabilities,
@@ -10,6 +11,8 @@ import type {
 export type StarterChoice = {
   type: BusinessProfile | null
   skipped: readonly StarterPart[]
+  /** What a night costs, as the owner typed it. */
+  roomPrice?: string
 }
 
 const NOTHING_SKIPPED: StarterChoice = { type: null, skipped: [] }
@@ -42,6 +45,12 @@ export function skippedParts(
   return choice.type === type ? choice.skipped : []
 }
 
+/** What a night costs: null when nothing is typed, or it is not a price. */
+export function roomPrice(choice: StarterChoice, scale?: number) {
+  const price = parseStaffMoney(choice.roomPrice ?? "", scale)
+  return price !== null && Number(price) > 0 ? price : null
+}
+
 export function keptParts(
   offers: readonly StarterOffer[] | undefined,
   features: RetailCapabilities,
@@ -67,9 +76,13 @@ export function readStarterChoice(businessId: string): StarterChoice {
       window.sessionStorage.getItem(storageKey(businessId)) ?? "null"
     )
     if (typeof saved !== "object" || saved === null) return NOTHING_SKIPPED
-    const { type, skipped } = saved as Partial<StarterChoice>
+    const { type, skipped, roomPrice } = saved as Partial<StarterChoice>
     return type && Array.isArray(skipped)
-      ? { type, skipped: skipped.filter((part) => part in STARTER_LABELS) }
+      ? {
+          type,
+          skipped: skipped.filter((part) => part in STARTER_LABELS),
+          ...(typeof roomPrice === "string" ? { roomPrice } : {}),
+        }
       : NOTHING_SKIPPED
   } catch {
     return NOTHING_SKIPPED

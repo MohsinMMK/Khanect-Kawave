@@ -389,6 +389,14 @@ describe("email credential redemption", () => {
     expect(setupRouter.state.location.pathname).toBe("/signup")
     expect(window.location.hash).toBe("")
   })
+  it("asks to open the link again when a reload has lost it", async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal("fetch", fetch)
+    setup("setup", { fragment: false })
+    expect(await screen.findByText("Open the link again")).toBeInTheDocument()
+    expect(screen.queryByText("Link unavailable")).not.toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalled()
+  })
   it("routes a definite invalid redemption to the unavailable link and forgets the token", async () => {
     let inspections = 0
     vi.stubGlobal(

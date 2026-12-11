@@ -157,7 +157,11 @@ export function CustomerCombobox({
           }
         />
         <ComboboxContent>
-          <ComboboxEmpty>No matching customers</ComboboxEmpty>
+          <ComboboxEmpty>
+            {canAdd && !trimmedQuery
+              ? "Type a name to add a customer"
+              : "No matching customers"}
+          </ComboboxEmpty>
           <ComboboxList>
             {(partyId: string) =>
               partyId === ADD_CUSTOMER ? (

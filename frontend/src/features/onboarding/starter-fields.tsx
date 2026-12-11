@@ -2,11 +2,13 @@ import {
   Field,
   FieldContent,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { useT } from "@/lib/i18n/i18n"
 import type { StarterOffer, StarterPart } from "@/lib/types"
@@ -19,11 +21,19 @@ export function StarterFields({
   skipped,
   disabled,
   onSkippedChange,
+  roomPrice,
 }: {
   offers: readonly StarterOffer[]
   skipped: readonly StarterPart[]
   disabled: boolean
   onSkippedChange: (skipped: StarterPart[]) => void
+  /** What a night costs, asked while the rooms are kept. */
+  roomPrice: {
+    value: string
+    currency: string
+    error: string | null
+    onChange: (value: string) => void
+  }
 }) {
   const t = useT()
   if (offers.length === 0) return null
@@ -67,6 +77,33 @@ export function StarterFields({
             </Field>
           )
         })}
+        {offers.some(({ part }) => part === "rooms") &&
+        !skipped.includes("rooms") ? (
+          <Field data-invalid={Boolean(roomPrice.error) || undefined}>
+            <FieldLabel htmlFor="onboarding-room-price">
+              {t("settings.starter.roomPrice", {
+                currency: roomPrice.currency,
+              })}
+            </FieldLabel>
+            <Input
+              id="onboarding-room-price"
+              value={roomPrice.value}
+              inputMode="decimal"
+              autoComplete="off"
+              disabled={disabled}
+              aria-invalid={Boolean(roomPrice.error)}
+              aria-describedby={
+                roomPrice.error ? "onboarding-room-price-error" : undefined
+              }
+              onChange={(event) => roomPrice.onChange(event.target.value)}
+            />
+            {roomPrice.error ? (
+              <FieldError id="onboarding-room-price-error">
+                {roomPrice.error}
+              </FieldError>
+            ) : null}
+          </Field>
+        ) : null}
       </FieldGroup>
     </FieldSet>
   )

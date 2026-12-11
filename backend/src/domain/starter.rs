@@ -11,7 +11,7 @@ use crate::error::AppError;
 use super::business_type::BusinessType;
 use super::catalog::{CatalogCategoryWrite, create_category_tx};
 use super::dining_tables::{DiningTableWrite, create_dining_table_tx};
-use super::hotel_rooms::{RoomWrite, create_room_tx, create_room_type_tx};
+use super::hotel_rooms::{RoomWrite, create_room_tx, create_room_type_tx, parse_nightly_price};
 use super::item_options::{OptionChoiceWrite, OptionGroupWrite, save_option_group_tx};
 
 /// One part of the starter setup, as the owner keeps it.
@@ -107,8 +107,8 @@ fn rooms(kind: BusinessType) -> &'static [&'static str] {
     }
 }
 
-/// The room type the starter rooms share. Its price starts at nothing,
-/// because it depends on the hotel and its currency.
+/// The room type the starter rooms share. Its price is the owner's, because it
+/// depends on the hotel and its currency; without one, the type has no price.
 const ROOM_TYPE: &str = "Standard room";
 
 /// A part this type can start with, and the names of what it adds.
@@ -146,6 +146,7 @@ pub async fn add_tx(
     actor_id: &str,
     kind: BusinessType,
     kept: &[StarterPart],
+    room_price: Option<&str>,
 ) -> Result<(), AppError> {
     if kept.contains(&StarterPart::Sections) {
         for (name, icon) in sections(kind) {
@@ -209,7 +210,8 @@ pub async fn add_tx(
             }
         }
         if !free.is_empty() {
-            let variant_id = create_room_type_tx(tx, actor_id, ROOM_TYPE, None).await?;
+            let price = room_price.map(parse_nightly_price).transpose()?;
+            let variant_id = create_room_type_tx(tx, actor_id, ROOM_TYPE, price).await?;
             for label in free {
                 let write = RoomWrite {
                     label: label.to_owned(),

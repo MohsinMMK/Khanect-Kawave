@@ -47,6 +47,8 @@ export type ConfigurationCommand = {
   settings: Partial<BusinessProfilePatch> & ShopLocationPatch
   /** The starter parts to add; read only when setup finishes. */
   starter?: StarterPart[]
+  /** What a night in a starter room costs, when the owner gave it. */
+  starter_room_price?: string
 }
 export const fetchBusinessConfiguration = (signal?: AbortSignal) =>
   apiRequest<BusinessConfiguration>("GET", "/api/business/onboarding", {

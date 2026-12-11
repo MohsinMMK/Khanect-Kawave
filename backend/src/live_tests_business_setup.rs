@@ -432,15 +432,30 @@ async fn configuration_adds_the_kept_starter_parts_once() {
             CanonicalRole::Admin,
         )
         .await;
-        let mut request = command(
-            1,
-            "starter-part",
-            serde_json::json!({"business_profile":kind}),
-        );
-        if let Some(parts) = parts {
-            request.starter = serde_json::from_value(serde_json::json!(parts)).unwrap();
+        let request = || {
+            let mut request = command(
+                1,
+                "starter-part",
+                serde_json::json!({"business_profile":kind}),
+            );
+            if let Some(parts) = &parts {
+                request.starter = serde_json::from_value(serde_json::json!(parts)).unwrap();
+            }
+            request
+        };
+        let mut accepted = request();
+        // A price that is not one adds nothing at all; a good one is the rooms'.
+        if kind == "hotel" {
+            let mut free = request();
+            free.starter_room_price = Some("0".to_owned());
+            let refused = business_setup::save(&owner.actor, free, true)
+                .await
+                .unwrap_err();
+            assert_eq!(refused.code, "validation_failed");
+            assert_eq!(starter_rows(&owner.actor.pool).await, (0, 0, 0, 0));
+            accepted.starter_room_price = Some("350.5".to_owned());
         }
-        business_setup::save(&owner.actor, request, true)
+        business_setup::save(&owner.actor, accepted, true)
             .await
             .unwrap();
         assert_eq!(starter_rows(&owner.actor.pool).await, rows, "{name}");
@@ -449,6 +464,16 @@ async fn configuration_adds_the_kept_starter_parts_once() {
             .await
             .unwrap();
         assert_eq!(rooms, if kind == "hotel" { 6 } else { 0 }, "{name}");
+        if kind == "hotel" {
+            let price: String = sqlx::query_scalar(
+                "SELECT DISTINCT v.base_selling_price::text
+                 FROM rooms r JOIN variants v ON v.id = r.variant_id",
+            )
+            .fetch_one(&owner.actor.pool)
+            .await
+            .unwrap();
+            assert!(price.starts_with("350.5"), "{price}");
+        }
     }
     assert!(
         serde_json::from_value::<business_setup::ConfigurationCommand>(serde_json::json!({

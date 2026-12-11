@@ -783,6 +783,50 @@ describe("OnboardingWizard", () => {
     expect(window.sessionStorage).toHaveLength(0)
   })
 
+  it("asks a hotel what a night costs, in its own currency, and sends it at the end", async () => {
+    const hotel = {
+      shop_name: "Al Noor Rooms",
+      business_profile: "hotel",
+      capabilities: { ...GENERAL_RETAIL_FEATURES, rooms: true },
+      base_currency: "KWD",
+      money_scale: 3,
+    } as unknown as Partial<Settings>
+    installFetch(hotel)
+    renderWizard("?step=2")
+    const user = userEvent.setup()
+    const price = await screen.findByLabelText(
+      "Price per night in KWD (optional)"
+    )
+    const next = screen.getByRole("button", { name: "Continue" })
+    expect(next).toBeEnabled()
+    await user.type(price, "0")
+    expect(
+      screen.getByText("Enter a price above 0, with up to 3 decimals.")
+    ).toBeInTheDocument()
+    expect(next).toBeDisabled()
+    // Without rooms to add there is nothing to ask.
+    const rooms = screen.getByRole("switch", { name: "Rooms" })
+    await user.click(rooms)
+    expect(screen.queryByLabelText(/^Price per night/)).toBeNull()
+    expect(next).toBeEnabled()
+    await user.click(rooms)
+    await user.clear(screen.getByLabelText(/^Price per night/))
+    await user.type(screen.getByLabelText(/^Price per night/), "35.125")
+    expect(next).toBeEnabled()
+    cleanup()
+
+    // A refresh keeps it, and finishing sends it.
+    const api = installFetch(hotel)
+    renderWizard("?step=4")
+    await screen.findByRole("heading", { name: "Invoice style" })
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await screen.findByRole("heading", { name: "Done" })
+    expect(savedBodies(api.calls)[0]?.body).toMatchObject({
+      starter: ["sections", "rooms"],
+      starter_room_price: "35.125",
+    })
+  })
+
   it("chooses the country from the list, asks for a zone only where there are several, and saves both", async () => {
     const api = installFetch({ shop_name: "Al Noor" })
     renderWizard()

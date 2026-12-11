@@ -74,8 +74,11 @@ function parseDecimal(value: string, scale: number): string | null {
  * Staff input: a whole number or up to the shop's minor units of decimals →
  * the canonical amount at those units. No float. No silent truncation.
  */
-export function parseStaffMoney(value: string): string | null {
-  return parseDecimal(value, shopMoneyScale())
+export function parseStaffMoney(
+  value: string,
+  scale = shopMoneyScale()
+): string | null {
+  return parseDecimal(value, scale)
 }
 
 /** Canonical money at the shop's minor units, or an error for any other value. */

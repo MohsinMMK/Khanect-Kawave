@@ -152,6 +152,7 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
   "settings.capabilities.roomsHelp":
     "احجز الغرف وسجّل وصول النزلاء ومغادرتهم وتابع النظافة.",
   "settings.starter.rooms": "الغرف",
+  "settings.starter.roomPrice": "سعر الليلة بعملة {currency} (اختياري)",
   "settings.capabilities.profile.electronicsHelp":
     "هواتف وأجهزة بأرقام IMEI أو أرقام تسلسلية.",
   "settings.capabilities.profile.generalRetailHelp": "أصناف تُحسب بالكمية.",

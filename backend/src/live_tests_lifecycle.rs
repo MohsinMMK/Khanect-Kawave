@@ -894,6 +894,19 @@ mod live {
         assert_eq!(inspected["password_chosen"], true);
         assert!(inspected.get("token").is_none());
         assert!(inspected.get("token_hash").is_none());
+        // Opening the link again at once still works: checking it spends nothing.
+        let again = send(
+            router.clone(),
+            json_request(
+                Method::POST,
+                "/api/auth/caps/inspect",
+                serde_json::json!({"token": tokens[0]}),
+                None,
+                true,
+            ),
+        )
+        .await;
+        assert_eq!(again.status(), StatusCode::OK);
         // Unknown token stays a generic miss.
         let unknown = send(
             router.clone(),

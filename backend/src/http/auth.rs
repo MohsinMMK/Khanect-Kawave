@@ -1287,8 +1287,9 @@ pub async fn inspect_capability(
     ClientIp(ip): ClientIp,
     Json(body): Json<InspectRequest>,
 ) -> Result<Response, AppError> {
+    crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
     let control = require_pool(&state.control)?;
-    let out = crate::auth::lifecycle::inspect_capability(control, ip, body.token.trim()).await?;
+    let out = crate::auth::lifecycle::inspect_capability(control, body.token.trim()).await?;
     Ok((StatusCode::OK, Json(out)).into_response())
 }
 

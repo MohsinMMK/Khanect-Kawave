@@ -294,6 +294,18 @@ pub(crate) async fn create_room_tx(
     Ok(id)
 }
 
+pub(crate) fn parse_nightly_price(value: &str) -> Result<Decimal, AppError> {
+    parse_money(value.trim())
+        .ok()
+        .filter(|price| *price > Decimal::ZERO)
+        .ok_or_else(|| {
+            AppError::validation(format!(
+                "Enter a price for a night above 0, with {}.",
+                decimal_places_rule()
+            ))
+        })
+}
+
 /// The room to write, its new type made first.
 async fn resolved_tx(
     tx: &mut Transaction<'_, Postgres>,
@@ -310,15 +322,7 @@ async fn resolved_tx(
             {
                 return Err(AppError::validation("Enter the room type's name."));
             }
-            let price = parse_money(kind.nightly_price.trim())
-                .ok()
-                .filter(|price| *price > Decimal::ZERO)
-                .ok_or_else(|| {
-                    AppError::validation(format!(
-                        "Enter a price for a night above 0, with {}.",
-                        decimal_places_rule()
-                    ))
-                })?;
+            let price = parse_nightly_price(&kind.nightly_price)?;
             create_room_type_tx(tx, actor_id, name, Some(price)).await?
         }
         _ => return Err(AppError::validation("Choose the room's type.")),

@@ -52,8 +52,10 @@ afterEach(() => vi.unstubAllGlobals())
 function Harness({
   initial = null,
   onChange = vi.fn(),
+  shown = parties,
 }: {
   initial?: string | null
+  shown?: CustomerChoice[]
   onChange?: (value: string | null) => void
 }) {
   const [value, setValue] = useState<string | null>(initial)
@@ -65,7 +67,7 @@ function Harness({
           setValue(next)
           onChange(next)
         }}
-        parties={parties}
+        parties={shown}
       />
       <output aria-label="Selected id">{value ?? "none"}</output>
     </QueryClientProvider>
@@ -111,6 +113,20 @@ describe("CustomerCombobox", () => {
     await user.click(screen.getByRole("option", { name: /Noor Trading/ }))
     expect(onChange).toHaveBeenLastCalledWith("noor")
     expect(screen.getByLabelText("Selected id")).toHaveTextContent("noor")
+  })
+
+  it("says how to add the first customer", async () => {
+    const user = userEvent.setup()
+    render(<Harness shown={[]} />)
+    const input = screen.getByRole("combobox", { name: "Customer" })
+    await user.click(input)
+    expect(
+      await screen.findByText("Type a name to add a customer")
+    ).toBeInTheDocument()
+    await user.type(input, "Sara")
+    expect(
+      await screen.findByRole("option", { name: "Add customer “Sara”" })
+    ).toBeInTheDocument()
   })
 
   it("keeps an inactive selection visible without offering it again", async () => {
