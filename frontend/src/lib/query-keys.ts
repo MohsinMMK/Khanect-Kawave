@@ -251,6 +251,10 @@ export const keys = {
   },
   operationalReport: (kind: string, filters: Record<string, string>) =>
     businessQueryKey(["reports", "operational", kind, filters] as const),
+  /** The shop's agents, their settings and whether this person manages them. */
+  get agents() {
+    return businessQueryKey(["agents"] as const)
+  },
   /** Every cached range of the shop calendar (prefix of `calendarRange`). */
   get calendar() {
     return businessQueryKey(["calendar"] as const)

@@ -68,6 +68,8 @@ import { Route as ConsoleTeamRouteImport } from './routes/console.team'
 import { Route as ConsoleConfirmEmailRouteImport } from './routes/console_.confirm-email'
 import { Route as ConsoleSetupRouteImport } from './routes/console_.setup'
 import { Route as ConsoleSignInRouteImport } from './routes/console_.sign-in'
+import { Route as AppAgentsIndexRouteImport } from './routes/_app/agents/index'
+import { Route as AppAgentsHistoryRouteImport } from './routes/_app/agents/history'
 import { Route as AppCustomersIndexRouteImport } from './routes/_app/customers/index'
 import { Route as AppCustomersCustomerIdRouteImport } from './routes/_app/customers/$customerId'
 import { Route as AppDevicesIndexRouteImport } from './routes/_app/devices/index'
@@ -383,6 +385,16 @@ const ConsoleSignInRoute = ConsoleSignInRouteImport.update({
   path: '/console/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppAgentsIndexRoute = AppAgentsIndexRouteImport.update({
+  id: '/agents/',
+  path: '/agents/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAgentsHistoryRoute = AppAgentsHistoryRouteImport.update({
+  id: '/agents/history',
+  path: '/agents/history',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppCustomersIndexRoute = AppCustomersIndexRouteImport.update({
   id: '/customers/',
   path: '/customers/',
@@ -544,6 +556,7 @@ export interface FileRoutesByFullPath {
   '/console/setup': typeof ConsoleSetupRoute
   '/console/sign-in': typeof ConsoleSignInRoute
   '/console/': typeof ConsoleIndexRoute
+  '/agents/history': typeof AppAgentsHistoryRoute
   '/customers/$customerId': typeof AppCustomersCustomerIdRoute
   '/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
@@ -556,6 +569,7 @@ export interface FileRoutesByFullPath {
   '/auth/google/done': typeof AuthGoogleDoneRoute
   '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
+  '/agents/': typeof AppAgentsIndexRoute
   '/customers/': typeof AppCustomersIndexRoute
   '/devices/': typeof AppDevicesIndexRoute
   '/invoices/': typeof AppInvoicesIndexRoute
@@ -623,6 +637,7 @@ export interface FileRoutesByTo {
   '/console/setup': typeof ConsoleSetupRoute
   '/console/sign-in': typeof ConsoleSignInRoute
   '/console': typeof ConsoleIndexRoute
+  '/agents/history': typeof AppAgentsHistoryRoute
   '/customers/$customerId': typeof AppCustomersCustomerIdRoute
   '/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
@@ -635,6 +650,7 @@ export interface FileRoutesByTo {
   '/auth/google/done': typeof AuthGoogleDoneRoute
   '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
+  '/agents': typeof AppAgentsIndexRoute
   '/customers': typeof AppCustomersIndexRoute
   '/devices': typeof AppDevicesIndexRoute
   '/invoices': typeof AppInvoicesIndexRoute
@@ -705,6 +721,7 @@ export interface FileRoutesById {
   '/console_/setup': typeof ConsoleSetupRoute
   '/console_/sign-in': typeof ConsoleSignInRoute
   '/console/': typeof ConsoleIndexRoute
+  '/_app/agents/history': typeof AppAgentsHistoryRoute
   '/_app/customers/$customerId': typeof AppCustomersCustomerIdRoute
   '/_app/devices/$deviceId': typeof AppDevicesDeviceIdRoute
   '/_app/documents/$documentId': typeof AppDocumentsDocumentIdRoute
@@ -717,6 +734,7 @@ export interface FileRoutesById {
   '/auth/google/done': typeof AuthGoogleDoneRoute
   '/i/$businessId/$invoiceId': typeof IBusinessIdInvoiceIdRoute
   '/quotes/$businessId/$quoteId': typeof QuotesBusinessIdQuoteIdRoute
+  '/_app/agents/': typeof AppAgentsIndexRoute
   '/_app/customers/': typeof AppCustomersIndexRoute
   '/_app/devices/': typeof AppDevicesIndexRoute
   '/_app/invoices/': typeof AppInvoicesIndexRoute
@@ -787,6 +805,7 @@ export interface FileRouteTypes {
     | '/console/setup'
     | '/console/sign-in'
     | '/console/'
+    | '/agents/history'
     | '/customers/$customerId'
     | '/devices/$deviceId'
     | '/documents/$documentId'
@@ -799,6 +818,7 @@ export interface FileRouteTypes {
     | '/auth/google/done'
     | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
+    | '/agents/'
     | '/customers/'
     | '/devices/'
     | '/invoices/'
@@ -866,6 +886,7 @@ export interface FileRouteTypes {
     | '/console/setup'
     | '/console/sign-in'
     | '/console'
+    | '/agents/history'
     | '/customers/$customerId'
     | '/devices/$deviceId'
     | '/documents/$documentId'
@@ -878,6 +899,7 @@ export interface FileRouteTypes {
     | '/auth/google/done'
     | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
+    | '/agents'
     | '/customers'
     | '/devices'
     | '/invoices'
@@ -947,6 +969,7 @@ export interface FileRouteTypes {
     | '/console_/setup'
     | '/console_/sign-in'
     | '/console/'
+    | '/_app/agents/history'
     | '/_app/customers/$customerId'
     | '/_app/devices/$deviceId'
     | '/_app/documents/$documentId'
@@ -959,6 +982,7 @@ export interface FileRouteTypes {
     | '/auth/google/done'
     | '/i/$businessId/$invoiceId'
     | '/quotes/$businessId/$quoteId'
+    | '/_app/agents/'
     | '/_app/customers/'
     | '/_app/devices/'
     | '/_app/invoices/'
@@ -1411,6 +1435,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleSignInRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/agents/': {
+      id: '/_app/agents/'
+      path: '/agents'
+      fullPath: '/agents/'
+      preLoaderRoute: typeof AppAgentsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/agents/history': {
+      id: '/_app/agents/history'
+      path: '/agents/history'
+      fullPath: '/agents/history'
+      preLoaderRoute: typeof AppAgentsHistoryRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/customers/': {
       id: '/_app/customers/'
       path: '/customers'
@@ -1579,6 +1617,7 @@ interface AppRouteChildren {
   AppTradeInsRoute: typeof AppTradeInsRoute
   AppTransfersRoute: typeof AppTransfersRoute
   AppWarrantiesRoute: typeof AppWarrantiesRoute
+  AppAgentsHistoryRoute: typeof AppAgentsHistoryRoute
   AppCustomersCustomerIdRoute: typeof AppCustomersCustomerIdRoute
   AppDevicesDeviceIdRoute: typeof AppDevicesDeviceIdRoute
   AppDocumentsDocumentIdRoute: typeof AppDocumentsDocumentIdRoute
@@ -1588,6 +1627,7 @@ interface AppRouteChildren {
   AppQuotesNewRoute: typeof AppQuotesNewRoute
   AppSettingsSectionRoute: typeof AppSettingsSectionRoute
   AppSuppliersSupplierIdRoute: typeof AppSuppliersSupplierIdRoute
+  AppAgentsIndexRoute: typeof AppAgentsIndexRoute
   AppCustomersIndexRoute: typeof AppCustomersIndexRoute
   AppDevicesIndexRoute: typeof AppDevicesIndexRoute
   AppInvoicesIndexRoute: typeof AppInvoicesIndexRoute
@@ -1623,6 +1663,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppTradeInsRoute: AppTradeInsRoute,
   AppTransfersRoute: AppTransfersRoute,
   AppWarrantiesRoute: AppWarrantiesRoute,
+  AppAgentsHistoryRoute: AppAgentsHistoryRoute,
   AppCustomersCustomerIdRoute: AppCustomersCustomerIdRoute,
   AppDevicesDeviceIdRoute: AppDevicesDeviceIdRoute,
   AppDocumentsDocumentIdRoute: AppDocumentsDocumentIdRoute,
@@ -1632,6 +1673,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppQuotesNewRoute: AppQuotesNewRoute,
   AppSettingsSectionRoute: AppSettingsSectionRoute,
   AppSuppliersSupplierIdRoute: AppSuppliersSupplierIdRoute,
+  AppAgentsIndexRoute: AppAgentsIndexRoute,
   AppCustomersIndexRoute: AppCustomersIndexRoute,
   AppDevicesIndexRoute: AppDevicesIndexRoute,
   AppInvoicesIndexRoute: AppInvoicesIndexRoute,

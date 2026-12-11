@@ -26,14 +26,25 @@ const iconTileSizes = {
 export function IconTile({
   className,
   size = "default",
+  tone = "muted",
   ...props
-}: ComponentProps<"span"> & { size?: keyof typeof iconTileSizes }) {
+}: ComponentProps<"span"> & {
+  size?: keyof typeof iconTileSizes
+  /**
+   * `colour`: a colour the person chose (an agent's), from the `--tile`
+   * and `--tile-ink` custom properties the caller sets.
+   */
+  tone?: "muted" | "colour"
+}) {
   return (
     <span
       data-slot="icon-tile"
       data-size={size}
       className={cn(
-        "flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground",
+        "flex shrink-0 items-center justify-center overflow-hidden rounded-lg",
+        tone === "colour"
+          ? "bg-(--tile) text-(--tile-ink)"
+          : "bg-muted text-muted-foreground",
         iconTileSizes[size],
         className
       )}

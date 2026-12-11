@@ -125,6 +125,10 @@ export const buttonVariants = cva(
           "justify-start border-transparent text-foreground hover:bg-accent focus-visible:bg-accent aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground data-pressed:bg-accent *:data-[slot=button-loading-indicator]:text-foreground",
         // One of a few answers to press (the checkout's quick cash amounts).
         choice: `${outlineSurface} text-foreground hover:bg-accent/50 aria-pressed:border-primary aria-pressed:bg-primary/10 *:data-[slot=button-loading-indicator]:text-foreground dark:hover:bg-input/64 dark:aria-pressed:bg-primary/25`,
+        // A colour to pick (an agent's colour): a filled circle from the
+        // `--swatch` and `--swatch-ink` the caller sets; the pressed one is ringed.
+        swatch:
+          "rounded-full bg-(--swatch) text-(--swatch-ink) before:rounded-full aria-pressed:ring-2 aria-pressed:ring-foreground aria-pressed:ring-offset-2 aria-pressed:ring-offset-background",
         // Register summary card that doubles as a pressed filter (aria-pressed).
         "summary-card": `${outlineSurface} flex-col items-stretch justify-start rounded-xl text-start whitespace-normal text-foreground before:rounded-[calc(var(--radius-xl)-1px)] hover:bg-accent/50 aria-pressed:border-primary aria-pressed:bg-primary/5 aria-pressed:ring-1 aria-pressed:ring-primary *:data-[slot=button-loading-indicator]:text-foreground dark:hover:bg-input/64 dark:aria-pressed:bg-primary/15`,
         // A sortable column heading: keeps the heading's own type and colour,

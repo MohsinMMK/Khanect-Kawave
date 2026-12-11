@@ -1,0 +1,131 @@
+import { queryOptions } from "@tanstack/react-query"
+
+import { ApiRequestError, apiRequest } from "@/lib/http"
+import { keys } from "@/lib/query-keys"
+import type { Job } from "@/lib/types"
+
+/**
+ * The shop's agents (`docs/api.md`, Agents). No AI is connected yet (owner
+ * decision, 12 Dec 2026): a sent message is saved and the server answers
+ * with one fixed reply. Every response shape the contract leaves open is
+ * read here and nowhere else.
+ */
+
+export type AgentModel = "fast" | "balanced" | "thorough"
+export type AgentTone = "friendly" | "short" | "formal"
+export type AgentArea = "sales" | "stock" | "purchases" | "money" | "team"
+
+export type Agent = {
+  id: string
+  name: string
+  job: string
+  /** One of `AGENT_COLOURS`, as `#RRGGBB`. */
+  colour: string
+  model: AgentModel
+  tone: AgentTone
+  can_read: AgentArea[]
+  instructions: string
+  always_know: string
+  enabled: boolean
+  is_default: boolean
+  position: number
+  version: number
+  archived_at: string | null
+}
+
+/** Who may use agents and how long chats are kept (`null`: forever). */
+export type AgentSettings = {
+  keep_days: 30 | 90 | null
+  allowed_roles: Job[]
+  version: number
+}
+
+export type AgentsOverview = {
+  agents: Agent[]
+  settings: AgentSettings
+  /** The person may add, change and switch off agents (`agents_manage`). */
+  can_manage: boolean
+}
+
+export type AgentChatSummary = {
+  id: string
+  agent_id: string
+  title: string
+  last_message_at: string
+  message_count: number
+  favourite: boolean
+}
+
+export type AgentChatPage = {
+  chats: AgentChatSummary[]
+  next_cursor: string | null
+}
+
+export type AgentMessage = {
+  id: string
+  role: "user" | "assistant"
+  text: string
+  created_at: string
+}
+
+export type AgentChatDetail = {
+  chat: AgentChatSummary
+  messages: AgentMessage[]
+}
+
+/** What Create agent and the agent's settings send. */
+export type AgentInput = {
+  name: string
+  job: string
+  colour: string
+  model: AgentModel
+  tone: AgentTone
+  can_read: AgentArea[]
+  instructions: string
+  always_know: string
+  enabled: boolean
+}
+
+export type AgentChatFilter = { agent: string; q: string }
+
+/**
+ * Agents are not on this server yet (404), or this person may not use them
+ * (403). Both leave the page calm instead of showing an error.
+ */
+export function agentsUnavailable(error: unknown): "missing" | "denied" | null {
+  if (!(error instanceof ApiRequestError)) return null
+  if (error.status === 404) return "missing"
+  if (error.status === 403) return "denied"
+  return null
+}
+
+/**
+ * Whether the app should leave Agents out for this person: only on a
+ * definite no from the server (a refusal, or a shop list without their job;
+ * the owner, who sets the list, is always on it), never while it loads or
+ * when the server is older.
+ */
+export function agentsHiddenFor(
+  query: { data?: AgentsOverview; error: unknown },
+  job: Job | undefined
+): boolean {
+  return (
+    agentsUnavailable(query.error) === "denied" ||
+    (!!query.data &&
+      job !== "owner" &&
+      !query.data.settings.allowed_roles.includes(job as Job))
+  )
+}
+
+export function fetchAgents(signal?: AbortSignal): Promise<AgentsOverview> {
+  return apiRequest<AgentsOverview>("GET", "/api/agents", { signal })
+}
+
+export const agentsQueryOptions = () =>
+  queryOptions({
+    queryKey: keys.agents,
+    queryFn: ({ signal }) => fetchAgents(signal),
+    // A missing or refused answer is final until the page is opened again.
+    retry: (count, error) => agentsUnavailable(error) === null && count < 2,
+    staleTime: 60_000,
+  })

@@ -1,0 +1,469 @@
+import { useId, useState } from "react"
+import { Add01Icon, ArrowDown01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+
+import { AppSelect } from "@/components/app-select"
+import { ErrorAlert } from "@/components/query-state"
+import { SegmentedChoice } from "@/components/segmented-choice"
+import {
+  SettingsGroup,
+  SettingsList,
+  SettingsListItem,
+  SettingsRow,
+} from "@/components/settings-rows"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Switch } from "@/components/ui/switch"
+import {
+  AgentCanReadField,
+  AgentInstructionsField,
+  AgentModelSegments,
+  AgentToneField,
+} from "@/features/agents/agent-fields"
+import { AgentMark } from "@/features/agents/agent-mark"
+import {
+  agentsQueryOptions,
+  agentsUnavailable,
+  clearAgentChats,
+  agentChatsKey,
+  saveAgentSettings,
+  storeAgentsAnswer,
+  updateAgent,
+  type Agent,
+  type AgentInput,
+  type AgentSettings,
+} from "@/features/agents/agents-api"
+import {
+  agentInput,
+  listedAgents,
+  MODEL_DETAILS,
+  ROLE_PRESETS,
+  rolePresetOf,
+} from "@/features/agents/agents-model"
+import { CreateAgentDialog } from "@/features/agents/create-agent-dialog"
+import { useAgentsMessages } from "@/features/agents/use-agents-messages"
+import { useT } from "@/lib/i18n/i18n"
+import { keys } from "@/lib/query-keys"
+import { toast } from "@/lib/toast"
+import { useBusinessMutation } from "@/lib/use-business-mutation"
+
+/**
+ * Settings › Agents (owner approval, 12 Dec 2026): each agent as a row with
+ * its on/off switch and, opened, its model, tone, instructions and what it
+ * reads; then Memory: how long chats stay, who may use agents, and Clear
+ * chat history. People who cannot manage agents see the rows read-only.
+ */
+export function SettingsAgentsSection() {
+  const ready = useAgentsMessages()
+  const t = useT()
+  const agents = useQuery(agentsQueryOptions())
+  const [creating, setCreating] = useState(false)
+
+  if (!ready || agents.isPending) {
+    return (
+      <div className="flex flex-col gap-2" aria-busy="true">
+        <Skeleton className="h-11" />
+        <Skeleton className="h-11" />
+        <Skeleton className="h-11" />
+      </div>
+    )
+  }
+  const unavailable = agentsUnavailable(agents.error)
+  if (unavailable) {
+    return (
+      <SettingsGroup
+        title={
+          unavailable === "missing"
+            ? t("agents.missing.title")
+            : t("agents.denied.title")
+        }
+        description={
+          unavailable === "missing"
+            ? t("agents.missing.text")
+            : t("agents.denied.text")
+        }
+      >
+        {null}
+      </SettingsGroup>
+    )
+  }
+  if (agents.isError) {
+    return (
+      <ErrorAlert
+        error={agents.error}
+        recovery={t("agents.failed")}
+        onRetry={() => void agents.refetch()}
+        isRetrying={agents.isFetching}
+        retryLabel={t("agents.retry")}
+      />
+    )
+  }
+
+  const overview = agents.data
+  const canManage = overview.can_manage
+  const list = listedAgents(overview)
+  return (
+    <>
+      <SettingsGroup
+        title={t("agents.settings.title")}
+        description={t("agents.settings.description")}
+        note={canManage ? undefined : t("agents.settings.readOnly")}
+        action={
+          canManage ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setCreating(true)}
+            >
+              <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
+              {t("agents.settings.newAgent")}
+            </Button>
+          ) : null
+        }
+      >
+        <SettingsList>
+          {list.map((agent) => (
+            <AgentRow key={agent.id} agent={agent} canManage={canManage} />
+          ))}
+        </SettingsList>
+      </SettingsGroup>
+      <MemoryGroup settings={overview.settings} canManage={canManage} />
+      {canManage ? (
+        <CreateAgentDialog
+          open={creating}
+          onOpenChange={setCreating}
+          agents={overview.agents}
+          onCreated={() => undefined}
+        />
+      ) : null}
+    </>
+  )
+}
+
+function AgentRow({ agent, canManage }: { agent: Agent; canManage: boolean }) {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const detailsId = useId()
+  const [open, setOpen] = useState(false)
+  const toggle = useBusinessMutation({
+    mutationFn: (enabled: boolean) =>
+      updateAgent(agent, { ...agentInput(agent), enabled }),
+    onSuccess: (saved) => storeAgentsAnswer(queryClient, { agent: saved }),
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.agents })
+      toast.error(t("agents.settings.failed"))
+    },
+  })
+  const summary = t(
+    agent.is_default ? "agents.summaryDefault" : "agents.summary",
+    {
+      model: t(MODEL_DETAILS[agent.model].label),
+      count: agent.can_read.length,
+    }
+  )
+  return (
+    <SettingsListItem
+      media={<AgentMark colour={agent.colour} size="drawer" />}
+      title={
+        <span className="flex items-center gap-2">
+          {agent.name}
+          {agent.enabled ? null : (
+            <Badge variant="outline" size="sm">
+              {t("agents.off")}
+            </Badge>
+          )}
+        </span>
+      }
+      description={summary}
+      actions={
+        <>
+          <Switch
+            aria-label={t("agents.settings.switch", { name: agent.name })}
+            checked={agent.enabled}
+            disabled={!canManage || toggle.isPending}
+            onCheckedChange={(enabled) => toggle.mutate(enabled)}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-expanded={open}
+            aria-controls={detailsId}
+            aria-label={t("agents.settings.details", { name: agent.name })}
+            onClick={() => setOpen((current) => !current)}
+          >
+            <HugeiconsIcon
+              icon={ArrowDown01Icon}
+              aria-hidden="true"
+              className={
+                open
+                  ? "rotate-180 transition-transform duration-(--duration-quick) ease-(--ease-standard) motion-reduce:transition-none"
+                  : "transition-transform duration-(--duration-quick) ease-(--ease-standard) motion-reduce:transition-none"
+              }
+            />
+          </Button>
+        </>
+      }
+      details={
+        open ? (
+          <div id={detailsId} className="pt-3">
+            {/* A save elsewhere (the switch, another person) starts it again. */}
+            <AgentDetails
+              key={agent.version}
+              agent={agent}
+              canManage={canManage}
+            />
+          </div>
+        ) : null
+      }
+    />
+  )
+}
+
+/** Model, tone, instructions and what it reads, saved together. */
+function AgentDetails({
+  agent,
+  canManage,
+}: {
+  agent: Agent
+  canManage: boolean
+}) {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const [draft, setDraft] = useState<AgentInput>(() => agentInput(agent))
+  const save = useBusinessMutation({
+    mutationFn: (input: AgentInput) => updateAgent(agent, input),
+    onSuccess: (saved) => {
+      storeAgentsAnswer(queryClient, { agent: saved })
+      toast.success(t("agents.settings.saved"))
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.agents })
+    },
+  })
+  const change = (patch: Partial<AgentInput>) =>
+    setDraft((current) => ({ ...current, ...patch }))
+  const dirty = JSON.stringify(draft) !== JSON.stringify(agentInput(agent))
+  const disabled = !canManage || save.isPending
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium">{t("agents.field.model")}</span>
+        {canManage ? (
+          <AgentModelSegments value={draft} onChange={change} />
+        ) : (
+          <span className="text-sm text-muted-foreground">
+            {t(MODEL_DETAILS[draft.model].label)}
+          </span>
+        )}
+      </div>
+      {canManage ? (
+        <div className="flex flex-col gap-2">
+          <span className="text-sm font-medium">{t("agents.field.tone")}</span>
+          <AgentToneField value={draft} onChange={change} />
+        </div>
+      ) : null}
+      <AgentInstructionsField
+        value={draft}
+        onChange={change}
+        disabled={disabled}
+      />
+      <AgentCanReadField
+        value={draft}
+        onChange={change}
+        disabled={disabled}
+        error={
+          draft.can_read.length === 0 ? t("agents.create.readRequired") : null
+        }
+      />
+      {save.isError ? (
+        <p role="alert" className="text-sm text-destructive-foreground">
+          {t("agents.settings.failed")}
+        </p>
+      ) : null}
+      {canManage ? (
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!dirty || save.isPending}
+            onClick={() => setDraft(agentInput(agent))}
+          >
+            {t("agents.sheet.cancel")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!dirty || save.isPending || draft.can_read.length === 0}
+            onClick={() => save.mutate(draft)}
+          >
+            {t("agents.settings.save")}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+const KEEP_OPTIONS = [
+  { value: "30", key: "agents.settings.keep30" },
+  { value: "90", key: "agents.settings.keep90" },
+  { value: "forever", key: "agents.settings.keepForever" },
+] as const
+
+function MemoryGroup({
+  settings,
+  canManage,
+}: {
+  settings: AgentSettings
+  canManage: boolean
+}) {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const [confirmClear, setConfirmClear] = useState(false)
+  const save = useBusinessMutation({
+    mutationFn: (next: Omit<AgentSettings, "version">) =>
+      saveAgentSettings(next, settings.version),
+    onSuccess: (saved) => {
+      storeAgentsAnswer(queryClient, { settings: saved })
+      toast.success(t("agents.settings.saved"))
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.agents })
+      toast.error(t("agents.settings.failed"))
+    },
+  })
+  const clear = useBusinessMutation({
+    mutationFn: clearAgentChats,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: agentChatsKey() })
+      toast.success(t("agents.settings.cleared"))
+      setConfirmClear(false)
+    },
+    onError: () => toast.error(t("agents.settings.failed")),
+  })
+  const keepValue =
+    settings.keep_days === null ? "forever" : String(settings.keep_days)
+  const preset = rolePresetOf(settings.allowed_roles)
+  const presetOptions = ROLE_PRESETS.map((entry) => ({
+    value: entry.id,
+    label: t(entry.label),
+  }))
+  if (preset === "custom") {
+    presetOptions.push({
+      value: "custom",
+      label: t("agents.settings.whoCustom"),
+    })
+  }
+  const disabled = !canManage || save.isPending
+  return (
+    <SettingsGroup
+      title={t("agents.settings.memory")}
+      description={t("agents.settings.memoryText")}
+    >
+      <SettingsRow label={t("agents.settings.keep")}>
+        {canManage ? (
+          <SegmentedChoice
+            label={t("agents.settings.keep")}
+            value={keepValue}
+            options={KEEP_OPTIONS.map((option) => ({
+              value: option.value,
+              text: t(option.key),
+            }))}
+            onValueChange={(value) =>
+              save.mutate({
+                keep_days:
+                  value === "forever" ? null : (Number(value) as 30 | 90),
+                allowed_roles: settings.allowed_roles,
+              })
+            }
+          />
+        ) : (
+          <span className="text-sm text-muted-foreground">
+            {t(KEEP_OPTIONS.find((option) => option.value === keepValue)!.key)}
+          </span>
+        )}
+      </SettingsRow>
+      <SettingsRow
+        label={t("agents.settings.who")}
+        htmlFor="agent-settings-who"
+        control="compact"
+      >
+        <AppSelect
+          id="agent-settings-who"
+          value={preset}
+          disabled={disabled}
+          placeholder={t("agents.settings.whoCustom")}
+          options={presetOptions}
+          onChange={(value) => {
+            const chosen = ROLE_PRESETS.find((entry) => entry.id === value)
+            if (!chosen) return
+            save.mutate({
+              keep_days: settings.keep_days,
+              allowed_roles: [...chosen.roles],
+            })
+          }}
+        />
+      </SettingsRow>
+      {canManage ? (
+        <SettingsRow
+          label={t("agents.settings.clear")}
+          description={t("agents.settings.clearText")}
+        >
+          <Button
+            type="button"
+            variant="destructive-outline"
+            size="sm"
+            className="self-start"
+            onClick={() => setConfirmClear(true)}
+          >
+            {t("agents.settings.clearButton")}
+          </Button>
+        </SettingsRow>
+      ) : null}
+      <AlertDialog
+        open={confirmClear}
+        onOpenChange={(open) => {
+          if (!clear.isPending) setConfirmClear(open)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("agents.settings.clearTitle")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("agents.settings.clearConfirmText")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={clear.isPending}>
+              {t("agents.sheet.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={clear.isPending}
+              onClick={() => clear.mutate()}
+            >
+              {t("agents.settings.clearConfirm")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </SettingsGroup>
+  )
+}

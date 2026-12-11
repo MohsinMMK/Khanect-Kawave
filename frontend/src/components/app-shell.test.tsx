@@ -139,6 +139,32 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   },
 }))
 
+// What GET /api/agents answers; by default agents are not on the server yet.
+const agentsMock = vi.hoisted(() => ({
+  answer: null as null | (() => Promise<unknown>),
+}))
+
+vi.mock("@/features/agents/agents-access", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/features/agents/agents-access")>()
+  const { ApiRequestError } =
+    await vi.importActual<typeof import("@/lib/http")>("@/lib/http")
+  return {
+    ...actual,
+    agentsQueryOptions: () => ({
+      ...actual.agentsQueryOptions(),
+      queryFn: () =>
+        agentsMock.answer
+          ? agentsMock.answer()
+          : Promise.reject(new ApiRequestError("Not found", 404, "not_found")),
+    }),
+  }
+})
+
+afterEach(() => {
+  agentsMock.answer = null
+})
+
 const managedIdentity: NonNullable<AuthUser["identity"]> = {
   kind: "managed",
   email: "owner@example.test",
@@ -2493,6 +2519,59 @@ describe("AppShell sidebar customization", () => {
       within(home).queryByRole("link", { name: "Dashboard" })
     ).not.toBeInTheDocument()
     expect(savedMemory().hiddenRows).toEqual(["page:/dashboard"])
+  })
+
+  it("lists Agents after Dashboard with a New badge, hidden while Agents is open", async () => {
+    setViewport(1024)
+    renderShell({ role: "owner", path: "/" })
+    const home = await screen.findByRole("navigation", { name: "Home" })
+    const links = within(home)
+      .getAllByRole("link")
+      .map((link) => link.textContent)
+    expect(links.indexOf("Agents New")).toBe(links.indexOf("Dashboard") + 1)
+    expect(
+      within(home).getByRole("link", { name: "Agents New" })
+    ).toHaveAttribute("href", "/agents")
+
+    cleanup()
+    renderShell({ role: "owner", path: "/agents" })
+    const open = await screen.findByRole("navigation", { name: "Home" })
+    expect(within(open).getByRole("link", { name: "Agents" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
+    expect(within(open).queryByText("New")).toBeNull()
+  })
+
+  it("leaves Agents out for a job the shop has not let use them", async () => {
+    setViewport(1024)
+    agentsMock.answer = async () => ({
+      agents: [],
+      settings: { keep_days: 90, allowed_roles: ["owner"], version: 1 },
+      can_manage: false,
+    })
+    renderShell({ role: "cashier", path: "/" })
+    const home = await screen.findByRole("navigation", { name: "Home" })
+    await waitFor(() =>
+      expect(within(home).queryByRole("link", { name: /Agents/ })).toBeNull()
+    )
+
+    cleanup()
+    agentsMock.answer = async () => ({
+      agents: [],
+      settings: {
+        keep_days: 90,
+        allowed_roles: ["owner", "cashier"],
+        version: 1,
+      },
+      can_manage: false,
+    })
+    renderShell({ role: "cashier", path: "/" })
+    expect(
+      await within(
+        await screen.findByRole("navigation", { name: "Home" })
+      ).findByRole("link", { name: "Agents New" })
+    ).toBeInTheDocument()
   })
 
   it("offers Hide on no rail icon, Home or Settings row", async () => {

@@ -26,6 +26,7 @@ import {
   ViewOffIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -478,6 +479,14 @@ export function AppSidebar({
             {label}
             {waiting ? <AttentionText /> : null}
           </span>
+          {/* A new page says so until it is the one on screen. */}
+          {/* The space keeps the name "Agents New", not "AgentsNew". */}
+          {item.badge === "new" && !active ? " " : null}
+          {item.badge === "new" && !active ? (
+            <Badge variant="new" size="sm" className="ms-auto">
+              {t("nav.badgeNew")}
+            </Badge>
+          ) : null}
         </SidebarMenuButton>
         {waiting ? <NavAttentionDot placement="row" /> : null}
       </>
