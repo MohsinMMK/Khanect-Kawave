@@ -54,6 +54,7 @@ import {
   InvoiceMoreItems,
   InvoiceSections,
 } from "./invoice-side-panel"
+import { invoiceStepState } from "./invoice-register-step"
 import { useDuplicateInvoiceDraft } from "./use-duplicate-invoice"
 
 /** The search values that keep a record open, compared as one string. */
@@ -116,6 +117,7 @@ export function InvoicePeek({
       void navigate({
         to: "/documents/$documentId",
         params: { documentId: id },
+        state: invoiceStepState(ids),
       }),
   })
   const open = Boolean(documentId)

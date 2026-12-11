@@ -101,10 +101,11 @@ export function CustomerInvoice({
   // Frozen at issue (0079); absent → the paper renders exactly as before.
   const frozen = document.render_document?.issuer_presentation
   const presentation = frozenPaperPresentation(frozen, logoSrc)
-  // A look frozen with the invoice (template v2) draws the new paper; the
-  // simple receipt and invoices without one keep this paper unchanged.
+  // A look frozen with the invoice (template v2) draws the new paper, as
+  // the PDF does whatever the Simple/Detailed choice; invoices without one
+  // keep this paper unchanged.
   const appearance = frozenDocumentAppearance(document)
-  if (appearance && template === "detailed")
+  if (appearance)
     return (
       <InvoiceLookPaper
         document={document}

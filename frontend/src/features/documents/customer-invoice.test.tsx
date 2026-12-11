@@ -61,7 +61,7 @@ describe("CustomerInvoice status", () => {
 describe("CustomerInvoice with its own look (template v2)", () => {
   const look = {
     layout: "split" as const,
-    accent: "#0e7490",
+    accent: "#005f7a",
     spacing: "tight" as const,
     show_logo: true,
     show_line_details: true,
@@ -97,13 +97,15 @@ describe("CustomerInvoice with its own look (template v2)", () => {
     expect(screen.getByText("Phones and setup")).toBeInTheDocument()
     expect(screen.getByText("Invoice no.")).toBeInTheDocument()
     expect(screen.getByText("Bill to")).toBeInTheDocument()
-    expect(screen.getByText("Balance due")).toBeInTheDocument()
+    // Like the PDF, the new paper never prints Paid or a balance.
+    expect(screen.queryByText("Balance due")).not.toBeInTheDocument()
+    expect(screen.queryByText("Paid")).not.toBeInTheDocument()
     expect(screen.queryByText("Payment summary")).not.toBeInTheDocument()
     // Discount is off and zero, so it is not printed.
     expect(screen.queryByText("Discount")).not.toBeInTheDocument()
   })
 
-  it("ignores an accent outside the allow-list and keeps the simple receipt", () => {
+  it("ignores an accent outside the allow-list, and Simple does not change the new paper", () => {
     const { container, rerender } = render(
       <CustomerInvoice
         document={invoice({ appearance: { ...look, accent: "red" } })}
@@ -121,7 +123,7 @@ describe("CustomerInvoice with its own look (template v2)", () => {
         template="simple"
       />
     )
-    expect(container.querySelector("[data-template='2']")).toBeNull()
+    expect(container.querySelector("[data-template='2']")).not.toBeNull()
   })
 
   it("still prints Cancelled on the new paper", () => {

@@ -44,6 +44,10 @@ export function LookPaper({
   appearance,
   headingLevel = 2,
   items,
+  editing = false,
+  titleField,
+  billToField,
+  termsField,
 }: {
   model: LookPaperModel
   appearance: DocumentAppearance
@@ -51,12 +55,24 @@ export function LookPaper({
   headingLevel?: 1 | 2 | 3
   /** Replaces the printed items table, for editing lines on the paper. */
   items?: ReactNode
+  /**
+   * A draft edited on the paper: the sheet follows the app's theme so its
+   * fields read in dark mode, and the field slots below replace the text.
+   */
+  editing?: boolean
+  /** Replaces the subtitle with the title field. */
+  titleField?: ReactNode
+  /** Replaces the Bill to block with the customer field. */
+  billToField?: ReactNode
+  /** Replaces the terms text while the Terms switch is on. */
+  termsField?: ReactNode
 }) {
   const Title = `h${headingLevel}` as "h1" | "h2" | "h3"
   const totals = visibleTotals(model.totals, appearance.show_discount)
   const sections = [
-    appearance.show_terms && model.terms
-      ? { key: "terms", label: "Terms", text: model.terms }
+    ...(model.references ?? []),
+    appearance.show_terms && (model.terms || termsField)
+      ? { key: "terms", label: "Terms", text: model.terms ?? "" }
       : null,
     ...(model.extraSections ?? []),
     model.paymentDetails
@@ -78,11 +94,14 @@ export function LookPaper({
       data-layout={appearance.layout}
       data-spacing={appearance.spacing}
       data-accent={accentName(appearance.accent)}
+      data-editing={editing ? "" : undefined}
     >
       <header className="doc-paper-head">
         <div className="doc-paper-title">
           <Title>{model.heading}</Title>
-          {model.subtitle ? (
+          {titleField ? (
+            <div className="doc-paper-subtitle">{titleField}</div>
+          ) : model.subtitle ? (
             <p className="doc-paper-subtitle" dir="auto">
               {model.subtitle}
             </p>
@@ -114,7 +133,11 @@ export function LookPaper({
       </dl>
       <div className="doc-paper-parties">
         <Party party={model.from} />
-        <Party party={model.billTo} />
+        {billToField ? (
+          <div className="doc-paper-party">{billToField}</div>
+        ) : (
+          <Party party={model.billTo} />
+        )}
       </div>
       <p className="doc-paper-headline" dir="ltr">
         {model.headline}
@@ -199,9 +222,13 @@ export function LookPaper({
           aria-label={section.label}
         >
           <p className="doc-paper-label">{section.label}</p>
-          <p dir="auto" className="whitespace-pre-line">
-            {section.text}
-          </p>
+          {section.key === "terms" && termsField ? (
+            termsField
+          ) : (
+            <p dir="auto" className="whitespace-pre-line">
+              {section.text}
+            </p>
+          )}
         </section>
       ))}
       {model.notes?.map((note) => (

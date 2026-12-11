@@ -3,13 +3,14 @@ import { customerContactFacts } from "@/features/sales-documents/customer-contac
 import type { PaperPresentation } from "@/features/sales-documents/document-branding"
 import {
   invoiceHeadline,
+  termsText,
   type LookPaperModel,
   type LookPaperParty,
   type LookPaperTotal,
 } from "@/features/sales-documents/look-paper-model"
 import { invoiceTotals } from "@/features/sales/invoice-totals"
 import { isCancelledDocument } from "@/lib/document-status"
-import { formatMoney, moneyEqual, plainPercent, sumMoney } from "@/lib/money"
+import { plainPercent } from "@/lib/money"
 import type { DocumentIdentity } from "@/lib/render-document"
 import { formatBusinessDate, formatShopDay } from "@/lib/shop-time"
 import { staffLabel } from "@/lib/staff-labels"
@@ -17,7 +18,6 @@ import type { DocumentView } from "@/lib/types"
 import {
   invoiceCustomerName,
   invoiceIssuerName,
-  invoiceRecordedAccount,
   invoiceTaxNote,
   orderServiceText,
 } from "./invoice-labels"
@@ -53,9 +53,8 @@ function issuedLabel(document: DocumentView): string {
 
 /**
  * The v2 paper's facts for a posted sale: frozen issuer, customer, terms,
- * amounts and presentation only. Paid and Balance due are the amounts
- * recorded at sale, as on the original paper and the PDF; later payments
- * show on the invoice page, not on paper.
+ * amounts and presentation only. Like the PDF's template v2, it never
+ * prints Paid or a balance: payments show on the invoice page, not paper.
  */
 export function invoiceLookModel({
   document,
@@ -75,12 +74,6 @@ export function invoiceLookModel({
   const termsDays = snapshot?.terms.payment_terms_days ?? null
   const dueLabel = dueOn ? formatBusinessDate(dueOn) : null
   const issuer = invoiceIssuerName(document, shopName)
-  const paid = sumMoney(
-    document.settlements
-      .filter((item) => item.method !== "on_account")
-      .map((item) => item.amount)
-  )
-  const onAccount = invoiceRecordedAccount(document)
   const rows: LookPaperTotal[] = [
     { key: "subtotal", label: "Subtotal", value: totals.subtotal },
     {
@@ -102,8 +95,6 @@ export function invoiceLookModel({
       : []),
     ...(totals.tip ? [{ key: "tip", label: "Tip", value: totals.tip }] : []),
     { key: "total", label: "Total", value: totals.total, strong: true },
-    { key: "paid", label: "Paid", value: paid },
-    { key: "balance", label: "Balance due", value: onAccount },
   ]
   const meta: LookPaperModel["meta"] = [
     { key: "number", label: "Invoice no.", value: number },
@@ -127,25 +118,31 @@ export function invoiceLookModel({
           },
         ]
       : []),
-    ...(snapshot?.accepted_offer?.customer_reference
-      ? [
-          {
-            key: "order-number",
-            label: "Your order no.",
-            value: snapshot.accepted_offer.customer_reference,
-          },
-        ]
-      : []),
-    ...(snapshot?.presentation?.customer_reference
-      ? [
-          {
-            key: "reference",
-            label: "Your reference",
-            value: snapshot.presentation.customer_reference,
-          },
-        ]
-      : []),
   ]
+  // Customer references and notes: always printed, as the PDF's References.
+  const references = [
+    snapshot?.accepted_offer?.customer_reference
+      ? {
+          key: "order-number",
+          label: "Your order no.",
+          text: snapshot.accepted_offer.customer_reference,
+        }
+      : null,
+    snapshot?.presentation?.customer_reference
+      ? {
+          key: "reference",
+          label: "Your reference",
+          text: snapshot.presentation.customer_reference,
+        }
+      : null,
+    snapshot?.presentation?.customer_notes
+      ? {
+          key: "notes",
+          label: "Notes",
+          text: snapshot.presentation.customer_notes,
+        }
+      : null,
+  ].filter((item) => item !== null)
   const cancelled = isCancelledDocument(document)
   return {
     heading: "Invoice",
@@ -160,11 +157,8 @@ export function invoiceLookModel({
       invoiceCustomerName(document, partyName),
       snapshot?.customer
     ),
-    // Paid in full at the sale: the total, marked paid; otherwise what was
-    // left on account and when it falls due.
-    headline: moneyEqual(onAccount, "0.00")
-      ? `${formatMoney(totals.total)}, paid`
-      : invoiceHeadline(onAccount, dueLabel),
+    // The total and, when set, its due date; never a live balance.
+    headline: invoiceHeadline(totals.total, dueLabel),
     status: cancelled
       ? "Cancelled"
       : document.status !== "posted"
@@ -174,22 +168,15 @@ export function invoiceLookModel({
     rows: invoicePaperRows(document),
     emptyText: "No item lines recorded.",
     totals: rows,
-    terms: snapshot?.accepted_offer?.offered_terms ?? null,
-    extraSections: snapshot?.presentation?.customer_notes
-      ? [
-          {
-            key: "notes",
-            label: "Notes",
-            text: snapshot.presentation.customer_notes,
-          },
-        ]
-      : [],
+    references,
+    // Payment days print in Terms only when the Due row does not hold them.
+    terms: termsText(
+      snapshot?.accepted_offer?.offered_terms,
+      dueLabel ? null : termsDays
+    ),
     paymentDetails: presentation?.paymentDetails,
     returnPolicy: presentation?.returnPolicy,
-    notes: [
-      "Paid and balance are as recorded at sale.",
-      invoiceTaxNote(document),
-    ],
+    notes: [invoiceTaxNote(document)],
     footerText: presentation?.footerText,
     signature: null,
   }

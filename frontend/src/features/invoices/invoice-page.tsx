@@ -41,7 +41,7 @@ import { PrintSettingsNotice } from "./print-settings-notice"
 export function InvoicePage({ document }: { document: DocumentView }) {
   // A sale opens as a document canvas; a return keeps the record page.
   if (document.doc_type === "sale")
-    return <InvoiceCanvasPage document={document} />
+    return <InvoiceCanvasPage key={document.id} document={document} />
   return <ReturnRecordPage document={document} />
 }
 

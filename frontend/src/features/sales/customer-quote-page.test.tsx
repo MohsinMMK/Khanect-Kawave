@@ -230,7 +230,7 @@ describe("CustomerQuotePage", () => {
         customerQuote({
           appearance: {
             layout: "classic",
-            accent: "#0e7490",
+            accent: "#005f7a",
             spacing: "roomy",
             show_logo: true,
             show_line_details: true,

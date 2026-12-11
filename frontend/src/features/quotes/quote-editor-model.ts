@@ -9,6 +9,10 @@ import {
 } from "@/features/sales-documents/use-item-lookup"
 import type { PaperItemRow } from "@/features/sales-documents/paper-parts"
 import {
+  readDocumentAppearance,
+  type DocumentAppearance,
+} from "@/features/sales-documents/document-look"
+import {
   addMoney,
   addQuantity,
   displayQuantity,
@@ -68,6 +72,16 @@ export type QuoteEditorDraft = {
   valid_until: string | null
   terms: string | null
   customer_reference: string | null
+  /**
+   * The quote's own title ("Office phones refresh"). Null until it is typed
+   * or the server sends one; an emptied title is sent as "".
+   */
+  title: string | null
+  /**
+   * The draft's own look. Null follows the shop default; the Design panel
+   * sets it on the first change.
+   */
+  appearance: DocumentAppearance | null
   lines: EditorLine[]
 }
 
@@ -80,6 +94,9 @@ export type QuoteDraftPayload = {
   valid_until: string | null
   terms: string | null
   customer_reference: string | null
+  /** Sent only once set, so older drafts save exactly as before. */
+  title?: string
+  appearance?: DocumentAppearance
   lines: SalesWorkLineWrite[]
 }
 
@@ -107,6 +124,8 @@ export function emptyEditorDraft(
     valid_until: null,
     terms: null,
     customer_reference: null,
+    title: null,
+    appearance: null,
     lines: [],
   }
 }
@@ -120,6 +139,8 @@ export function editorDraftFromWork(work: SalesWorkItem): QuoteEditorDraft {
     valid_until: work.valid_until ?? null,
     terms: work.terms ?? null,
     customer_reference: work.customer_reference ?? null,
+    title: work.title ?? null,
+    appearance: readDocumentAppearance(work.appearance),
     lines: work.lines.map((line) => ({
       local_id: line.id,
       id: line.id,
@@ -161,6 +182,8 @@ export function quoteDraftPayload(draft: QuoteEditorDraft): QuoteDraftPayload {
     valid_until: draft.valid_until,
     terms: draft.terms,
     customer_reference: draft.customer_reference,
+    ...(draft.title !== null ? { title: draft.title } : {}),
+    ...(draft.appearance ? { appearance: draft.appearance } : {}),
     lines: draft.lines.map((line) => ({
       ...(line.id ? { id: line.id } : {}),
       kind: line.kind,

@@ -27,6 +27,10 @@ import {
   type FulfillmentWorkspace,
 } from "@/lib/types"
 import { InvoicePage } from "./invoice-page"
+import {
+  invoiceStepState,
+  type InvoiceStepState,
+} from "./invoice-register-step"
 
 const authMock = vi.hoisted(() => ({ user: null as AuthUser | null }))
 vi.mock("@/lib/auth", () => ({
@@ -222,10 +226,13 @@ function show({
   document = sale(),
   user = owner(),
   fulfillment = startingWorkspace,
+  step,
 }: {
   document?: DocumentView
   user?: AuthUser
   fulfillment?: FulfillmentWorkspace
+  /** Opened from the register with these rows, in order. */
+  step?: string[]
 } = {}) {
   authMock.user = user
   shownDocument = document
@@ -262,7 +269,14 @@ function show({
       initialEntries: [`/documents/${document.id}`],
     }),
   })
-  return render(<RouterProvider router={router} />)
+  if (step)
+    void router.navigate({
+      to: "/documents/$documentId",
+      params: { documentId: document.id },
+      state: invoiceStepState(step),
+      replace: true,
+    })
+  return { ...render(<RouterProvider router={router} />), router }
 }
 
 afterEach(() => {
@@ -320,6 +334,25 @@ describe("InvoicePage", () => {
     expect(
       screen.queryByRole("complementary", { name: "Invoice details" })
     ).toBeNull()
+  })
+
+  it("steps to the previous and next invoice when opened from the register", async () => {
+    stubApi([receivable("100.00")])
+    const user = userEvent.setup()
+    const id = sale().id
+    const { router } = show({ step: ["doc-before", id, "doc-after"] })
+    const previous = await screen.findByRole("button", { name: "Previous" })
+    const next = screen.getByRole("button", { name: "Next" })
+    expect(previous).toBeEnabled()
+    expect(next).toBeEnabled()
+    await user.click(next)
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/documents/doc-after")
+    )
+    // The step replaces the page, carrying the register's rows along.
+    expect(
+      (router.state.location.state as InvoiceStepState).invoiceIds
+    ).toEqual(["doc-before", id, "doc-after"])
   })
 
   it("links the invoice to its quote and names who made it when sent", async () => {

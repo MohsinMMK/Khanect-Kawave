@@ -27,12 +27,15 @@ export function AutosaveIndicator({
   status,
   onRetry,
   onReview,
+  savedText,
 }: {
   status: AutosaveStatus
   onRetry?: () => void
   onReview?: () => void
+  /** Replaces "Saved", such as "Saved as you type" on a document canvas. */
+  savedText?: string
 }) {
-  const text = STATUS_TEXT[status]
+  const text = status === "saved" && savedText ? savedText : STATUS_TEXT[status]
   const action =
     status === "failed" && onRetry
       ? { label: "Try again", onClick: onRetry }

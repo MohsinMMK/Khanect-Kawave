@@ -40,6 +40,11 @@ export type LookPaperModel = {
   rows: readonly PaperItemRow[]
   emptyText: string
   totals: readonly LookPaperTotal[]
+  /**
+   * Customer reference, notes and other frozen references: always printed,
+   * before Terms, as the PDF's References section.
+   */
+  references?: readonly { key: string; label: string; text: string }[]
   terms?: string | null
   /** Further printed sections after Terms, such as the customer's notes. */
   extraSections?: readonly { key: string; label: string; text: string }[]
@@ -62,6 +67,23 @@ export function quoteHeadline(total: string, validUntilLabel: string | null) {
   return validUntilLabel
     ? `${formatMoney(total)}, valid until ${validUntilLabel}`
     : formatMoney(total)
+}
+
+/**
+ * The Terms section: the offered terms, then the payment days, as the PDF's
+ * template v2 prints them (never the validity, which has its own row).
+ */
+export function termsText(
+  terms: string | null | undefined,
+  paymentTermsDays: number | null | undefined
+): string | null {
+  const parts = [
+    terms?.trim() || null,
+    paymentTermsDays !== null && paymentTermsDays !== undefined
+      ? `Payment terms: ${paymentTermsDays} days.`
+      : null,
+  ].filter(Boolean)
+  return parts.length ? parts.join("\n") : null
 }
 
 /** Totals: a zero discount row hides when the Discount switch is off. */

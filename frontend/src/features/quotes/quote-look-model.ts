@@ -2,12 +2,13 @@ import type { PaperPresentation } from "@/features/sales-documents/document-bran
 import { frozenDocumentTitle } from "@/features/sales-documents/document-look"
 import {
   quoteHeadline,
+  termsText,
   type LookPaperModel,
   type LookPaperParty,
 } from "@/features/sales-documents/look-paper-model"
 import type { PaperItemRow } from "@/features/sales-documents/paper-parts"
 import type { QuoteParty, QuoteRevision } from "@/lib/quote-approval"
-import { formatShopDay } from "@/lib/shop-time"
+import { formatBusinessDate, formatShopDay } from "@/lib/shop-time"
 
 export type QuotePaperSource = Pick<
   QuoteRevision,
@@ -42,15 +43,33 @@ function partyOf(
   }
 }
 
+const readText = (value: unknown) =>
+  typeof value === "string" && value.trim() ? value.trim() : null
+
+/** A frozen fact of the version: beside it, in its snapshot or render. */
+function frozenFact(quote: QuotePaperSource, key: string): string | null {
+  const from = (source: unknown) =>
+    source && typeof source === "object"
+      ? readText((source as Record<string, unknown>)[key])
+      : null
+  return (
+    from(quote) ?? from(quote.snapshot) ?? from(quote.render_document) ?? null
+  )
+}
+
 /**
- * Who signs for the shop: the name frozen with the version, when the
- * server sends one (`signer_name` beside or inside the snapshot).
+ * Who signs for the shop: `prepared_by`, the quote creator's display name
+ * the server froze with the version (0136); never a login name or email.
  */
 function signerName(quote: QuotePaperSource): string | null {
-  const read = (value: unknown) =>
-    typeof value === "string" && value.trim() ? value.trim() : null
-  const render = quote.render_document as { signer_name?: unknown } | undefined
-  return read(quote.signer_name) ?? read(render?.signer_name)
+  return frozenFact(quote, "prepared_by") ?? frozenFact(quote, "signer_name")
+}
+
+/** A frozen shop date (`YYYY-MM-DD`) as the paper prints it. */
+function shopDate(value: string | null): string | null {
+  return value && /^\d{4}-\d{2}-\d{2}/.test(value)
+    ? formatBusinessDate(value.slice(0, 10))
+    : null
 }
 
 /** The v2 paper's facts for one frozen quote version. */
@@ -60,7 +79,14 @@ export function quoteLookModel(
 ): LookPaperModel {
   const { snapshot } = quote
   const number = `${snapshot.quote_number} · v${quote.revision_number}`
-  const validUntil = formatShopDay(quote.expires_at, null)
+  // The shop dates frozen with the version (0136); older versions fall back
+  // to their issue and expiry instants.
+  const validUntil =
+    shopDate(frozenFact(quote, "valid_until")) ??
+    formatShopDay(quote.expires_at, null)
+  const issuedOn =
+    shopDate(frozenFact(quote, "issued_on")) ??
+    (quote.issued_at ? formatShopDay(quote.issued_at) : null)
   const rows: PaperItemRow[] = snapshot.lines.map((line) => ({
     key: line.line_no,
     title: line.description,
@@ -78,37 +104,22 @@ export function quoteLookModel(
     logoSrc: presentation?.logoSrc,
     meta: [
       { key: "number", label: "Quote no.", value: number },
-      ...(quote.issued_at
-        ? [
-            {
-              key: "issued",
-              label: "Issued",
-              value: formatShopDay(quote.issued_at),
-            },
-          ]
+      ...(issuedOn
+        ? [{ key: "issued", label: "Issued", value: issuedOn }]
         : []),
       ...(validUntil
         ? [{ key: "valid", label: "Valid until", value: validUntil }]
         : []),
-      ...(snapshot.payment_terms_days !== null
-        ? [
-            {
-              key: "terms-days",
-              label: "Payment terms",
-              value: `${snapshot.payment_terms_days} days`,
-            },
-          ]
-        : []),
-      ...(snapshot.customer_reference
-        ? [
-            {
-              key: "reference",
-              label: "Your order no.",
-              value: snapshot.customer_reference,
-            },
-          ]
-        : []),
     ],
+    references: snapshot.customer_reference
+      ? [
+          {
+            key: "reference",
+            label: "Your order no.",
+            text: snapshot.customer_reference,
+          },
+        ]
+      : [],
     from: partyOf("From", snapshot.business, shop),
     billTo: partyOf("Prepared for", snapshot.customer, "Walk-in customer"),
     headline: quoteHeadline(snapshot.net, validUntil),
@@ -125,7 +136,7 @@ export function quoteLookModel(
       },
       { key: "total", label: "Total", value: snapshot.net, strong: true },
     ],
-    terms: snapshot.terms,
+    terms: termsText(snapshot.terms, snapshot.payment_terms_days),
     paymentDetails: presentation?.paymentDetails,
     returnPolicy: presentation?.returnPolicy,
     notes: [

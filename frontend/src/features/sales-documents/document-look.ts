@@ -18,7 +18,7 @@ export type DocumentSpacing = (typeof DOCUMENT_SPACINGS)[number]
  */
 export const DOCUMENT_ACCENTS = [
   { value: "#171717", label: "Ink" },
-  { value: "#0e7490", label: "Cyan" },
+  { value: "#005f7a", label: "Cyan" },
   { value: "#2a6fdb", label: "Blue" },
   { value: "#1f8a5b", label: "Green" },
   { value: "#b03060", label: "Rose" },

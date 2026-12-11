@@ -47,6 +47,7 @@ import {
   InvoicePreview,
   PanelActivity,
 } from "./invoice-side-panel"
+import { useInvoiceStep } from "./invoice-register-step"
 import { calendarDaysBetween } from "./invoice-terms"
 
 /** "Due in 30 days", "Due today" or "Overdue by 4 days"; null when paid. */
@@ -94,6 +95,7 @@ export function InvoiceCanvasPage({ document }: { document: DocumentView }) {
     void navigate({ to: "/invoices" })
   })
   const gates = useInvoiceActionGates(document.id, undefined)
+  const step = useInvoiceStep(document.id)
   const { payment } = gates
   const cancelled = isCancelledDocument(shown)
   const total = shown.render_document?.amounts.total ?? null
@@ -287,7 +289,7 @@ export function InvoiceCanvasPage({ document }: { document: DocumentView }) {
         status={status}
         amount={total ? formatMoney(total) : null}
         onClose={goBack}
-        step={null}
+        step={step}
         notice={<StaleRecordAlert query={query} noun="invoice" />}
         actions={
           <>

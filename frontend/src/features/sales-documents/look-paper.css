@@ -21,7 +21,7 @@
 }
 /* The accent allow-list (document-look.ts); the server accepts the same. */
 .doc-paper[data-accent="cyan"] {
-  --doc-accent: #0e7490;
+  --doc-accent: #005f7a;
 }
 .doc-paper[data-accent="blue"] {
   --doc-accent: #2a6fdb;
@@ -123,12 +123,12 @@
 .doc-paper-items {
   border-top: 1.5pt solid var(--doc-ink);
 }
-.doc-paper-items table {
+.doc-paper-items > table {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
 }
-.doc-paper-items th {
+.doc-paper-items > table th {
   font-size: 8pt;
   font-weight: 400;
   color: var(--doc-muted);
@@ -136,24 +136,24 @@
   padding-block: 2mm;
   border-bottom: 1px solid var(--doc-line);
 }
-.doc-paper-items td {
+.doc-paper-items > table td {
   text-align: end;
   vertical-align: top;
   padding-block: 2mm;
   font-variant-numeric: tabular-nums;
 }
-.doc-paper-items :is(th, td):first-child {
+.doc-paper-items > table :is(th, td):first-child {
   text-align: start;
   width: auto;
 }
-.doc-paper-items :is(th, td):nth-child(2) {
+.doc-paper-items > table :is(th, td):nth-child(2) {
   width: 12mm;
 }
-.doc-paper-items :is(th, td):nth-child(3),
-.doc-paper-items :is(th, td):nth-child(4) {
+.doc-paper-items > table :is(th, td):nth-child(3),
+.doc-paper-items > table :is(th, td):nth-child(4) {
   width: 26mm;
 }
-.doc-paper-items tbody tr:last-child td {
+.doc-paper-items > table tbody tr:last-child td {
   border-bottom: 1px solid var(--doc-line);
 }
 .doc-paper-repeat {
@@ -263,11 +263,55 @@
   border-radius: 1.5mm;
   background: color-mix(in srgb, var(--doc-accent) 8%, white);
 }
-.doc-paper[data-layout="ledger"] .doc-paper-items td {
+.doc-paper[data-layout="ledger"] .doc-paper-items > table td {
   border-bottom: 1px solid var(--doc-line);
 }
-.doc-paper[data-layout="ledger"] .doc-paper-items tbody tr:nth-child(even) {
+.doc-paper[data-layout="ledger"]
+  .doc-paper-items
+  > table
+  tbody
+  tr:nth-child(even) {
   background: #fafafa;
+}
+
+/*
+ * A draft edited on the paper (quote editor): the sheet follows the app's
+ * theme, so the fields placed on it read in dark mode as well; the
+ * printed colours return in Preview. The items area holds the app's line
+ * table, which keeps its own styles (the printed rules above stop at the
+ * printed table).
+ */
+.doc-paper[data-editing] {
+  --doc-ink: var(--foreground);
+  --doc-muted: var(--muted-foreground);
+  --doc-line: var(--border);
+  font-size: 0.875rem;
+}
+.dark .doc-paper[data-editing][data-accent="ink"] {
+  --doc-accent: var(--foreground);
+}
+.dark .doc-paper[data-editing][data-layout="ledger"] .doc-paper-head {
+  background: var(--muted);
+}
+.doc-paper[data-editing] .doc-paper-items {
+  padding-top: 2mm;
+}
+
+/* Accent swatches of the Design panel, from the same allow-list. */
+[data-look-swatch="ink"] {
+  background: #171717;
+}
+[data-look-swatch="cyan"] {
+  background: #005f7a;
+}
+[data-look-swatch="blue"] {
+  background: #2a6fdb;
+}
+[data-look-swatch="green"] {
+  background: #1f8a5b;
+}
+[data-look-swatch="rose"] {
+  background: #b03060;
 }
 
 /* The thermal roll has no room for two columns. */
