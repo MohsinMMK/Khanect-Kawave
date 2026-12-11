@@ -33,6 +33,10 @@ colors:
   chart-3: "oklch(0.439 0 0)"
   chart-4: "oklch(0.371 0 0)"
   chart-5: "oklch(0.269 0 0)"
+  chart-cyan: "oklch(0.715 0.143 215.221)"
+  chart-cyan-deep: "oklch(0.52 0.105 223.128)"
+  chart-neutral: "oklch(0.708 0 0)"
+  chart-neutral-quiet: "oklch(0.87 0 0)"
   sidebar: "oklch(0.985 0 0)"
   sidebar-foreground: "oklch(0.553 0 0)"
   sidebar-primary: "oklch(0.609 0.126 221.723)"
@@ -71,6 +75,10 @@ colors:
   dark-chart-3: "oklch(0.439 0 0)"
   dark-chart-4: "oklch(0.371 0 0)"
   dark-chart-5: "oklch(0.269 0 0)"
+  dark-chart-cyan: "oklch(0.83 0.09 215)"
+  dark-chart-cyan-deep: "oklch(0.64 0.11 225)"
+  dark-chart-neutral: "oklch(0.64 0 0)"
+  dark-chart-neutral-quiet: "oklch(0.44 0 0)"
   dark-sidebar: "oklch(0.179 0 0)"
   dark-sidebar-foreground: "oklch(0.716 0 0)"
   dark-sidebar-primary: "oklch(0.715 0.143 215.221)"
@@ -491,6 +499,22 @@ components:
     backgroundColor: "{colors.chart-5}"
   chart-series-5-dark:
     backgroundColor: "{colors.dark-chart-5}"
+  chart-cyan:
+    backgroundColor: "{colors.chart-cyan}"
+  chart-cyan-dark:
+    backgroundColor: "{colors.dark-chart-cyan}"
+  chart-cyan-deep:
+    backgroundColor: "{colors.chart-cyan-deep}"
+  chart-cyan-deep-dark:
+    backgroundColor: "{colors.dark-chart-cyan-deep}"
+  chart-neutral:
+    backgroundColor: "{colors.chart-neutral}"
+  chart-neutral-dark:
+    backgroundColor: "{colors.dark-chart-neutral}"
+  chart-neutral-quiet:
+    backgroundColor: "{colors.chart-neutral-quiet}"
+  chart-neutral-quiet-dark:
+    backgroundColor: "{colors.dark-chart-neutral-quiet}"
   status-indicator-success:
     backgroundColor: "{colors.success}"
   status-indicator-success-dark:
@@ -632,7 +656,8 @@ The neutrals are coss's, with one grey darkened for contrast: neutral surfaces a
 - **Destructive**: red, only for failed, invalid or irreversible adverse states and the actions that cause them.
 - **Success / Warning / Warning-foreground**: the project's own status colors. Success for a confirmed favorable outcome (Paid, Received); warning for attention or partial progress (Partly paid, Awaiting inspection). Warning text always uses `warning-foreground` on a subtle warning surface for legibility.
 - **Border / Input / Ring**: hairlines, field outlines and the focus ring. Never used as fills.
-- **Chart 1–5**: a neutral ramp. Charts stay monochrome; color in a chart is reserved for one highlighted series. A single-series chart (the Dashboard's `HourColumns` and `RankedBars` in `components/charts/`) draws in `primary` with thin bars, a rounded data end, its figures printed or in a tooltip, and a recessive axis.
+- **Chart 1–5**: a neutral ramp. Charts stay mostly monochrome; colour in a chart is reserved for one highlighted series.
+- **Chart cyan family** (`chart-cyan`, `chart-cyan-deep`, `chart-neutral`, `chart-neutral-quiet`): the Dashboard's named chart colours, the only colours a Dashboard chart uses. Cyan is the series that matters (sales, the peak hour, the top item); cyan-deep is its second step; the neutrals carry the comparison (money collected) and the rest. A late bucket in "Owed to you, by age" may use `destructive`. Never write a palette literal in a chart; the classes live in `components/charts/chart-tones.ts`. Hand-made SVG only (`Sparkline`, `LineChart`, `Donut`, `StackedBar`, `HourColumns`, `RankedBars` in `components/charts/`): thin strokes, a rounded data end, a recessive axis in `border`, figures printed or in the card, a screen-reader list of every value, and no animation beyond the shared opacity fade while a period reloads (none with reduced motion). Charts draw left to right in both directions; their labels and legends follow the page direction.
 - **Sidebar family**: the sidebar surface, with `sidebar-primary` only as the active marker. It is 3.5:1 against its foreground, so text never sits on it; the unused `sidebar-primary-foreground` is left out.
 
 Color states a meaning, never a feature. Two business statuses may share a role (Open and Partly paid are both warning) but each keeps its own visible label; color alone never explains a status, permission or next action. Feature code uses only these semantic variables through Tailwind (`bg-primary`, `text-muted-foreground`, `bg-warning/10`); no Tailwind palette colors (`amber-500`), hex or `oklch()` literals, `bg-white` or `text-black` outside documented print paper. Accessibility target: WCAG 2.2 AA in both themes, without claiming certification. `muted-foreground` is the one color changed from the preset, in both themes (14 Nov 2026 owner decision for dark): light lightness 0.556 → 0.516, because the preset's grey was 4.35:1 on a `muted` fill (Kbd); dark 0.604 → 0.64, because it was 4.1 to 4.4:1 on the dark sidebar, card and muted fills. An empty value in a record table ("Empty", "—") and a placeholder use plain `muted-foreground`, never a fainter tint of it. Unselected tab names, in `Tabs` and `SegmentedControl`, use `foreground/72` (8.1:1 dark, 5.9:1 light), because coss's `muted-foreground/72` is under 3:1.

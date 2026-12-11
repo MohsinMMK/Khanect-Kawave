@@ -135,6 +135,12 @@
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
+  /* Named chart colours (DESIGN.md Charts): one cyan family for the
+     highlighted series and its partner, two greys for the rest. */
+  --chart-cyan: oklch(0.715 0.143 215.221);
+  --chart-cyan-deep: oklch(0.52 0.105 223.128);
+  --chart-neutral: oklch(0.708 0 0);
+  --chart-neutral-quiet: oklch(0.87 0 0);
   --radius: 0.625rem;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.553 0 0);
@@ -213,6 +219,10 @@
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
+  --chart-cyan: oklch(0.83 0.09 215);
+  --chart-cyan-deep: oklch(0.64 0.11 225);
+  --chart-neutral: oklch(0.64 0 0);
+  --chart-neutral-quiet: oklch(0.44 0 0);
   --sidebar: oklch(0.179 0 0);
   --sidebar-foreground: oklch(0.716 0 0);
   --sidebar-primary: oklch(0.715 0.143 215.221);
@@ -245,6 +255,10 @@
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+  --color-chart-cyan: var(--chart-cyan);
+  --color-chart-cyan-deep: var(--chart-cyan-deep);
+  --color-chart-neutral: var(--chart-neutral);
+  --color-chart-neutral-quiet: var(--chart-neutral-quiet);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);

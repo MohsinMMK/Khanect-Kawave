@@ -25,9 +25,15 @@ export type HourColumn = {
 export function HourColumns({
   label,
   columns,
+  highlightPeak = false,
 }: {
   label: string
   columns: readonly HourColumn[]
+  /**
+   * The Dashboard's form: the busiest hour in cyan, the others grey, so the
+   * one hour that matters stands out (DESIGN.md Charts).
+   */
+  highlightPeak?: boolean
 }) {
   if (!columns.length) return null
   const byHour = new Map(columns.map((column) => [column.hour, column]))
@@ -47,6 +53,11 @@ export function HourColumns({
           const column = byHour.get(hour)
           const share =
             column && tallest > 0 ? Math.max(0, column.value) / tallest : 0
+          const fill = !highlightPeak
+            ? "bg-primary"
+            : share === 1
+              ? "bg-chart-cyan"
+              : "bg-chart-neutral-quiet"
           return (
             <li
               key={hour}
@@ -65,7 +76,7 @@ export function HourColumns({
                     }
                   >
                     <div
-                      className="h-(--share) min-h-0.5 w-full rounded-t-sm bg-primary transition-opacity group-hover:opacity-80 motion-reduce:transition-none"
+                      className={`h-(--share) min-h-0.5 w-full rounded-t-sm ${fill} transition-opacity group-hover:opacity-80 motion-reduce:transition-none`}
                       style={{ "--share": `${share * 100}%` } as CSSProperties}
                     />
                   </TooltipTrigger>

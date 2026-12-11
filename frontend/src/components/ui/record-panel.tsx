@@ -68,6 +68,11 @@ const recordPanelVariants = cva("min-w-0", {
       // land, a dashed destructive edge marks a refused column under the card.
       dropTarget:
         "transition-colors data-[drop=allowed]:border-dashed data-[drop=allowed]:border-primary/40 data-[drop=allowed]:data-over:border-primary data-[drop=allowed]:data-over:bg-primary/5 data-[drop=refused]:data-over:border-dashed data-[drop=refused]:data-over:border-destructive/50 motion-reduce:transition-none",
+      // Dashboard card while its dashboard is being arranged, driven by
+      // data-editing, data-dragging (the card in hand) and data-over (where
+      // it will land).
+      arrange:
+        "transition-[border-color,opacity] data-dragging:opacity-60 data-editing:border-primary/40 data-over:border-primary data-over:ring-2 data-over:ring-primary/24 motion-reduce:transition-none",
     },
     divided: { true: "divide-y divide-border", false: "" },
     layout: {
