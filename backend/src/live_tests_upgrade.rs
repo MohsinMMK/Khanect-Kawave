@@ -49,12 +49,20 @@ const SAVED_SHOPS: &[SavedShop] = &[
         owner: "sandbox_owner",
         password: "disposable-test-password",
     },
+    SavedShop {
+        business_migration: 126,
+        sql: include_str!("../fixtures/upgrade/shop-0126.sql"),
+        owner: "sandbox_owner",
+        password: "disposable-test-password",
+    },
 ];
 
 /// Tables whose saved rows an upgrade is allowed to change, each with the
-/// reason. Anything else that changes fails the test.
-const ALLOWED_CHANGES: &[(&str, &str)] = &[(
+/// migration that changes them and the reason; a shop saved after that
+/// migration may not change there. Anything else that changes fails the test.
+const ALLOWED_CHANGES: &[(&str, i64, &str)] = &[(
     "public.accounts",
+    122,
     "0122 adds the Tips owed to staff and Service charge income accounts",
 )];
 
@@ -425,7 +433,10 @@ async fn upgrade_saved_shop(shop: &SavedShop) {
             ),
             Err(problem) => format!("{table}: {problem}"),
         };
-        if ALLOWED_CHANGES.iter().any(|(allowed, _)| allowed == table) {
+        if ALLOWED_CHANGES
+            .iter()
+            .any(|(allowed, since, _)| allowed == table && shop.business_migration < *since)
+        {
             allowed_and_changed.push(table.as_str());
         } else {
             changed.push(difference);
@@ -437,7 +448,10 @@ async fn upgrade_saved_shop(shop: &SavedShop) {
         shop.business_migration,
         changed.join("\n")
     );
-    for (table, reason) in ALLOWED_CHANGES {
+    for (table, since, reason) in ALLOWED_CHANGES {
+        if shop.business_migration >= *since {
+            continue;
+        }
         assert!(
             allowed_and_changed.contains(table),
             "{table} is listed as allowed to change ({reason}) but did not; remove it"
