@@ -5,31 +5,33 @@
  * document freezes its own look when issued. A server without the field
  * sends none, and Settings then hides these rows.
  *
- * The allow-lists repeat the ones the server validates and the document
- * screens read (`sales-documents/document-look.ts`); keep the three equal.
+ * The allow-lists are the document screens' own
+ * (`sales-documents/document-look.ts`), which repeat the server's; Settings
+ * only adds the lower-case accent names its labels are keyed by.
  */
 
-export const DOCUMENT_LOOK_LAYOUTS = ["classic", "split", "ledger"] as const
+import {
+  DOCUMENT_ACCENTS,
+  DOCUMENT_LAYOUTS,
+  DOCUMENT_SHOWS,
+  DOCUMENT_SPACINGS,
+} from "@/features/sales-documents/document-look"
+
+export const DOCUMENT_LOOK_LAYOUTS = DOCUMENT_LAYOUTS
 export type DocumentLookLayout = (typeof DOCUMENT_LOOK_LAYOUTS)[number]
 
-export const DOCUMENT_LOOK_SPACINGS = ["roomy", "tight"] as const
+export const DOCUMENT_LOOK_SPACINGS = DOCUMENT_SPACINGS
 export type DocumentLookSpacing = (typeof DOCUMENT_LOOK_SPACINGS)[number]
 
-/** Paper colours a document may print in: ink first, the shop's cyan second. */
-export const DOCUMENT_LOOK_ACCENTS = [
-  { value: "#171717", name: "ink" },
-  { value: "#005f7a", name: "cyan" },
-  { value: "#2a6fdb", name: "blue" },
-  { value: "#1f8a5b", name: "green" },
-  { value: "#b03060", name: "rose" },
-] as const
+type AccentName = Lowercase<(typeof DOCUMENT_ACCENTS)[number]["label"]>
 
-export const DOCUMENT_LOOK_SHOWS = [
-  "show_logo",
-  "show_line_details",
-  "show_discount",
-  "show_terms",
-] as const
+/** Paper colours a document may print in: ink first, the shop's cyan second. */
+export const DOCUMENT_LOOK_ACCENTS = DOCUMENT_ACCENTS.map((accent) => ({
+  value: accent.value,
+  name: accent.label.toLowerCase() as AccentName,
+}))
+
+export const DOCUMENT_LOOK_SHOWS = DOCUMENT_SHOWS
 export type DocumentLookShow = (typeof DOCUMENT_LOOK_SHOWS)[number]
 
 export type DocumentLook = {

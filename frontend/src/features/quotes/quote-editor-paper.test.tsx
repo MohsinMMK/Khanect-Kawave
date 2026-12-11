@@ -172,7 +172,7 @@ describe("QuoteEditorPage on the paper", () => {
         appearance: { layout: "classic", accent: "#005f7a" },
       })
     )
-    expect(paper).toHaveAttribute("data-accent", "cyan")
+    expect(paper).toHaveAttribute("data-doc-accent", "cyan")
     await user.click(within(design).getByRole("switch", { name: "Discount" }))
     await waitFor(() =>
       expect(puts.at(-1)).toMatchObject({
@@ -194,7 +194,7 @@ describe("QuoteEditorPage on the paper", () => {
     const preview = await screen.findByRole("article", {
       name: "Draft quote preview",
     })
-    expect(preview).toHaveAttribute("data-accent", "cyan")
+    expect(preview).toHaveAttribute("data-doc-accent", "cyan")
     expect(within(preview).getByText("Office phones")).toBeInTheDocument()
     expect(within(preview).getByText("Accepted by")).toBeInTheDocument()
     expect(

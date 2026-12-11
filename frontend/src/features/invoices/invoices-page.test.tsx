@@ -179,7 +179,7 @@ const SALES_KPIS = {
   collected_month: {
     amount: "86450.00",
     prev_amount: "71446.00",
-    change_pct: 21,
+    change_pct: "21.0",
     series: weekly(["1", "4"]),
   },
 }

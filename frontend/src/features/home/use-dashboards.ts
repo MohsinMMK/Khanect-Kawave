@@ -134,7 +134,9 @@ export function useDashboards(
 
   const update = useCallback(
     (change: (current: Dashboard[]) => Dashboard[]) => {
-      const base = localRef.current?.dashboards ?? dashboards
+      // The stored dashboards, not the permission-filtered ones, so cards
+      // this person may not see are kept rather than dropped on save.
+      const base = localRef.current?.dashboards ?? stored
       const next = change(base)
       if (next === base) return
       const entry = { dashboards: next, version: version.current }
@@ -145,7 +147,7 @@ export function useDashboards(
       if (timer.current) clearTimeout(timer.current)
       timer.current = setTimeout(() => flush(), SAVE_DELAY_MS)
     },
-    [dashboards, scope, flush]
+    [stored, scope, flush]
   )
 
   return {

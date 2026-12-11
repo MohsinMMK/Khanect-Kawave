@@ -9,7 +9,12 @@ import {
   type ReactNode,
 } from "react"
 
-import { FieldError, FieldLabel, FieldTitle } from "@/components/ui/field"
+import {
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldTitle,
+} from "@/components/ui/field"
 import { Button } from "@/components/ui/button"
 import {
   Item,
@@ -41,6 +46,13 @@ import { cn } from "@/lib/utils"
 
 /** True inside a `SettingsGroup`'s framed panel: lists drop their own frame. */
 const SettingsFramedContext = createContext(false)
+
+/**
+ * True inside an unframed `SettingsGroup` (`framed={false}`, the Console's
+ * own pages): rows keep the label over the control, as before the 12 Dec
+ * Settings panels.
+ */
+const SettingsStackedContext = createContext(false)
 
 /**
  * A text field's length counter, shown only once the text nears its limit
@@ -79,6 +91,7 @@ export function SettingsGroup({
   note,
   action,
   hideTitle = false,
+  framed = true,
   children,
   className,
   ...props
@@ -95,11 +108,71 @@ export function SettingsGroup({
    * whose title already says what it holds (Profile opens on its fields).
    */
   hideTitle?: boolean
+  /**
+   * `false` outside Settings (the Console's profile and security pages):
+   * the rows sit under the heading with spacing only, labels over controls,
+   * with no outlined panel or hairlines.
+   */
+  framed?: boolean
 }) {
   const generatedId = useId()
   const baseId = `settings-group${generatedId.replace(/[^\w-]/g, "")}`
   const titleId = `${baseId}-title`
   const descriptionId = `${baseId}-description`
+  if (!framed)
+    return (
+      <div
+        role="group"
+        aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
+        data-slot="settings-group"
+        data-framed="false"
+        className={cn("flex min-w-0 flex-col gap-6 not-first:mt-6", className)}
+        {...props}
+      >
+        <div
+          className={cn(
+            "flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between",
+            hideTitle && "sr-only"
+          )}
+        >
+          <div className="flex min-w-0 flex-col gap-1">
+            <h2
+              id={titleId}
+              data-slot="settings-group-title"
+              className="font-heading text-sm font-medium"
+            >
+              {title}
+            </h2>
+            {description ? (
+              <p
+                id={descriptionId}
+                data-slot="settings-group-description"
+                className="text-sm text-muted-foreground"
+              >
+                {description}
+              </p>
+            ) : null}
+            {note ? (
+              <p
+                data-slot="settings-group-note"
+                className="text-sm text-muted-foreground"
+              >
+                {note}
+              </p>
+            ) : null}
+          </div>
+          {action ? (
+            <div className="flex shrink-0 flex-wrap gap-2">{action}</div>
+          ) : null}
+        </div>
+        <SettingsFramedContext.Provider value={false}>
+          <SettingsStackedContext.Provider value={true}>
+            <FieldGroup layout="rows">{children}</FieldGroup>
+          </SettingsStackedContext.Provider>
+        </SettingsFramedContext.Provider>
+      </div>
+    )
   return (
     <div
       role="group"
@@ -162,20 +235,25 @@ export function SettingsGroup({
 
 /**
  * Two related settings kept together (First name, Last name; Time zone,
- * Language). Inside a group panel each is its own divided row, like every
- * other row (owner decision, 12 Dec 2026); outside one they stack.
+ * Language). Inside a framed group panel each is its own divided row, like
+ * every other row (owner decision, 12 Dec 2026). Anywhere else (an add
+ * form, the Console) they sit side by side on wide columns and stack on
+ * phones; each half measures its own rows.
  */
 export function SettingsFieldPair({
   children,
   className,
   ...props
 }: Omit<ComponentProps<"div">, "role">) {
+  const framed = useContext(SettingsFramedContext)
   return (
     <div
       data-slot="settings-field-pair"
-      data-flush=""
+      data-flush={framed ? "" : undefined}
       className={cn(
-        "flex min-w-0 flex-col divide-y divide-border *:px-4 *:py-3",
+        framed
+          ? "flex min-w-0 flex-col divide-y divide-border *:px-4 *:py-3"
+          : "grid min-w-0 gap-6 @md/field-group:grid-cols-2 @md/field-group:gap-x-4",
         className
       )}
       {...props}
@@ -300,7 +378,7 @@ export function SettingsRow({
   htmlFor,
   labelId,
   error,
-  control = "wide",
+  control: requestedControl = "wide",
   inline = false,
   disabled = false,
   highlight,
@@ -308,6 +386,9 @@ export function SettingsRow({
   className,
   ...props
 }: SettingsRowProps) {
+  const stacked = useContext(SettingsStackedContext)
+  // Under an unframed group the label stays over the control.
+  const control = stacked && !inline ? "stack" : requestedControl
   const generatedId = useId()
   const baseId = htmlFor ?? `settings-row${generatedId.replace(/[^\w-]/g, "")}`
   const titleId = labelId ?? `${baseId}-label`

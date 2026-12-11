@@ -110,7 +110,7 @@ function collectedChange(kpis: SalesKpis): string | null {
   const change = kpis.collected_month.change_pct
   const month = previousMonthName(kpis.business_date)
   if (change === null || !month) return null
-  const rounded = Math.round(change)
+  const rounded = Math.round(Number(change))
   if (rounded === 0) return `Same as ${month}`
   return `${rounded > 0 ? "+" : "−"}${Math.abs(rounded)}% on ${month}`
 }

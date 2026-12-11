@@ -21,7 +21,6 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { ApiRequestError } from "@/lib/http"
-import { newIdempotencyKey } from "@/lib/idempotency"
 import { useT, type MessageKey } from "@/lib/i18n/i18n"
 import { toast } from "@/lib/toast"
 
@@ -73,7 +72,6 @@ export function NotificationChannels({ fallback }: { fallback: ReactNode }) {
       return saveNotificationPreferences({
         ...body,
         expected_version: version,
-        idempotency_key: newIdempotencyKey("notification-preferences"),
       })
     },
     onMutate: (next) => {

@@ -57,6 +57,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { OPEN_OVERLAY } from "@/components/settings-search-shortcut"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Spinner } from "@/components/ui/spinner"
 import {
@@ -456,6 +457,8 @@ function BandSearch({ search }: { search: WorkspaceToolbarSearch }) {
       if (event.defaultPrevented || event.altKey || event.shiftKey) return
       if (!(apple ? event.metaKey : event.ctrlKey)) return
       if (event.key.toLowerCase() !== "f") return
+      // An open dialog, sheet or menu keeps its own keys (and the browser's find).
+      if (document.querySelector(OPEN_OVERLAY)) return
       const input = inputRef.current
       if (!input || input.disabled) return
       event.preventDefault()

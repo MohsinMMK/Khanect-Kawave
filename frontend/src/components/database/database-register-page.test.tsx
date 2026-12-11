@@ -808,6 +808,28 @@ describe("DatabaseRegisterPage summary slots", () => {
     await user.clear(field)
     await waitFor(() => expect(shownNames()).toHaveLength(3))
 
+    // Ctrl F (⌘F on a Mac) reaches the field, but not past an open dialog.
+    const pressFind = () =>
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "f",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+    field.blur()
+    pressFind()
+    expect(field).toHaveFocus()
+    field.blur()
+    const overlay = document.createElement("div")
+    overlay.setAttribute("role", "dialog")
+    overlay.setAttribute("data-open", "")
+    document.body.append(overlay)
+    pressFind()
+    expect(field).not.toHaveFocus()
+    overlay.remove()
+
     // Status tabs with counts take the view tabs' place.
     const tabs = screen.getByRole("tablist", { name: "Thing status" })
     expect(within(tabs).getByRole("tab", { name: "All 3" })).toHaveAttribute(

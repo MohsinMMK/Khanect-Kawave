@@ -32,7 +32,7 @@ import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { formatShopDay } from "@/lib/shop-time"
 import { toast } from "@/lib/toast"
 import type { SalesWorkFulfillmentResult, SalesWorkItem } from "@/lib/types"
-import { cn } from "@/lib/utils"
+import { StepSegments } from "@/components/step-segments"
 
 import { fetchInvoiceSources, invoiceKpiKeys } from "./invoices-kpi-api"
 
@@ -172,7 +172,13 @@ export function NewInvoiceDialog({
       >
         <DialogContent size="lg" bottomStickOnMobile>
           <DialogHeader>
-            <StepBar step={step} />
+            <StepSegments
+              label="Step"
+              count={3}
+              current={step}
+              text={`Step ${step} of 3`}
+              className="mb-2"
+            />
             <DialogTitle>{STEP_TITLES[step]}</DialogTitle>
             <DialogDescription className="sr-only">
               New invoice, step {step} of 3
@@ -330,35 +336,6 @@ export function NewInvoiceDialog({
         />
       ) : null}
     </>
-  )
-}
-
-/** Three bars: the steps done and the open one are filled. */
-function StepBar({ step }: { step: Step }) {
-  return (
-    <div
-      role="progressbar"
-      aria-label="Step"
-      aria-valuemin={1}
-      aria-valuemax={3}
-      aria-valuenow={step}
-      aria-valuetext={`Step ${step} of 3`}
-      data-slot="new-invoice-steps"
-      className="mb-2 flex items-center gap-1"
-    >
-      {([1, 2, 3] as const).map((place) => (
-        <span
-          key={place}
-          className={cn(
-            "h-1 flex-1 rounded-full",
-            place <= step ? "bg-foreground" : "bg-muted"
-          )}
-        />
-      ))}
-      <span className="ms-2 text-xs text-muted-foreground tabular-nums">
-        {step}/3
-      </span>
-    </div>
   )
 }
 

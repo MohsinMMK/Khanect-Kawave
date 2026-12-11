@@ -178,7 +178,7 @@ export function ConsoleProfile({ operator }: { operator: ConsoleOperator }) {
         titleIcon={UserCircleIcon}
       />
 
-      <SettingsGroup title={t("settings.profile.you")} hideTitle>
+      <SettingsGroup framed={false} title={t("settings.profile.you")} hideTitle>
         <ConsolePhotoRow operator={{ ...operator, display_name: name }} />
         <SettingsRow
           label={t("console.profile.name")}
@@ -566,7 +566,7 @@ function ConsolePreferences({ operator }: { operator: ConsoleOperator }) {
   }
 
   return (
-    <SettingsGroup title={t("settings.preferences.title")}>
+    <SettingsGroup framed={false} title={t("settings.preferences.title")}>
       <SettingsFieldPair>
         <SettingsRow
           label={t("settings.appearance.language")}
@@ -683,7 +683,7 @@ function ConsoleEmailChoices({ operator }: { operator: ConsoleOperator }) {
   }
 
   return (
-    <SettingsGroup title={t("console.profile.emails")}>
+    <SettingsGroup framed={false} title={t("console.profile.emails")}>
       {EMAIL_CHOICES.map((choice) => (
         <SettingsRow
           key={choice.key}

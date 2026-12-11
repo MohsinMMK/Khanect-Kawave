@@ -15,8 +15,11 @@ export function Sparkline({
   className,
 }: {
   values: readonly number[]
-  /** `cyan` for a figure going the right way, `neutral` for the rest. */
-  tone?: "cyan" | "neutral"
+  /**
+   * `cyan` for a figure going the right way, `neutral` for the rest;
+   * `current` takes the text colour (a register figure's muted or red).
+   */
+  tone?: "cyan" | "neutral" | "current"
   className?: string
 }) {
   if (values.length < 2) return null
@@ -44,7 +47,11 @@ export function Sparkline({
         strokeLinecap="round"
         strokeLinejoin="round"
         className={
-          tone === "cyan" ? "stroke-chart-cyan" : "stroke-chart-neutral"
+          tone === "cyan"
+            ? "stroke-chart-cyan"
+            : tone === "neutral"
+              ? "stroke-chart-neutral"
+              : "stroke-current"
         }
       />
     </svg>

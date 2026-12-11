@@ -95,6 +95,15 @@ describe("TrashSection", () => {
         name: "Sample Customer",
         archived_at: "2026-12-10T08:00:00Z",
         archived_by_name: null,
+        version: null as number | null,
+      },
+      {
+        kind: "agent",
+        id: "a1",
+        name: "Old helper",
+        archived_at: "2026-11-20T08:00:00Z",
+        archived_by_name: null,
+        version: 4,
       },
     ]
     const calls = stub((url, method) => {
@@ -102,6 +111,10 @@ describe("TrashSection", () => {
       if (url.endsWith("/api/parties/c1/restore") && method === "POST") {
         items = items.filter((item) => item.id !== "c1")
         return json({ id: "c1" })
+      }
+      if (url.endsWith("/api/agents/a1/restore") && method === "POST") {
+        items = items.filter((item) => item.id !== "a1")
+        return json({ id: "a1" })
       }
       return json({}, 404)
     })
@@ -123,6 +136,17 @@ describe("TrashSection", () => {
     expect(
       calls.some((call) => call.url.endsWith("/api/parties/c1/restore"))
     ).toBe(true)
+
+    // An agent comes back with the version the trash listed, and nothing else.
+    await user.click(screen.getByRole("button", { name: "Restore Old helper" }))
+    await waitFor(() =>
+      expect(
+        calls.find((call) => call.url.endsWith("/api/agents/a1/restore"))
+      ).toBeDefined()
+    )
+    expect(
+      calls.find((call) => call.url.endsWith("/api/agents/a1/restore"))!.body
+    ).toEqual({ expected_version: 4 })
   })
 
   it("says the page is not available yet when the server lacks it", async () => {
@@ -152,10 +176,11 @@ describe("RolesSection", () => {
           custom: false,
         },
       ],
-      capabilities: ["price_override"],
+      // Price changes are per-person only: never a job column, even if sent.
+      capabilities: ["party_write", "price_override"],
       grants: {
-        owner: { price_override: true },
-        cashier: { price_override: false },
+        owner: { party_write: true },
+        cashier: { party_write: false },
       },
       version: 7,
     }
@@ -178,16 +203,21 @@ describe("RolesSection", () => {
     expect(ownerBox).toBeChecked()
     expect(ownerBox).toHaveAttribute("aria-disabled", "true")
 
+    expect(
+      screen.getAllByRole("checkbox", { name: /^Cashier: / })
+    ).toHaveLength(1)
     await user.click(screen.getByRole("checkbox", { name: /^Cashier: / }))
     await waitFor(() =>
       expect(calls.find((call) => call.method === "PUT")).toBeDefined()
     )
-    const put = calls.find((call) => call.method === "PUT")!.body as {
-      grants: Record<string, Record<string, boolean>>
-      expected_version: number
-    }
-    expect(put.expected_version).toBe(7)
-    expect(put.grants.cashier!.price_override).toBe(true)
+    // Exactly what JobPermissionsWrite accepts: no idempotency key.
+    expect(calls.find((call) => call.method === "PUT")!.body).toEqual({
+      grants: {
+        owner: { party_write: true },
+        cashier: { party_write: true },
+      },
+      expected_version: 7,
+    })
   })
 })
 
@@ -224,6 +254,33 @@ describe("NotificationChannels", () => {
     expect(
       screen.getByRole("checkbox", { name: "A new online order by Email" })
     ).toHaveAttribute("aria-disabled", "true")
+  })
+
+  it("saves exactly what PreferencesWrite accepts", async () => {
+    const calls = stub((url, method, body) =>
+      url.endsWith("/api/notification-preferences")
+        ? json(method === "PUT" ? { ...prefs, ...(body as object) } : prefs)
+        : json({}, 404)
+    )
+    const user = renderPage(
+      <NotificationChannels fallback={<p>Email switches</p>} />
+    )
+    const cell = await screen.findByRole("checkbox", {
+      name: /^A new online order by (?!Email)/,
+    })
+    await user.click(cell)
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === "PUT")).toBeDefined()
+    )
+    const { version, ...rest } = prefs
+    expect(calls.find((call) => call.method === "PUT")!.body).toEqual({
+      ...rest,
+      events: {
+        ...rest.events,
+        online_order: { in_app: false, email: false },
+      },
+      expected_version: version,
+    })
   })
 
   it("keeps the email switches on a server without channels", async () => {

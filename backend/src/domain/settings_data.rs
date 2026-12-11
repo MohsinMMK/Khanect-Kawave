@@ -7,6 +7,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use sqlx::{PgPool, Row};
 
+use crate::auth::extract::Role;
+use crate::domain::custom_properties::hidden_property_ids;
 use crate::error::AppError;
 
 /// Events in one page of the activity log.
@@ -432,6 +434,9 @@ pub struct TrashItem {
     pub name: String,
     pub archived_at: Option<DateTime<Utc>>,
     pub archived_by_name: Option<String>,
+    /// The `expected_version` a custom field's or agent's restore needs;
+    /// `null` for customers and suppliers, whose restore takes no body.
+    pub version: Option<i32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -441,13 +446,15 @@ pub struct Trash {
 
 /// Archived records that can come back, newest first: customers and
 /// suppliers (a party that is both is listed as a customer), custom fields
-/// and agents. Posted documents are never archived, so never here.
-pub async fn trash(pool: &PgPool) -> Result<Trash, AppError> {
+/// and agents. Posted documents are never archived, so never here. A custom
+/// field hidden from this role is left out.
+pub async fn trash(pool: &PgPool, role: Role) -> Result<Trash, AppError> {
+    let hidden = hidden_property_ids(pool, role).await?;
     let rows = sqlx::query(
         "SELECT * FROM (
             (SELECT CASE WHEN p.is_customer THEN 'customer' ELSE 'supplier' END AS kind,
                     p.id, p.display_name AS name, archived.occurred_at AS archived_at,
-                    archived.actor_user_id AS archived_by
+                    archived.actor_user_id AS archived_by, NULL::integer AS version
              FROM parties p
              LEFT JOIN LATERAL (
                  SELECT a.occurred_at, a.actor_user_id FROM audit_events a
@@ -459,13 +466,13 @@ pub async fn trash(pool: &PgPool) -> Result<Trash, AppError> {
              ORDER BY archived.occurred_at DESC NULLS LAST, p.id
              LIMIT $1)
             UNION ALL
-            (SELECT 'custom_field', c.id, c.name, c.archived_at, c.archived_by_user_id
+            (SELECT 'custom_field', c.id, c.name, c.archived_at, c.archived_by_user_id, c.version
              FROM custom_properties c
              WHERE c.archived_at IS NOT NULL
              ORDER BY c.archived_at DESC, c.id
              LIMIT $1)
             UNION ALL
-            (SELECT 'agent', g.id, g.name, g.archived_at, g.archived_by_user_id
+            (SELECT 'agent', g.id, g.name, g.archived_at, g.archived_by_user_id, g.version
              FROM agents g
              WHERE g.archived_at IS NOT NULL
              ORDER BY g.archived_at DESC, g.id
@@ -479,13 +486,19 @@ pub async fn trash(pool: &PgPool) -> Result<Trash, AppError> {
     let names = staff_names(pool).await?;
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
+        let kind: String = row.try_get("kind")?;
+        let id: String = row.try_get("id")?;
+        if kind == "custom_field" && hidden.contains(&id) {
+            continue;
+        }
         let by: Option<String> = row.try_get("archived_by")?;
         items.push(TrashItem {
-            kind: row.try_get("kind")?,
-            id: row.try_get("id")?,
+            kind,
+            id,
             name: row.try_get("name")?,
             archived_at: row.try_get("archived_at")?,
             archived_by_name: by.and_then(|by| names.get(&by).cloned()),
+            version: row.try_get("version")?,
         });
     }
     Ok(Trash { items })

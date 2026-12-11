@@ -24,8 +24,10 @@ export type Agent = {
   model: AgentModel
   tone: AgentTone
   can_read: AgentArea[]
-  instructions: string
-  always_know: string
+  /** Left out for people who may chat but not manage agents. */
+  instructions?: string
+  /** Left out for people who may chat but not manage agents. */
+  always_know?: string
   enabled: boolean
   is_default: boolean
   position: number

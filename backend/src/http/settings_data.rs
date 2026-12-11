@@ -177,5 +177,5 @@ pub async fn list_trash(
 ) -> Result<Json<Trash>, AppError> {
     books(&user)?;
     let pool = user.tenant_pool(&state)?;
-    Ok(Json(trash(&pool).await?))
+    Ok(Json(trash(&pool, user.role).await?))
 }

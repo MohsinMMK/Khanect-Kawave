@@ -178,7 +178,8 @@ export function QuoteCanvasPage({
   })
   const versions = useQuoteVersions(work.id, actions.caps.readRevision)
   const expire = useMutation({
-    mutationFn: () => markQuoteExpired(work.id),
+    mutationFn: (seen: { expected_version: number; revision_id: string }) =>
+      markQuoteExpired(work.id, seen),
     onSuccess: async () => {
       setExpireOpen(false)
       await actions.reload()
@@ -490,8 +491,14 @@ export function QuoteCanvasPage({
               Keep it open
             </AlertDialogCancel>
             <AlertDialogAction
-              disabled={expire.isPending}
-              onClick={() => expire.mutate()}
+              disabled={expire.isPending || !quote}
+              onClick={() =>
+                quote &&
+                expire.mutate({
+                  expected_version: quote.version,
+                  revision_id: quote.revision_id,
+                })
+              }
             >
               {expire.isPending ? "Marking…" : "Mark expired"}
             </AlertDialogAction>

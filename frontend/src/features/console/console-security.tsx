@@ -149,7 +149,7 @@ export function ConsoleSecurityPage({
         titleIcon={LockPasswordIcon}
       />
 
-      <SettingsGroup title={t("settings.profile.password")}>
+      <SettingsGroup framed={false} title={t("settings.profile.password")}>
         <ProfilePasswordForm
           change={async (current, next) => {
             try {
@@ -220,7 +220,7 @@ function AuthenticatorGroup({
   }
 
   return (
-    <SettingsGroup title={t("console.security.authenticator")}>
+    <SettingsGroup framed={false} title={t("console.security.authenticator")}>
       <SettingsRow
         label={t("console.security.app")}
         description={
@@ -597,7 +597,7 @@ function SignInHistory({
   }
 
   return (
-    <SettingsGroup title={t("console.security.history")}>
+    <SettingsGroup framed={false} title={t("console.security.history")}>
       {history.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {t("console.security.historyNone")}

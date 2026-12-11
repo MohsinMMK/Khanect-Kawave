@@ -67,6 +67,9 @@ import {
   fetchQuoteKpis,
   fetchRecentActivity,
   fetchSalesKpis,
+  invoiceKpiKeys,
+  QUOTE_KPI_DAYS,
+  quoteKpiKeys,
 } from "./dashboard-api"
 import {
   CardFrame,
@@ -216,8 +219,8 @@ function useHomeSummary() {
 
 function useKpis() {
   return useQuery({
-    queryKey: dashboardKeys.salesKpis,
-    queryFn: fetchSalesKpis,
+    queryKey: invoiceKpiKeys.kpis(),
+    queryFn: ({ signal }) => fetchSalesKpis(signal),
     ...ONCE,
   })
 }
@@ -258,9 +261,7 @@ function SalesTodayCard({ card }: CardProps) {
             : t("dashboard.sub.sales", { count: "0" })
           : null
       }
-      spark={(daily.data ?? []).map((point) =>
-        chartNumber(point.amount ?? point.net_sales)
-      )}
+      spark={(daily.data ?? []).map((point) => chartNumber(point.sales))}
     />
   )
 }
@@ -311,7 +312,9 @@ function CollectedCard({ card }: CardProps) {
 /** Owed and overdue: sales-kpis when served, else the invoices summary. */
 function useOwed() {
   const kpis = useKpis()
-  const fallback = useInvoiceSummary(kpis.isError)
+  // Older servers: no sales-kpis (null) or a failed read.
+  const missing = kpis.isError || kpis.data === null
+  const fallback = useInvoiceSummary(missing)
   if (kpis.data)
     return {
       loading: false,
@@ -331,7 +334,7 @@ function useOwed() {
       overdueSeries: [],
     }
   return {
-    loading: kpis.isPending || (kpis.isError && fallback.isPending),
+    loading: kpis.isPending || (missing && fallback.isPending),
     owed: null,
     overdue: null,
     overdueCount: null,
@@ -436,14 +439,16 @@ function StockValueCard({ card }: CardProps) {
 function OpenQuotesCard({ card }: CardProps) {
   const t = useT()
   const kpis = useQuery({
-    queryKey: dashboardKeys.quoteKpis,
-    queryFn: fetchQuoteKpis,
+    queryKey: quoteKpiKeys.kpis(QUOTE_KPI_DAYS),
+    queryFn: ({ signal }) => fetchQuoteKpis(QUOTE_KPI_DAYS, signal),
     ...ONCE,
   })
+  // Older servers: no quote-kpis (null) or a failed read.
+  const missing = kpis.isError || kpis.data === null
   const summary = useQuery({
     queryKey: dashboardKeys.quoteSummary,
     queryFn: () => fetchSalesWorkSummary({ kind: "quote" }),
-    enabled: kpis.isError,
+    enabled: missing,
     ...ONCE,
   })
   let open: { count: number; total: string } | null = kpis.data?.open ?? null
@@ -459,7 +464,7 @@ function OpenQuotesCard({ card }: CardProps) {
     <Figure
       card={card}
       title={useTitle(card)}
-      loading={kpis.isPending || (kpis.isError && summary.isPending)}
+      loading={kpis.isPending || (missing && summary.isPending)}
       value={open ? formatMoney(open.total) : null}
       sub={
         open
@@ -607,11 +612,9 @@ const DONUT_TONES: readonly DonutTone[] = [
   "neutral-quiet",
 ]
 
-function percent(share: string | number) {
-  const value = chartNumber(share)
-  // A share may come as 0.42 or as 42.
-  const whole = value <= 1 ? value * 100 : value
-  return `${Math.round(whole)}%`
+/** `share` is the server's one-decimal percent ("42.5"). */
+function percent(share: number) {
+  return `${Math.round(share)}%`
 }
 
 function PaymentMixCard({ card }: CardProps) {
@@ -638,7 +641,7 @@ function PaymentMixCard({ card }: CardProps) {
         ? t(METHOD_LABEL[row.method]!)
         : row.method || t("dashboard.method.other"),
       amount: row.amount,
-      share: row.share,
+      share: chartNumber(row.share),
     }))
     if (rest.length)
       shown.push({

@@ -2703,8 +2703,11 @@ pub async fn remove_custom_property(
 /// out the properties of purchases and purchase orders.
 pub async fn property_usage(
     pool: &PgPool,
+    role: Role,
     skip_purchasing: bool,
 ) -> Result<BTreeMap<String, i64>, AppError> {
+    // A property hidden from this role is left out, like everywhere else.
+    let hidden = hidden_property_ids(pool, role).await?;
     let rows: Vec<(String, i64)> = sqlx::query_as(
         "SELECT p.id,
                 (SELECT count(*) FROM custom_property_values v WHERE v.property_id = p.id)
@@ -2712,17 +2715,31 @@ pub async fn property_usage(
                    WHERE l.property_id = p.id)
          FROM custom_properties p
          WHERE p.archived_at IS NULL
-           AND NOT ($1 AND p.record_kind IN ('purchase', 'purchase_order'))",
+           AND NOT ($1 AND p.record_kind IN ('purchase', 'purchase_order'))
+           AND NOT (p.id = ANY($2))",
     )
     .bind(skip_purchasing)
+    .bind(&hidden)
     .fetch_all(pool)
     .await?;
     Ok(rows.into_iter().collect())
 }
 
 /// How many records hold each of a choice, tags or status property's
-/// options, by option id (0 for an option no record holds).
-pub async fn option_usage(pool: &PgPool, id: &str) -> Result<BTreeMap<String, i64>, AppError> {
+/// options, by option id (0 for an option no record holds). A property
+/// hidden from this role is not found.
+pub async fn option_usage(
+    pool: &PgPool,
+    role: Role,
+    id: &str,
+) -> Result<BTreeMap<String, i64>, AppError> {
+    if hidden_property_ids(pool, role)
+        .await?
+        .iter()
+        .any(|hidden| hidden == id)
+    {
+        return Err(not_found());
+    }
     let mut tx = pool.begin().await?;
     let property = load_property(&mut tx, id).await?;
     let counts: Vec<(String, i64)> = match property.property_type {

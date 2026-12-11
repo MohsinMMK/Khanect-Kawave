@@ -13,54 +13,38 @@ import { businessQueryKey } from "@/lib/session-runtime"
 /** Where the dashboards are kept in the saved views (one view per tab). */
 export const DASHBOARDS_REGISTER = "kawave.dashboards.v1"
 
-export type SeriesPoint = { period_end: string; amount: string; count: number }
-
-type KpiBucket = { count: number; amount: string; series: SeriesPoint[] }
-
-/** `GET /api/documents/sales-kpis`. */
-export type SalesKpis = {
-  business_date: string
-  currency: string
-  owed: KpiBucket
-  overdue: KpiBucket
-  due_next_30: KpiBucket
-  collected_month: {
-    amount: string
-    prev_amount: string
-    change_pct: string | number | null
-    series: SeriesPoint[]
-  }
-}
-
-export function fetchSalesKpis() {
-  return apiRequest<SalesKpis>("GET", "/api/documents/sales-kpis")
-}
-
-/** `GET /api/sales-work/quote-kpis`: open quotes, among others. */
-export type QuoteKpis = {
-  open: { count: number; total: string }
-}
-
-export function fetchQuoteKpis() {
-  return apiRequest<QuoteKpis>("GET", "/api/sales-work/quote-kpis?days=90")
-}
+/*
+ * The money and quote figures are the registers' own requests and cache
+ * entries, so a posting that refreshes `["documents", …]` or
+ * `["sales-work", …]` refreshes Home too. A server without them answers
+ * `null` and the cards fall back to the older summaries.
+ */
+export {
+  fetchSalesKpis,
+  invoiceKpiKeys,
+  type SalesKpis,
+} from "@/features/invoices/invoices-kpi-api"
+export {
+  fetchQuoteKpis,
+  QUOTE_KPI_DAYS,
+  quoteKpiKeys,
+  type QuoteKpis,
+} from "@/features/quotes/quotes-kpi-api"
 
 /** One month of `sales_vs_collected_monthly`, oldest first. */
 export type MonthlyPoint = { month: string; sales: string; collected: string }
-/** One part of `payment_mix`. */
+/** One part of `payment_mix`; `share` is a one-decimal percent ("42.5"),
+ * null when nothing was taken. */
 export type PaymentMixPart = {
   method: string
   amount: string
-  share: string | number
+  share: string | null
 }
-/** One day of `daily_sales_series`, oldest first. */
+/** One day of `daily_sales_series`, oldest first (fourteen shop days). */
 export type DailyPoint = {
-  date?: string
-  day?: string
-  period_end?: string
-  amount?: string
-  net_sales?: string
-  count?: number
+  date: string
+  sales: string
+  sales_count: number
 }
 
 type ReportRows<Row> = { rows?: Row[] } | Row[]
@@ -158,12 +142,6 @@ export function saveDashboards(
 export const dashboardKeys = {
   get saved() {
     return businessQueryKey(["dashboards", "saved"] as const)
-  },
-  get salesKpis() {
-    return businessQueryKey(["dashboards", "sales-kpis"] as const)
-  },
-  get quoteKpis() {
-    return businessQueryKey(["dashboards", "quote-kpis"] as const)
   },
   get monthly() {
     return businessQueryKey(["dashboards", "sales-collected-monthly"] as const)

@@ -302,8 +302,11 @@ pub async fn customer_view(
         pool: lease.pool(),
     };
     let view = quotes::view_customer_quote(&scope, &id, token).await?;
-    // Counted only once the whole link check passed (0136).
-    quotes::count_customer_quote_view(scope.pool, token).await?;
+    // Counted only once the whole link check passed (0136). A failed count
+    // is logged and never costs the customer the page.
+    if let Err(error) = quotes::count_customer_quote_view(scope.pool, token).await {
+        tracing::warn!(quote_id = %id, ?error, "customer quote view was not counted");
+    }
     Ok(Json(view))
 }
 
@@ -321,6 +324,7 @@ pub async fn mark_expired(
     State(state): State<AppState>,
     user: AuthUser,
     Path(id): Path<String>,
+    Json(request): Json<QuoteMarkExpired>,
 ) -> Result<Json<crate::domain::sales_work::SalesWorkView>, AppError> {
     user.require_capability(Capability::SalesDocumentIssue)?;
     let pool = user.tenant_pool(&state)?;
@@ -328,7 +332,7 @@ pub async fn mark_expired(
         business_id: business_id(&user),
         pool: &pool,
     };
-    quotes::mark_quote_expired(&scope, &user.id, &id).await?;
+    quotes::mark_quote_expired(&scope, &user.id, &id, request).await?;
     Ok(Json(
         crate::domain::sales_work::get_sales_work(&pool, &id).await?,
     ))

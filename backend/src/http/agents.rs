@@ -1,7 +1,6 @@
 //! Agents and their chats (lane BE-B, 12 Dec 2026). People with
 //! `agents_manage` shape agents and the chat settings; the jobs the settings
 //! allow (the owner always) chat. Each person sees only their own chats.
-use axum::body::Bytes;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -207,26 +206,21 @@ pub async fn add_message(
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FavouriteWrite {
-    favourite: Option<bool>,
+pub struct FavouriteWrite {
+    pub favourite: bool,
 }
 
-/// `{favourite: bool}` sets it; an empty body turns it the other way.
+/// `{favourite: bool}` sets it, so a retried request lands the same way;
+/// there is no toggle.
 pub async fn favourite(
     State(state): State<AppState>,
     user: AuthUser,
     Path(id): Path<String>,
-    raw: Bytes,
+    request: Result<Json<FavouriteWrite>, JsonRejection>,
 ) -> Result<Json<Chat>, AppError> {
     let pool = user.tenant_pool(&state)?;
     require_chat(&user, &pool).await?;
-    let wanted = if raw.iter().all(u8::is_ascii_whitespace) {
-        None
-    } else {
-        serde_json::from_slice::<FavouriteWrite>(&raw)
-            .map_err(|_| unreadable())?
-            .favourite
-    };
+    let wanted = body(request)?.favourite;
     Ok(Json(
         agents::set_favourite(&pool, &user.id, &id, wanted).await?,
     ))

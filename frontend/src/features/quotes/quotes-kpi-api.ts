@@ -9,6 +9,10 @@ import { businessQueryKey } from "@/lib/session-runtime"
 
 import { unlessMissing } from "@/features/invoices/invoices-kpi-api"
 
+/** The days the Approved and rate figures look back over; Home's Open
+ * quotes card reads the same answer. */
+export const QUOTE_KPI_DAYS = 90
+
 export type QuoteKpis = {
   open: { count: number; total: string }
   approved: {
@@ -16,11 +20,13 @@ export type QuoteKpis = {
     total: string
     series: { period_end: string; amount: string; count: number }[]
   }
-  /** Approved over decided in the period as a share from 0 to 1 (assumed;
-   * the contract does not say); null when none were decided. */
-  approval_rate: number | null
-  approval_rate_prev: number | null
-  median_hours_to_approve: number | null
+  /** Approved over decided in the period as a percent with one decimal
+   * ("62.5"); null when none were decided. */
+  approval_rate: string | null
+  /** The same for the period just before. */
+  approval_rate_prev: string | null
+  /** Median hours from first sent to approved, one decimal ("60.0"). */
+  median_hours_to_approve: string | null
   period_from: string
   period_to: string
 }

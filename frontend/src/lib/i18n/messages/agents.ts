@@ -133,7 +133,8 @@ export const agentsEn = {
   "agents.field.instructionsHint":
     "How it writes and what it should always or never do.",
   "agents.field.canRead": "Can read",
-  "agents.field.canReadHint": "Records this agent may use in answers.",
+  "agents.field.canReadHint":
+    "Records this agent may use once it is connected. Not connected yet.",
   "agents.field.alwaysKnow": "Always know",
   "agents.field.alwaysKnowLong": "Anything it should always know?",
   "agents.field.on": "On",
@@ -197,7 +198,7 @@ export const agentsEn = {
   // Settings › Agents
   "agents.settings.title": "Agents",
   "agents.settings.description":
-    "Agents answer from your records and draft for you to check. They never post money or stock. Switch one off and it leaves the Agents page.",
+    "Not connected yet: agents keep your messages, and answers come later. They will never post money or stock. Switch one off and it leaves the Agents page.",
   "agents.settings.newAgent": "New agent",
   "agents.settings.switch": "Use {name}",
   "agents.settings.details": "Details for {name}",
@@ -206,7 +207,7 @@ export const agentsEn = {
   "agents.settings.failed": "Not saved. Try again.",
   "agents.settings.memory": "Memory",
   "agents.settings.memoryText": "Saved chats on the Agents page.",
-  "agents.settings.keep": "Keep chats for",
+  "agents.settings.keep": "Show chats for",
   "agents.settings.keep30": "30 days",
   "agents.settings.keep90": "90 days",
   "agents.settings.keepForever": "Forever",
@@ -216,14 +217,14 @@ export const agentsEn = {
   "agents.settings.whoBooks": "Owner, Manager and Accountant",
   "agents.settings.whoEveryone": "Everyone",
   "agents.settings.whoCustom": "Chosen jobs",
-  "agents.settings.clear": "Clear chat history",
-  "agents.settings.clearText": "Removes saved chats for everyone.",
-  "agents.settings.clearButton": "Clear",
-  "agents.settings.clearTitle": "Clear every saved chat?",
+  "agents.settings.clear": "Hide chat history",
+  "agents.settings.clearText": "Clears saved chats from view for everyone.",
+  "agents.settings.clearButton": "Hide",
+  "agents.settings.clearTitle": "Hide every saved chat?",
   "agents.settings.clearConfirmText":
-    "Every person's saved chats are removed for good. Agents and their settings stay.",
-  "agents.settings.clearConfirm": "Clear history",
-  "agents.settings.cleared": "Chat history cleared.",
+    "Every person's saved chats are cleared from view. Agents and their settings stay.",
+  "agents.settings.clearConfirm": "Hide chats",
+  "agents.settings.cleared": "Chat history hidden.",
   "agents.settings.readOnly": "Only people who manage agents can change these.",
 } as const
 
@@ -347,7 +348,8 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.field.instructionsHint":
     "كيف يكتب وما الذي يفعله دائمًا أو لا يفعله أبدًا.",
   "agents.field.canRead": "يمكنه قراءة",
-  "agents.field.canReadHint": "السجلات التي قد يستخدمها هذا المساعد في إجاباته.",
+  "agents.field.canReadHint":
+    "السجلات التي قد يستخدمها هذا المساعد بعد ربطه. غير متصل بعد.",
   "agents.field.alwaysKnow": "يعرف دائمًا",
   "agents.field.alwaysKnowLong": "هل هناك شيء يجب أن يعرفه دائمًا؟",
   "agents.field.on": "مفعّل",
@@ -407,7 +409,7 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
 
   "agents.settings.title": "المساعدون",
   "agents.settings.description":
-    "يجيب المساعدون من سجلاتك ويكتبون مسوّدات لتراجعها. لا يرحّلون مالًا أو مخزونًا أبدًا. أوقف أحدهم فيختفي من صفحة المساعدين.",
+    "غير متصل بعد: يحفظ المساعدون رسائلك، والإجابات تأتي لاحقًا. لن يرحّلوا مالًا أو مخزونًا أبدًا. أوقف أحدهم فيختفي من صفحة المساعدين.",
   "agents.settings.newAgent": "مساعد جديد",
   "agents.settings.switch": "استخدام {name}",
   "agents.settings.details": "تفاصيل {name}",
@@ -416,7 +418,7 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.settings.failed": "لم يُحفظ. حاول مرة أخرى.",
   "agents.settings.memory": "الذاكرة",
   "agents.settings.memoryText": "المحادثات المحفوظة في صفحة المساعدين.",
-  "agents.settings.keep": "الاحتفاظ بالمحادثات",
+  "agents.settings.keep": "إظهار المحادثات لمدة",
   "agents.settings.keep30": "30 يومًا",
   "agents.settings.keep90": "90 يومًا",
   "agents.settings.keepForever": "دائمًا",
@@ -426,13 +428,13 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.settings.whoBooks": "المالك والمدير والمحاسب",
   "agents.settings.whoEveryone": "الجميع",
   "agents.settings.whoCustom": "وظائف مختارة",
-  "agents.settings.clear": "مسح سجل المحادثات",
-  "agents.settings.clearText": "يحذف المحادثات المحفوظة للجميع.",
-  "agents.settings.clearButton": "مسح",
-  "agents.settings.clearTitle": "مسح كل المحادثات المحفوظة؟",
+  "agents.settings.clear": "إخفاء سجل المحادثات",
+  "agents.settings.clearText": "يُخفي المحادثات المحفوظة من العرض للجميع.",
+  "agents.settings.clearButton": "إخفاء",
+  "agents.settings.clearTitle": "إخفاء كل المحادثات المحفوظة؟",
   "agents.settings.clearConfirmText":
-    "تُحذف المحادثات المحفوظة لكل شخص نهائيًا. يبقى المساعدون وإعداداتهم.",
-  "agents.settings.clearConfirm": "مسح السجل",
-  "agents.settings.cleared": "تم مسح سجل المحادثات.",
+    "تُخفى المحادثات المحفوظة لكل شخص من العرض. يبقى المساعدون وإعداداتهم.",
+  "agents.settings.clearConfirm": "إخفاء المحادثات",
+  "agents.settings.cleared": "تم إخفاء سجل المحادثات.",
   "agents.settings.readOnly": "يغيّر هذه الإعدادات فقط من يدير المساعدين.",
 }

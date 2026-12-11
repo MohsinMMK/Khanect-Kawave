@@ -193,6 +193,21 @@ async fn agents_are_shaped_by_their_manager_and_chats_stay_with_their_person() {
     let helper_id = helper["id"].as_str().unwrap().to_owned();
     let stock_id = stock["id"].as_str().unwrap().to_owned();
 
+    // Setup (instructions, what it always knows) is for managers of agents.
+    let (_, managed) = read(&router, "/api/agents", &owner).await;
+    assert_eq!(
+        managed["agents"][0]["always_know"],
+        json!("We close Fridays 11:30-13:30.")
+    );
+    assert!(managed["agents"][0].get("instructions").is_some());
+    let (_, chatting) = read(&router, "/api/agents", manager).await;
+    assert!(!chatting["agents"].as_array().unwrap().is_empty());
+    for agent in chatting["agents"].as_array().unwrap() {
+        assert!(agent.get("instructions").is_none(), "{agent}");
+        assert!(agent.get("always_know").is_none(), "{agent}");
+        assert!(agent.get("name").is_some());
+    }
+
     // The default stays on; a stale version is a conflict; a change works.
     let (status, _) = call(
         &router,
@@ -312,6 +327,25 @@ async fn agents_are_shaped_by_their_manager_and_chats_stay_with_their_person() {
     )
     .await;
     assert_eq!(fav["favourite"], json!(true));
+    // No toggle: an empty body is refused and a retry lands the same way.
+    let (status, _) = call(
+        &router,
+        Method::POST,
+        &format!("/api/agent-chats/{chat_id}/favourite"),
+        json!({}),
+        manager,
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}");
+    let (_, again) = call(
+        &router,
+        Method::POST,
+        &format!("/api/agent-chats/{chat_id}/favourite"),
+        json!({"favourite": true}),
+        manager,
+    )
+    .await;
+    assert_eq!(again["favourite"], json!(true));
     for text in ["Stock count", "What sold today"] {
         call(
             &router,
@@ -548,7 +582,15 @@ async fn job_defaults_apply_where_a_person_has_no_adjustment_of_their_own() {
         cashier,
         &json!({"job": "cashier", "label": "Cashier", "base_role": "cashier", "member_count": 2, "custom": false})
     );
-    assert_eq!(start["grants"]["cashier"]["price_override"], json!(false));
+    // Price changes and earlier dates are per-person only: not in the matrix.
+    assert!(start["grants"]["cashier"].get("price_override").is_none());
+    assert!(
+        !start["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("backdate"))
+    );
+    assert_eq!(start["grants"]["cashier"]["party_write"], json!(true));
     assert_eq!(start["grants"]["manager"]["agents_manage"], json!(false));
     assert_eq!(
         read(&router, "/api/business/job-permissions", books)
@@ -557,7 +599,7 @@ async fn job_defaults_apply_where_a_person_has_no_adjustment_of_their_own() {
         StatusCode::FORBIDDEN
     );
 
-    // Till two keeps its own "no" for price changes.
+    // Till two keeps its own "yes" for customer changes.
     let (_, users) = read(&router, "/api/users", &owner).await;
     let two_row = users
         .as_array()
@@ -570,35 +612,52 @@ async fn job_defaults_apply_where_a_person_has_no_adjustment_of_their_own() {
         &router,
         Method::PUT,
         &format!("/api/business/staff/{}/permissions", two_row["id"].as_str().unwrap()),
-        json!({"overrides": {"price_override": true}, "expected_permissions_version": two_row["permissions_version"], "current_password": OWNER_PASSWORD}),
+        json!({"overrides": {"party_write": false}, "expected_permissions_version": two_row["permissions_version"], "current_password": OWNER_PASSWORD}),
         &owner,
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     sqlx::query(
-        "UPDATE staff_permission_overrides SET allowed = FALSE WHERE permission = 'price_override'",
+        "UPDATE staff_permission_overrides SET allowed = TRUE WHERE permission = 'party_write'",
     )
     .execute(&pool)
     .await
     .unwrap();
 
-    // Cashiers now start with price changes and without returns.
+    // A job default never grants price changes or earlier dates.
+    let (status, refused) = call(
+        &router,
+        Method::PUT,
+        "/api/business/job-permissions",
+        json!({"grants": {"cashier": {"price_override": true}}, "expected_version": 1}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(
+        refused["error"]["details"]["fields"]["cashier.price_override"],
+        json!("per_person_only"),
+        "{refused}"
+    );
+
+    // Cashiers now start without customer changes or returns.
     let (status, changed) = call(
         &router,
         Method::PUT,
         "/api/business/job-permissions",
-        json!({"grants": {"cashier": {"price_override": true, "sale_return": false}}, "expected_version": 1}),
+        json!({"grants": {"cashier": {"party_write": false, "sale_return": false}}, "expected_version": 1}),
         &owner,
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{changed}");
     assert_eq!(changed["version"], json!(2));
-    assert_eq!(changed["grants"]["cashier"]["price_override"], json!(true));
+    assert_eq!(changed["grants"]["cashier"]["party_write"], json!(false));
     let one_caps = capabilities(&read(&router, "/api/auth/me", one).await.1);
-    assert!(one_caps.contains(&"price_override".to_owned()));
+    assert!(!one_caps.contains(&"party_write".to_owned()));
     assert!(!one_caps.contains(&"sale_return".to_owned()));
+    assert!(!one_caps.contains(&"price_override".to_owned()));
     let two_caps = capabilities(&read(&router, "/api/auth/me", two).await.1);
-    assert!(!two_caps.contains(&"price_override".to_owned()));
+    assert!(two_caps.contains(&"party_write".to_owned()));
     assert!(!two_caps.contains(&"sale_return".to_owned()));
     // The team list shows the job's value as the default.
     let (_, users) = read(&router, "/api/users", &owner).await;
@@ -613,12 +672,12 @@ async fn job_defaults_apply_where_a_person_has_no_adjustment_of_their_own() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|view| view["key"] == json!("price_override"))
+        .find(|view| view["key"] == json!("party_write"))
         .unwrap()
         .clone();
     assert_eq!(
         (price["allowed"].clone(), price["default"].clone()),
-        (json!(true), json!(true))
+        (json!(false), json!(false))
     );
 
     // Refused: what a cashier can never have, an unknown job, a stale version.
@@ -648,7 +707,7 @@ async fn job_defaults_apply_where_a_person_has_no_adjustment_of_their_own() {
             &router,
             Method::PUT,
             "/api/business/job-permissions",
-            json!({"grants": {"waiter": {"backdate": true}}, "expected_version": 1}),
+            json!({"grants": {"waiter": {"sale_return": true}}, "expected_version": 1}),
             &owner
         )
         .await
@@ -668,7 +727,7 @@ async fn job_defaults_apply_where_a_person_has_no_adjustment_of_their_own() {
     assert_eq!(status, StatusCode::OK, "{reset}");
     assert_eq!(reset["version"], json!(3));
     let one_caps = capabilities(&read(&router, "/api/auth/me", one).await.1);
-    assert!(!one_caps.contains(&"price_override".to_owned()));
+    assert!(one_caps.contains(&"party_write".to_owned()));
     assert!(one_caps.contains(&"sale_return".to_owned()));
     let actions: Vec<String> = sqlx::query_scalar(
         "SELECT action FROM audit_events WHERE action LIKE 'job_permissions.%' ORDER BY occurred_at",

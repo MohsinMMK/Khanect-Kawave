@@ -3,7 +3,7 @@ import { useEffect, type RefObject } from "react"
 import { inEditableField } from "@/components/command-palette/palette-bus"
 
 /** An open dialog, sheet or menu keeps its own keys. */
-const OPEN_OVERLAY =
+export const OPEN_OVERLAY =
   '[role="dialog"][data-open], [role="alertdialog"][data-open], [role="menu"][data-open]'
 
 /**

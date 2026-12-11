@@ -93,7 +93,7 @@ export function LookPaper({
       data-template="2"
       data-layout={appearance.layout}
       data-spacing={appearance.spacing}
-      data-accent={accentName(appearance.accent)}
+      data-doc-accent={accentName(appearance.accent)}
       data-editing={editing ? "" : undefined}
     >
       <header className="doc-paper-head">

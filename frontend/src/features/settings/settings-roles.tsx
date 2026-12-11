@@ -24,7 +24,6 @@ import {
 } from "@/components/ui/table"
 import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
-import { newIdempotencyKey } from "@/lib/idempotency"
 import { useT } from "@/lib/i18n/i18n"
 import {
   isPermissionKey,
@@ -66,6 +65,15 @@ function useCapabilityWords() {
 }
 
 /**
+ * Granted to one person at a time on Team, never to a whole job
+ * (docs/policies.md); the server leaves them out too.
+ */
+const PER_PERSON_ONLY: ReadonlySet<string> = new Set([
+  "price_override",
+  "backdate",
+])
+
+/**
  * Settings › Roles & permissions: what each job may do, as one matrix the
  * owner ticks, read from and saved to the server (BE-B job permissions).
  * The owner's own column never changes; Reset puts every job back to the
@@ -105,17 +113,13 @@ export function RolesSection() {
       saveJobPermissions({
         grants,
         expected_version: matrix.data!.version,
-        idempotency_key: newIdempotencyKey("job-permissions"),
       }),
     onSuccess: settle,
     onError: onWriteError,
   })
   const reset = useMutation({
     mutationFn: () =>
-      resetJobPermissions({
-        expected_version: matrix.data!.version,
-        idempotency_key: newIdempotencyKey("job-permissions-reset"),
-      }),
+      resetJobPermissions({ expected_version: matrix.data!.version }),
     onSuccess: (next) => {
       settle(next)
       setConfirmReset(false)
@@ -141,6 +145,7 @@ export function RolesSection() {
   // Capabilities grouped as the app groups them, unknown ones last.
   const groups = new Map<string, string[]>()
   for (const capability of data?.capabilities ?? []) {
+    if (PER_PERSON_ONLY.has(capability)) continue
     const group = words(capability).group ?? t("settings.roles.otherGroup")
     groups.set(group, [...(groups.get(group) ?? []), capability])
   }

@@ -100,7 +100,7 @@ export function visibleTotals(
   )
 }
 
-/** The stylesheet's name for an allowed accent (`data-accent`). */
+/** The stylesheet's name for an allowed accent (`data-doc-accent`). */
 export function accentName(accent: DocumentAccent): string {
   return (
     DOCUMENT_ACCENTS.find((item) => item.value === accent)?.label ?? "Ink"
