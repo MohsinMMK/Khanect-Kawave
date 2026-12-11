@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { cn } from "cn"
 
+import { AmountFigure } from "@/components/money-text"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /** One figure over a register: a label, the amount and a short note. */
@@ -55,13 +56,15 @@ export function DatabaseFigures({
             </>
           ) : (
             <>
-              <p
-                className={cn(
-                  "text-xl font-medium tabular-nums",
-                  figure.tone === "destructive" && "text-destructive-foreground"
-                )}
-              >
-                {figure.value}
+              <p>
+                <AmountFigure
+                  className={cn(
+                    figure.tone === "destructive" &&
+                      "text-destructive-foreground"
+                  )}
+                >
+                  {figure.value}
+                </AmountFigure>
               </p>
               {figure.note ? (
                 <p className="text-xs text-muted-foreground">{figure.note}</p>

@@ -153,6 +153,36 @@ const SALES_SUMMARY = {
   paid: { count: 1, amount: "100.00" },
 }
 
+const weekly = (amounts: string[]) =>
+  amounts.map((amount, index) => ({
+    period_end: `2026-10-0${index + 1}`,
+    amount,
+    count: 1,
+  }))
+
+const SALES_KPIS = {
+  business_date: "2026-12-12",
+  currency: "QAR",
+  owed: { count: 12, amount: "24600.00", series: weekly(["1", "2", "3"]) },
+  overdue: { count: 5, amount: "12150.00", series: weekly(["3", "2"]) },
+  due_next_30: { count: 3, amount: "12450.00", series: [] },
+  collected_month: {
+    amount: "86450.00",
+    prev_amount: "71446.00",
+    change_pct: 21,
+    series: weekly(["1", "4"]),
+  },
+}
+
+const REGISTER_COUNTS = {
+  all: 238,
+  drafts: 4,
+  sent: 21,
+  overdue: 5,
+  paid: 208,
+  upcoming: 3,
+}
+
 /**
  * Server payment filter rules: a comma list of states; open is unpaid or
  * partly paid, never overdue.
@@ -174,16 +204,20 @@ function stubRegister({
   returns = [saleReturn],
   salesSummary = () => json(SALES_SUMMARY),
   holdPage,
+  summary = false,
 }: {
   sales?: DocumentSummary[]
   returns?: DocumentSummary[]
   salesSummary?: (url: URL) => Response | Promise<Response>
   /** Delays a page answer until the returned promise settles. */
   holdPage?: (sort: string | null) => Promise<void> | undefined
+  /** The server has the figures, counts and totals (else they are 404). */
+  summary?: boolean
 } = {}) {
   const pageRequests: PageRequest[] = []
   const summaryRequests: URL[] = []
   const receipts: unknown[] = []
+  const totalsRequests: URLSearchParams[] = []
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
@@ -209,6 +243,18 @@ function stubRegister({
         const parsed = new URL(url, "http://localhost")
         summaryRequests.push(parsed)
         return salesSummary(parsed)
+      }
+      const missing = () =>
+        json({ error: { code: "not_found", message: "Not found" } }, 404)
+      if (url.startsWith("/api/documents/sales-kpis"))
+        return summary ? json(SALES_KPIS) : missing()
+      if (url.startsWith("/api/documents/register-counts"))
+        return summary ? json(REGISTER_COUNTS) : missing()
+      if (url.startsWith("/api/documents/page/totals")) {
+        totalsRequests.push(new URL(url, "http://localhost").searchParams)
+        return summary
+          ? json({ count: 238, total: "412880.00", balance: "24600.00" })
+          : missing()
       }
       if (url.includes("/api/documents/page?")) {
         const params = new URL(url, "http://localhost").searchParams
@@ -290,7 +336,19 @@ function stubRegister({
       return json([])
     })
   )
-  return { pageRequests, summaryRequests, receipts }
+  return { pageRequests, summaryRequests, receipts, totalsRequests }
+}
+
+/**
+ * A saved view by name: with the status tabs on, the views are in View
+ * settings.
+ */
+async function openSavedView(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string
+) {
+  await user.click(screen.getByRole("button", { name: /^View settings/ }))
+  await user.click(await screen.findByRole("menuitemradio", { name }))
 }
 
 function renderInvoices(path = "/invoices") {
@@ -467,9 +525,13 @@ describe("InvoicesPage", () => {
       "Still owed",
       "Total",
     ])
+    // The status tabs stand where the view tabs were; All is open.
     expect(
-      screen.getByRole("button", { name: "All invoices" })
-    ).toHaveAttribute("aria-current", "page")
+      within(screen.getByRole("tablist", { name: "Invoice status" })).getByRole(
+        "tab",
+        { name: "All" }
+      )
+    ).toHaveAttribute("aria-selected", "true")
 
     const unpaidRow = rowFor("SI-4, QA Customer")
     expect(unpaidRow.getByText("Unpaid")).toBeInTheDocument()
@@ -519,11 +581,16 @@ describe("InvoicesPage", () => {
       await screen.findByRole("button", { name: "Open Maya Stores, PO-77" })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Search drafts" })
+      screen.getByRole("searchbox", { name: "Search drafts" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Search invoices or customers" })
+      screen.queryByRole("searchbox", { name: "Search invoices or customers" })
     ).toBeNull()
+    // The drafts keep the status tabs, Drafts open.
+    expect(screen.getByRole("tab", { name: "Drafts" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
 
     await user.click(
       screen.getByRole("button", { name: "More invoice actions" })
@@ -670,6 +737,93 @@ describe("InvoicesPage", () => {
     ).toBeInTheDocument()
   })
 
+  it("leaves the figures, counts, Upcoming and totals out on a server without them", async () => {
+    stubRegister()
+    const { container } = renderInvoices()
+    await screen.findByRole("button", { name: "Open SI-4, QA Customer" })
+    const tabs = screen.getByRole("tablist", { name: "Invoice status" })
+    expect(
+      within(tabs)
+        .getAllByRole("tab")
+        .map((tab) => tab.textContent)
+    ).toEqual(["All ", "Drafts ", "Sent ", "Overdue ", "Paid "])
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "Invoice figures" })
+      ).toBeNull()
+    )
+    expect(container.querySelector("[data-slot=database-totals]")).toBeNull()
+    // Rows are numbered all the same.
+    expect(container.querySelector("[data-slot=row-number]")).toHaveTextContent(
+      "1"
+    )
+  })
+
+  it("shows the server's figures, tab counts and totals, and narrows by tab", async () => {
+    const { pageRequests, totalsRequests } = stubRegister({ summary: true })
+    const user = userEvent.setup()
+    const { router, container } = renderInvoices()
+    await screen.findByRole("button", { name: "Open SI-4, QA Customer" })
+
+    const figures = await screen.findByRole("region", {
+      name: "Invoice figures",
+    })
+    expect(figures).toHaveTextContent("Owed to youQAR 24,600.0012 invoices")
+    expect(figures).toHaveTextContent("OverdueQAR 12,150.005 invoices")
+    expect(figures).toHaveTextContent(
+      "Collected this monthQAR 86,450.00+21% on November"
+    )
+    expect(figures).toHaveTextContent("Due in 30 daysQAR 12,450.003 invoices")
+
+    const tabs = screen.getByRole("tablist", { name: "Invoice status" })
+    expect(
+      await within(tabs).findByRole("tab", { name: "Upcoming 3" })
+    ).toBeInTheDocument()
+    expect(within(tabs).getByRole("tab", { name: "All 238" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+
+    const line = await waitFor(() => {
+      const found = container.querySelector("[data-slot=database-totals]")
+      expect(found).not.toBeNull()
+      return found!
+    })
+    expect(line).toHaveTextContent("238 invoices · 4 shown")
+    expect(line.querySelector("[data-col=total]")).toHaveTextContent(
+      "QAR 412,880.00"
+    )
+    expect(line.querySelector("[data-col=outstanding]")).toHaveTextContent(
+      "QAR 24,600.00"
+    )
+
+    await user.click(within(tabs).getByRole("tab", { name: "Overdue 5" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ status: "overdue" })
+    )
+    await waitFor(() =>
+      expect(pageRequests.at(-1)?.payment_state).toBe("overdue")
+    )
+    await waitFor(() =>
+      expect(totalsRequests.at(-1)?.get("payment_state")).toBe("overdue")
+    )
+
+    await user.click(within(tabs).getByRole("tab", { name: "Upcoming 3" }))
+    await waitFor(() =>
+      expect(pageRequests.at(-1)?.payment_state).toBe("due_soon")
+    )
+
+    await user.click(within(tabs).getByRole("tab", { name: "Drafts 4" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ view: "drafts" })
+    )
+    expect(
+      await screen.findByRole("button", { name: "Open Maya Stores, PO-77" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "All 238" }))
+    await waitFor(() => expect(router.state.location.search).toEqual({}))
+  })
+
   it("shows a board lane per payment state and takes payment when an owed card moves to Paid", async () => {
     const { pageRequests, receipts } = stubRegister()
     const user = userEvent.setup()
@@ -677,10 +831,6 @@ describe("InvoicesPage", () => {
     const board = await screen.findByRole("group", {
       name: "Invoices by payment",
     })
-    expect(screen.getByRole("button", { name: "Board" })).toHaveAttribute(
-      "aria-current",
-      "page"
-    )
     const openLane = within(board).getByRole("region", {
       name: "Payment: Open",
     })
@@ -809,7 +959,7 @@ describe("InvoicesPage", () => {
     hold = new Promise<void>((resolve) => {
       release = resolve
     })
-    await user.click(screen.getByRole("button", { name: "Returns" }))
+    await openSavedView(user, "Returns")
     await waitFor(() =>
       expect(pageRequests.at(-1)).toMatchObject({
         scope: "sale_return",
@@ -832,7 +982,7 @@ describe("InvoicesPage", () => {
     await user.click(screen.getByRole("button", { name: "New sale" }))
     expect(saleAction.open).toHaveBeenCalled()
 
-    await user.click(screen.getByRole("button", { name: "Returns" }))
+    await openSavedView(user, "Returns")
     await screen.findByRole("heading", { name: "No returns yet" })
     await user.click(screen.getByRole("button", { name: "Browse invoices" }))
     expect(

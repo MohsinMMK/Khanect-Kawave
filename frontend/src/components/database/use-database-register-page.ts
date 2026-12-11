@@ -5,6 +5,7 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type ComponentType,
   type ReactNode,
   type Ref,
 } from "react"
@@ -613,24 +614,34 @@ export type DatabaseRegisterPageOptions<
    */
   /** The search as an open field in the title band, with ⌘F. */
   bandSearch?: boolean
-  /** Status tabs with counts in place of the saved view tabs. */
-  statusTabs?: DatabaseStatusTabs
+  /**
+   * Status tabs with counts in place of the saved view tabs; a function of
+   * the open view leaves them out for views they do not fit (Returns).
+   */
+  statusTabs?:
+    | DatabaseStatusTabs
+    | ((view: DatabaseView) => DatabaseStatusTabs | undefined)
   /** Between the database toolbar and the rows: a `DatabaseFigures` strip. */
-  figures?: ReactNode
+  figures?: ReactNode | ((view: DatabaseView) => ReactNode)
   /** Table views number their top rows. */
   rowNumbers?: boolean
   /**
    * Table views end with the server's totals over every record of the
-   * open query, in place of the footer's calculations; null leaves the
-   * footer as it is (the totals are loading or unavailable). Not shown
-   * while rules apply to the loaded rows only.
+   * open query, in place of the footer's calculations. A component (made
+   * once, outside the page) that loads them for the query and hands them
+   * to `children`; null leaves the footer as it is (loading or
+   * unavailable). Not used while rules apply to the loaded rows only.
    */
-  totals?: (state: {
-    query: Q
-    rows: readonly R[]
-    /** Every record the query finds, when the server said. */
-    total: number | undefined
-  }) => DatabaseTotals | null
+  totals?: ComponentType<DatabaseTotalsSourceProps<R, Q>>
+}
+
+/** What a register's `totals` component gets. */
+export type DatabaseTotalsSourceProps<R, Q> = {
+  query: Q
+  rows: readonly R[]
+  /** Every record the query finds, when the server said. */
+  total: number | undefined
+  children: (totals: DatabaseTotals | null) => ReactNode
 }
 
 /** Columns renamed by a page's labels, per columns and labels. */

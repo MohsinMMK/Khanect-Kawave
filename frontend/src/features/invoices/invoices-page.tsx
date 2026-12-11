@@ -46,6 +46,14 @@ import {
   returnsView,
   scopeDefinition,
 } from "./invoice-register-words"
+import { InvoiceFigures, InvoiceTotals } from "./invoice-register-summary"
+import {
+  applyInvoiceTab,
+  invoiceStatusTabs,
+  useInvoiceTabCounts,
+  type InvoiceRegisterSummary,
+  type InvoiceTab,
+} from "./invoice-register-tabs"
 import { InvoiceLinesDetail } from "./invoice-row-details"
 import { invoicePaymentFilters, type InvoicesSearch } from "./invoice-search"
 import type { StartReturn } from "./invoice-actions"
@@ -108,6 +116,12 @@ function legacyFiltersOf(search: InvoicesSearch) {
  * opens the guided return for that invoice. Open drafts are a register of
  * their own (`view=drafts`). An old `view=`, `payment=` or `date=` link
  * opens the matching view once.
+ *
+ * On its own page (not a Till tab) the register adds the summary (owner
+ * decision, 12 Dec 2026): the search in the title band, status tabs with
+ * counts (All, Drafts, Sent, Overdue, Paid, Upcoming; `status=`, Drafts
+ * being `view=drafts`), four figures, row numbers and the totals line.
+ * Returns views keep their view tabs and leave the summary out.
  */
 export function InvoicesPage({
   search,
@@ -123,6 +137,21 @@ export function InvoicesPage({
   const { user } = useAuth()
   // A `returnFor` link opens the return only for people who may take returns.
   const canReturn = can(user, "sale_return")
+  const drafts = search.view === "drafts"
+  const tab: InvoiceTab = drafts ? "drafts" : (search.status ?? "all")
+  const counts = useInvoiceTabCounts(search.q ?? "", !place)
+  const summary = place
+    ? undefined
+    : {
+        statusTabs: invoiceStatusTabs(counts.data, tab, (next: InvoiceTab) =>
+          onSearchChange({
+            view: next === "drafts" ? "drafts" : undefined,
+            status: next === "drafts" || next === "all" ? undefined : next,
+            invoice: undefined,
+          })
+        ),
+        figures: <InvoiceFigures />,
+      }
   const startReturn = useMemo(
     () =>
       canReturn
@@ -138,14 +167,15 @@ export function InvoicesPage({
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {search.view === "drafts" ? (
-        <InvoiceDraftsList />
+      {drafts ? (
+        <InvoiceDraftsList summary={summary} />
       ) : (
         <InvoiceRegister
           search={search}
           onSearchChange={onSearchChange}
           onStartReturn={startReturn}
           place={place}
+          summary={summary}
         />
       )}
       <SaleReturnSheet
@@ -165,11 +195,13 @@ function InvoiceRegister({
   onSearchChange,
   onStartReturn,
   place,
+  summary,
 }: {
   search: InvoicesSearch
   onSearchChange: (patch: Partial<InvoicesSearch>) => void
   onStartReturn: StartReturn | null
   place?: DatabaseRegisterPlace
+  summary?: InvoiceRegisterSummary
 }) {
   const { user } = useAuth()
   const navigate = useNavigate()
@@ -250,7 +282,10 @@ function InvoiceRegister({
         source: (columnsOf) => ({
           kind: "paged",
           queryOf: (view, settled) =>
-            invoiceQueryOf(view, settled, columnsOf(view)),
+            applyInvoiceTab(
+              invoiceQueryOf(view, settled, columnsOf(view)),
+              summary ? search.status : undefined
+            ),
           queryKey: invoicePagesKey,
           fetchPage,
           // Overdue follows the due date and a payment is never undone by
@@ -279,6 +314,19 @@ function InvoiceRegister({
       }}
       url={{ search, onChange: onSearchChange, pin: place?.pin }}
       titleBand={place?.titleBand}
+      bandSearch={Boolean(summary)}
+      statusTabs={
+        summary
+          ? (shown) => (returnsView(shown) ? undefined : summary.statusTabs)
+          : undefined
+      }
+      figures={
+        summary
+          ? (shown) => (returnsView(shown) ? null : summary.figures)
+          : undefined
+      }
+      rowNumbers={Boolean(summary)}
+      totals={summary ? InvoiceTotals : undefined}
       legacy={[
         {
           // Views, payment, date, sort and page now live in the views: an

@@ -22,7 +22,10 @@ import { DatabaseFigures } from "./database-figures"
 import { DatabasePeek } from "./database-page"
 import { DatabaseRegisterPage } from "./database-register-page"
 import type { DatabasePage } from "./use-database-pages"
-import type { DatabaseRecordSlot } from "./use-database-register-page"
+import type {
+  DatabaseRecordSlot,
+  DatabaseTotalsSourceProps,
+} from "./use-database-register-page"
 import { resetDatabaseViewsForTests } from "./database-views-store"
 
 /*
@@ -753,10 +756,17 @@ describe("DatabaseRegisterPage summary slots", () => {
   it("draws the band search, status tabs, figures, row numbers and totals", async () => {
     const user = userEvent.setup()
     const onTab = vi.fn()
-    const totals = vi.fn(() => ({
-      label: "3 things",
-      values: { amount: "570" },
-    }))
+    const seen = vi.fn()
+    const totals = ({
+      rows,
+      children,
+    }: DatabaseTotalsSourceProps<Thing, ThingQuery>) => {
+      seen(rows.length)
+      return children({
+        label: `${rows.length} things`,
+        values: { amount: "570" },
+      })
+    }
     const { container } = renderRegister({
       slots: {
         bandSearch: true,
@@ -791,7 +801,7 @@ describe("DatabaseRegisterPage summary slots", () => {
     await row("Alpha")
 
     // The search is an open field in the title band; the bar has none.
-    const field = screen.getByRole("textbox", { name: "Search things" })
+    const field = screen.getByRole("searchbox", { name: "Search things" })
     expect(field.closest("[data-slot=band-search]")).not.toBeNull()
     await user.type(field, "char")
     await waitFor(() => expect(shownNames()).toEqual(["Charlie"]))
@@ -831,16 +841,18 @@ describe("DatabaseRegisterPage summary slots", () => {
     ).toEqual(["1"])
 
     const line = container.querySelector("[data-slot=database-totals]")
-    expect(line).toHaveTextContent("3 things")
+    // The totals source gets the open view's rows (Closed things: one).
+    expect(line).toHaveTextContent("1 things")
     expect(line?.querySelector("[data-col=amount]")).toHaveTextContent("570")
-    expect(totals).toHaveBeenCalledWith(
-      expect.objectContaining({ total: expect.anything() })
-    )
+    expect(seen).toHaveBeenLastCalledWith(1)
   })
 
   it("keeps the footer's calculations while the totals are unknown", async () => {
     const { container } = renderRegister({
-      slots: { rowNumbers: true, totals: () => null },
+      slots: {
+        rowNumbers: true,
+        totals: ({ children }) => children(null),
+      },
     })
     await row("Alpha")
     expect(
