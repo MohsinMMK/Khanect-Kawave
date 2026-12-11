@@ -464,6 +464,37 @@ export async function apiRequest<T>(
   return body as T
 }
 
+/** A GET whose answer arrives over time, such as live updates. */
+export async function apiStream(
+  path: string,
+  options: RequestOptions = {}
+): Promise<ReadableStream<Uint8Array>> {
+  const capture = sessionRuntime.capture(isBusinessRequest(path))
+  capture.assertCurrent()
+  let response: Response
+  try {
+    response = await fetch(path, {
+      credentials: "include",
+      cache: "no-store",
+      signal: options.signal,
+      headers: requestHeaders(path, options, "text/event-stream", capture),
+    })
+  } catch {
+    capture.assertCurrent()
+    throw unavailableError(0)
+  }
+  capture.assertCurrent()
+  if (!response.ok)
+    throw notifyInvalidAuthority(
+      errorFromBody(await readBody(response), response.status),
+      path,
+      "GET",
+      options
+    )
+  if (!response.body) throw unavailableError(response.status)
+  return response.body
+}
+
 export async function apiText(
   method: string,
   path: string,

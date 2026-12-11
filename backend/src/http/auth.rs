@@ -410,6 +410,7 @@ pub async fn logout(
             revoke_session(pool, &user.session_id).await?;
         }
     }
+    state.live.end_session(&user.session_id);
     let mut jar = jar;
     for cookie in clear_session_cookies(state.cookie_secure) {
         jar = jar.add(cookie);
@@ -935,6 +936,7 @@ pub async fn switch_business_route(
         state.session_ttl,
     )
     .await?;
+    state.live.end_session(&user.session_id);
     let max_age = state.session_ttl.as_secs() as i64;
     let mut jar = jar;
     for cookie in managed_session_cookies(

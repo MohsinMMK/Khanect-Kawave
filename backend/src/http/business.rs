@@ -341,10 +341,13 @@ pub async fn create_sale(
         link,
         sees_all: user.role != Role::Cashier,
     });
-    let held_cart = body.held_cart.map(|link| HeldCartPostingLink {
-        link,
-        sees_all: user.role != Role::Cashier,
-    });
+    let held_cart = match body.held_cart {
+        Some(link) => Some(HeldCartPostingLink {
+            link,
+            sees_all: super::pos_held_carts::sees_all(&user, pool).await?,
+        }),
+        None => None,
+    };
     // Price changes follow the effective per-person permission (role
     // default, cashier grant or accountant restriction); credit override
     // stays owner-only.
@@ -361,6 +364,7 @@ pub async fn create_sale(
         },
     )
     .await?;
+    state.live.orders_changed(&user);
     Ok(created_document(view, user.role))
 }
 

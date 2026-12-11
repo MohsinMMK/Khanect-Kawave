@@ -197,8 +197,8 @@ pub struct PosHeldCartPage {
     pub next_cursor: Option<String>,
 }
 
-/// Who is asking. Owner/accountant see and edit every held cart; a cashier sees
-/// and edits only held carts they created. Out-of-scope held carts are not found.
+/// Who is asking. `sees_all` (owner, accountant, and every seller in a shop
+/// with tables) covers every held cart; otherwise only their own. Out-of-scope held carts are not found.
 #[derive(Debug, Clone, Copy)]
 pub struct HeldCartActor<'a> {
     pub user_id: &'a str,
@@ -633,6 +633,15 @@ async fn require_table_service_tx(
             "Tables are turned off. Remove the table, guests and order type, or turn on Tables and kitchen tickets in Settings.",
         ))
     }
+}
+
+/// Whether this shop has tables turned on (Settings › Features).
+pub async fn table_service_on(pool: &PgPool) -> Result<bool, AppError> {
+    Ok(
+        sqlx::query_scalar("SELECT capability_table_service FROM shop_settings WHERE id=1")
+            .fetch_one(pool)
+            .await?,
+    )
 }
 
 async fn table_service_on_tx(tx: &mut Transaction<'_, Postgres>) -> Result<bool, AppError> {
@@ -1075,7 +1084,7 @@ async fn stop_sent_tx(
 }
 
 /// Open held carts, most recently saved first. `mine` narrows owner/accountant
-/// lists to their own held carts; cashiers always see only their own.
+/// lists to their own held carts; an actor without `sees_all` sees only theirs.
 pub async fn list_pos_held_cart_page(
     pool: &PgPool,
     actor: HeldCartActor<'_>,

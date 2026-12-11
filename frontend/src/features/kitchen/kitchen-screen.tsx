@@ -1,4 +1,5 @@
 import { useAuth } from "@/lib/auth"
+import { useOrdersAreLive } from "@/lib/live-orders"
 import { can } from "@/lib/permissions"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -40,8 +41,10 @@ import {
   type KitchenTicket,
 } from "@/lib/types"
 
-/** How often the screen asks for new tickets while it is open. */
+/** How often the screen asks for new tickets when updates do not arrive. */
 const REFRESH_MS = 5_000
+/** How often it still checks while they do. */
+const LIVE_REFRESH_MS = 60_000
 /** A new ticket waiting longer than this shows its wait in amber. */
 const LATE_MINUTES = 15
 
@@ -93,8 +96,8 @@ function waited(from: string, now: number) {
  * The kitchen screen (table service, 0121): every ticket a send or sale
  * made, by station, in three lanes. A cook marks a ticket Ready, the
  * server marks it Served, and either can step it back. A ticket that only
- * stops items or changes a note is acknowledged with Got it. The screen
- * asks for new tickets every few seconds while it is open.
+ * stops items or changes a note is acknowledged with Got it. New tickets
+ * arrive by themselves (`useLiveOrders`), or are asked for every few seconds.
  */
 export function KitchenScreen({
   station,
@@ -108,10 +111,11 @@ export function KitchenScreen({
   const isMobile = useIsMobile()
   const queryClient = useQueryClient()
   const now = useNow(30_000)
+  const live = useOrdersAreLive()
   const board = useQuery({
     queryKey: [...keys.kitchen, station ?? "all"],
     queryFn: () => fetchKitchenBoard(station),
-    refetchInterval: REFRESH_MS,
+    refetchInterval: live ? LIVE_REFRESH_MS : REFRESH_MS,
   })
   const [moving, setMoving] = useState<string | null>(null)
   const move = useMutation({

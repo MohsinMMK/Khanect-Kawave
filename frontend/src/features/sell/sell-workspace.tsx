@@ -164,8 +164,8 @@ export function SellWorkspace({
   onCartChange?: (filled: boolean) => void
 }) {
   const { user } = useAuth()
-  // Changing a saved price follows the per-person permission; seeing every
-  // held cart and supplier history stays with the books roles.
+  // Changing a saved price follows the per-person permission; supplier
+  // history, and every held sale in a shop without tables, stay with the books roles.
   const canOverridePrice = useMemo(() => can(user, "price_override"), [user])
   // A waiter takes the order; a cashier takes the payment.
   const canComplete = can(user, "sales_document_issue")
@@ -1438,7 +1438,7 @@ export function SellWorkspace({
               setResumeError(null)
               void heldPages.refetch()
             }}
-            booksRole={booksRole}
+            everyones={booksRole || tableService}
             tables={tableService}
             locked={checkoutPending}
             isLocked={heldActionsLocked}

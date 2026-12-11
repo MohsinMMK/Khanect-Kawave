@@ -1,3 +1,4 @@
+import { useLiveOrders } from "@/lib/live-orders"
 import { jobOf, kitchenOnly } from "@/lib/jobs"
 import {
   isConsolePage,
@@ -152,6 +153,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const job = user ? jobOf(user) : undefined
   // A kitchen person has only their tickets: no search, sale or alerts.
   const kitchen = kitchenOnly(user)
+  useLiveOrders(
+    user && features.table_service
+      ? `${user.current_business?.business_id}:${user.id}:${user.business_context?.context_key}`
+      : null
+  )
   const salesItems = dockDestinations("sales", job, features)
   const purchasingItems = dockDestinations("purchasing", job, features)
   const inventoryItems = dockDestinations("inventory", job, features)

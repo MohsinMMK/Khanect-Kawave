@@ -3,6 +3,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
+use sqlx::PgPool;
 
 use crate::AppState;
 use crate::auth::capabilities::Capability;
@@ -10,7 +11,7 @@ use crate::auth::extract::{AuthUser, Role};
 use crate::domain::pos_held_carts::{
     HeldCartActor, PosHeldCartCreate, PosHeldCartPage, PosHeldCartUpdate, PosHeldCartView,
     create_pos_held_cart, discard_pos_held_cart, get_pos_held_cart, list_pos_held_cart_page,
-    update_pos_held_cart,
+    table_service_on, update_pos_held_cart,
 };
 use crate::error::AppError;
 
@@ -18,11 +19,18 @@ fn staff(user: &AuthUser) -> Result<(), AppError> {
     user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])
 }
 
-fn actor(user: &AuthUser) -> HeldCartActor<'_> {
-    HeldCartActor {
+/// Owners, managers and accountants see every open order; so does everyone
+/// who sells in a shop with tables (owner decision, 10 Dec 2026), where one
+/// person takes the order and another the payment.
+pub(super) async fn sees_all(user: &AuthUser, pool: &PgPool) -> Result<bool, AppError> {
+    Ok(user.role != Role::Cashier || table_service_on(pool).await?)
+}
+
+async fn actor<'a>(user: &'a AuthUser, pool: &PgPool) -> Result<HeldCartActor<'a>, AppError> {
+    Ok(HeldCartActor {
         user_id: &user.id,
-        sees_all: user.role != Role::Cashier,
-    }
+        sees_all: sees_all(user, pool).await?,
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -52,7 +60,7 @@ pub async fn page(
     Ok(Json(
         list_pos_held_cart_page(
             &pool,
-            actor(&user),
+            actor(&user, &pool).await?,
             query.mine.unwrap_or(false),
             query.search.as_deref(),
             query.cursor.as_deref(),
@@ -73,7 +81,8 @@ pub async fn create(
     let Json(request) = request.map_err(|_| {
         AppError::validation("This request could not be read. Reload and try again.")
     })?;
-    let view = create_pos_held_cart(&pool, actor(&user), request).await?;
+    let view = create_pos_held_cart(&pool, actor(&user, &pool).await?, request).await?;
+    state.live.orders_changed(&user);
     Ok((StatusCode::CREATED, Json(view)))
 }
 
@@ -85,7 +94,9 @@ pub async fn get(
     staff(&user)?;
     user.require_capability(Capability::SalesDocumentRead)?;
     let pool = user.tenant_pool(&state)?;
-    Ok(Json(get_pos_held_cart(&pool, actor(&user), &id).await?))
+    Ok(Json(
+        get_pos_held_cart(&pool, actor(&user, &pool).await?, &id).await?,
+    ))
 }
 
 pub async fn update(
@@ -100,9 +111,9 @@ pub async fn update(
     let Json(request) = request.map_err(|_| {
         AppError::validation("This request could not be read. Reload and try again.")
     })?;
-    Ok(Json(
-        update_pos_held_cart(&pool, actor(&user), &id, request).await?,
-    ))
+    let view = update_pos_held_cart(&pool, actor(&user, &pool).await?, &id, request).await?;
+    state.live.orders_changed(&user);
+    Ok(Json(view))
 }
 
 pub async fn discard(
@@ -117,6 +128,13 @@ pub async fn discard(
     let Query(query) = query.map_err(|_| {
         AppError::validation("This request could not be read. Reload and try again.")
     })?;
-    discard_pos_held_cart(&pool, actor(&user), &id, query.expected_version).await?;
+    discard_pos_held_cart(
+        &pool,
+        actor(&user, &pool).await?,
+        &id,
+        query.expected_version,
+    )
+    .await?;
+    state.live.orders_changed(&user);
     Ok(StatusCode::NO_CONTENT)
 }

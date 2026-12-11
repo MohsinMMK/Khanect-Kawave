@@ -72,7 +72,6 @@ Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead s
 
 | Wave | Work |
 | --- | --- |
-| 2.1 | Migration 0129. Shared open orders (`http/pos_held_carts.rs`, held-order check in `http/business.rs`; not invoice drafts). Live stream per shop: ids only, Tokio broadcast, no held database connection, ends on sign-out, shop switch and deploy; test through the production proxy; the 5-second refresh stays |
 | 2.2 | Tables page (Floor, Board, List). Merge, split and move-item are one move-items action; each order stays one sale; a split-off order takes its own next number (`UNIQUE (business_date, order_number)` is never relaxed); an insert-only table of moved items so the kitchen neither repeats nor wrongly stops one. Payment splitting stays in `sale-split.ts` |
 | 2.3 | Kitchen: item ticks in a new table (tickets stay frozen), totals to make, sound, recall, ready shown to the waiter |
 | 3.1 | Migration 0130. Up to 3 option names per product with values per variant and a create-many grid; the unique index is partial, so items without options are untouched. Clothing joins sign-up |

@@ -2,6 +2,7 @@
 //! databases only. Never execute these against a developer or production
 //! database.
 use axum::http::{Method, StatusCode};
+use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -284,6 +285,30 @@ async fn move_ticket(
     .await
 }
 
+async fn live_orders(router: &axum::Router, cookies: &SessionCookies) -> axum::body::Body {
+    let response = send(
+        router.clone(),
+        json_request(
+            Method::GET,
+            "/api/live/orders",
+            Value::Null,
+            Some(cookies),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    response.into_body()
+}
+
+/// The stream's next message, or `None` once it has ended.
+async fn next_event(body: &mut axum::body::Body) -> Option<String> {
+    let frame = tokio::time::timeout(std::time::Duration::from_secs(5), body.frame())
+        .await
+        .expect("no message arrived")?;
+    Some(String::from_utf8(frame.unwrap().into_data().unwrap().to_vec()).unwrap())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
 async fn kitchen_tickets_follow_a_held_order_to_its_sale() {
@@ -536,6 +561,8 @@ async fn kitchen_tickets_follow_a_held_order_to_its_sale() {
         (&me["role"], &me["job"]),
         (&json!("cashier"), &json!("waiter"))
     );
+    let mut screen = live_orders(&router, &cook).await;
+    assert!(next_event(&mut screen).await.unwrap().contains("ready"));
     let (status, waited) = call(
         &router,
         Method::POST,
@@ -547,6 +574,47 @@ async fn kitchen_tickets_follow_a_held_order_to_its_sale() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{waited}");
     let ticket = by_station(&waited["kitchen_tickets"], "kitchen").clone();
+    // The cook's screen hears of it, and nothing of what it says.
+    let heard = next_event(&mut screen).await.unwrap();
+    assert_eq!(heard.trim(), "event: changed\ndata: 1", "{heard}");
+    let left = login(&router, "a_cook", "kitchen-password-1").await;
+    let mut closing = live_orders(&router, &left).await;
+    assert!(next_event(&mut closing).await.is_some());
+    let (status, _) = call(
+        &router,
+        Method::POST,
+        "/api/auth/logout",
+        Value::Null,
+        &left,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(next_event(&mut closing).await.is_none(), "signed out");
+    // With tables, whoever sells sees every open order; without, only theirs.
+    let order_path = format!("/api/pos-held-carts/{}", waited["id"].as_str().unwrap());
+    for (tables, expected) in [(false, StatusCode::NOT_FOUND), (true, StatusCode::OK)] {
+        sqlx::query("UPDATE shop_settings SET capability_table_service = $1 WHERE id = 1")
+            .bind(tables)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (status, seen) = call(&router, Method::GET, &order_path, Value::Null, &cashier).await;
+        assert_eq!(status, expected, "tables {tables}: {seen}");
+        let (_, page) = call(
+            &router,
+            Method::GET,
+            "/api/pos-held-carts/page",
+            Value::Null,
+            &cashier,
+        )
+        .await;
+        let listed = page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|order| order["id"] == waited["id"]);
+        assert_eq!(listed, tables, "{page}");
+    }
     let counter_sale = |key: &str| {
         json!({"idempotency_key": key, "period_id": "kitchen-period",
                "party_id": "kitchen-customer",

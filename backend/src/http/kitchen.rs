@@ -14,7 +14,7 @@ use crate::domain::kitchen::{
 };
 use crate::error::AppError;
 
-fn reads_tickets(user: &AuthUser) -> Result<(), AppError> {
+pub(super) fn reads_tickets(user: &AuthUser) -> Result<(), AppError> {
     if user.can(Capability::KitchenUpdate) {
         Ok(())
     } else {
@@ -66,5 +66,7 @@ pub async fn move_ticket(
 ) -> Result<Json<KitchenTicketView>, AppError> {
     user.require_capability(Capability::KitchenUpdate)?;
     let pool = user.tenant_pool(&state)?;
-    Ok(Json(move_kitchen_ticket(&pool, &user.id, &id, body).await?))
+    let ticket = move_kitchen_ticket(&pool, &user.id, &id, body).await?;
+    state.live.orders_changed(&user);
+    Ok(Json(ticket))
 }

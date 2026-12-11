@@ -9,7 +9,7 @@ export function SellHeldList({
   resumeError,
   resumePending,
   onReload,
-  booksRole,
+  everyones,
   tables,
   locked,
   isLocked,
@@ -20,7 +20,7 @@ export function SellHeldList({
   resumeError: unknown
   resumePending: boolean
   onReload: () => void
-  booksRole: boolean
+  everyones: boolean
   tables: boolean
   locked: boolean
   isLocked: () => boolean
@@ -45,7 +45,7 @@ export function SellHeldList({
         </p>
       ) : null}
       <HeldCartsList
-        booksRole={booksRole}
+        everyones={everyones}
         tables={tables}
         locked={locked}
         isLocked={isLocked}

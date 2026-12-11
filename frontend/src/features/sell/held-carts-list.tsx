@@ -133,13 +133,13 @@ const HELD_STATUS: readonly DatabaseOption[] = [
  * everyone's) and when. Every cell only shows.
  */
 function heldColumns({
-  booksRole,
+  everyones,
   activeId,
   actions,
   tables,
   areaOf,
 }: {
-  booksRole: boolean
+  everyones: boolean
   activeId: string | undefined
   actions: (cart: Cart) => ReactNode
   tables: boolean
@@ -305,7 +305,7 @@ function heldColumns({
         </DatabaseReadCell>
       ),
     },
-    ...(booksRole
+    ...(everyones
       ? [
           {
             id: "heldBy",
@@ -341,7 +341,7 @@ function heldColumns({
 }
 
 export function HeldCartsList({
-  booksRole,
+  everyones,
   locked,
   isLocked,
   activeId,
@@ -350,7 +350,7 @@ export function HeldCartsList({
   onDiscarded,
   tables = false,
 }: {
-  booksRole: boolean
+  everyones: boolean
   locked: boolean
   isLocked: () => boolean
   activeId?: string
@@ -401,7 +401,7 @@ export function HeldCartsList({
   const loadFailed = pages.isError && !pages.isFetchNextPageError
   const actionsLocked = locked || deletion.isPending
   const columns = heldColumns({
-    booksRole,
+    everyones,
     activeId,
     tables,
     areaOf,
@@ -441,10 +441,10 @@ export function HeldCartsList({
     >
       <p className="text-sm text-muted-foreground">
         {tables
-          ? booksRole
+          ? everyones
             ? "Everyone’s open orders"
             : "Your open orders"
-          : booksRole
+          : everyones
             ? "Everyone’s held sales"
             : "Your held sales"}
       </p>

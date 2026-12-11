@@ -244,6 +244,7 @@ async fn run() {
     // supplies the HTTP renderer and worker configuration; router middleware
     // remains owned by app_with_document_runtime.
     let (document_shutdown, shutdown_receiver) = watch::channel(false);
+    let ending = state.clone();
     let document_worker = document_runtime.worker_enabled().then(|| {
         tokio::spawn(document_runtime.run_worker_until_shutdown(state, shutdown_receiver))
     });
@@ -252,7 +253,7 @@ async fn run() {
         listener,
         application.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal(document_shutdown.clone()))
+    .with_graceful_shutdown(shutdown_signal(document_shutdown.clone(), ending))
     .await;
     // Also stop the worker when serving fails without a shutdown signal. It
     // stops before claiming another unit, allowing an active bounded dispatch
@@ -275,9 +276,9 @@ async fn run() {
 }
 
 /// Resolves on Ctrl-C (SIGINT) or, on Unix, SIGTERM (what systemd sends on
-/// restart and stop), then tells the document worker to drain. If a handler
+/// restart and stop), then tells the document worker to drain and ends live streams. If a handler
 /// cannot be installed the process keeps running instead of shutting down.
-async fn shutdown_signal(document_shutdown: watch::Sender<bool>) {
+async fn shutdown_signal(document_shutdown: watch::Sender<bool>, state: AppState) {
     let ctrl_c = async {
         if tokio::signal::ctrl_c().await.is_err() {
             tracing::error!("failed to install Ctrl-C handler");
@@ -306,4 +307,5 @@ async fn shutdown_signal(document_shutdown: watch::Sender<bool>) {
         () = terminate => {},
     }
     let _ = document_shutdown.send(true);
+    state.end_live_streams();
 }

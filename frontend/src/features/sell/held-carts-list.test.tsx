@@ -33,7 +33,7 @@ const cart: PosHeldCartSummary = {
   created_at: "2026-10-09T22:50:43Z",
   updated_at: "2026-10-10T09:00:00Z",
 }
-function setup(booksRole: boolean, locked = false, tables = false) {
+function setup(everyones: boolean, locked = false, tables = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -43,7 +43,7 @@ function setup(booksRole: boolean, locked = false, tables = false) {
   const onResume = vi.fn()
   const { unmount } = render(
     <HeldCartsList
-      booksRole={booksRole}
+      everyones={everyones}
       locked={locked}
       isLocked={() => locked}
       onResume={onResume}
@@ -62,18 +62,18 @@ beforeEach(() => {
 })
 describe("held list scope, paging and history-safe discard", () => {
   it("labels server scope and only shows the creator to books roles", async () => {
-    for (const booksRole of [true, false]) {
-      const { unmount } = setup(booksRole)
+    for (const everyones of [true, false]) {
+      const { unmount } = setup(everyones)
       expect(
         await screen.findByText(
-          booksRole ? "Everyone’s held sales" : "Your held sales"
+          everyones ? "Everyone’s held sales" : "Your held sales"
         )
       ).toBeInTheDocument()
       await screen.findByRole("rowheader", { name: "Customer" })
       expect(
         Boolean(screen.queryByRole("columnheader", { name: /^Held by/ }))
-      ).toBe(booksRole)
-      expect(Boolean(screen.queryByText("Cashier name"))).toBe(booksRole)
+      ).toBe(everyones)
+      expect(Boolean(screen.queryByText("Cashier name"))).toBe(everyones)
       unmount()
     }
   })

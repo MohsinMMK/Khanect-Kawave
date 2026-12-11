@@ -39,6 +39,7 @@ mod item_options;
 mod journals;
 mod kitchen;
 mod label_printers;
+mod live;
 mod locations;
 mod lots;
 mod money_registers;
@@ -531,6 +532,7 @@ pub(crate) fn router_with_document_dependencies(
             get(sales_channels::list).post(sales_channels::create),
         )
         .route("/api/sales-channels/{id}", put(sales_channels::replace))
+        .route("/api/live/orders", get(live::orders))
         .route("/api/kitchen/board", get(kitchen::board))
         .route("/api/kitchen/tickets", get(kitchen::tickets))
         .route("/api/kitchen/tickets/{id}/move", post(kitchen::move_ticket))

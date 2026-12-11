@@ -62,7 +62,7 @@ Home's "Till is closed" alert appears only when the shop has no open till, for e
 
 Owner decision D4 of 9 October 2026 (UX simplification program):
 
-- POS held sales (held carts in the API) are server-saved working state without authority. Cashiers access their own; owner/accountant access all. Hold, edit, resume and discard create no stock, ledger, receivable, settlement or reservation effect. Discard never deletes history. Optional payment-method intent is not payment evidence; PAN is never stored. Posting fully revalidates the submitted sale and consumes the cart atomically once; failure leaves it open. Legacy sales-work carts retain their existing contract.
+- POS held sales (held carts in the API) are server-saved working state without authority. Cashiers access their own; owner/accountant access all. In a shop with tables every seller accesses all (owner decision of 10 December 2026). Hold, edit, resume and discard create no stock, ledger, receivable, settlement or reservation effect. Discard never deletes history. Optional payment-method intent is not payment evidence; PAN is never stored. Posting fully revalidates the submitted sale and consumes the cart atomically once; failure leaves it open. Legacy sales-work carts retain their existing contract.
 
 ## Invoices & quotes settings
 

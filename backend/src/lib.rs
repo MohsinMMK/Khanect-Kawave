@@ -10,6 +10,7 @@ pub mod email;
 mod error;
 mod http;
 mod ids;
+mod live;
 pub mod local_business_upgrade;
 mod locale;
 mod money;
@@ -209,6 +210,8 @@ pub struct AppState {
     pub console_settings: std::sync::Arc<auth::console::settings::SettingsCache>,
     /// Outside sources for Scan to fill; empty means shop records only.
     pub(crate) product_lookup: std::sync::Arc<product_lookup::ProductLookup>,
+    /// Open screens waiting to hear that their shop's orders changed.
+    pub(crate) live: std::sync::Arc<live::LiveHub>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -249,6 +252,7 @@ impl AppState {
             trust_loopback_proxy: false,
             console_settings: auth::console::settings::SettingsCache::new(),
             product_lookup: std::sync::Arc::new(product_lookup::ProductLookup::disabled()),
+            live: live::LiveHub::new(),
         }
     }
 
@@ -273,6 +277,7 @@ impl AppState {
             trust_loopback_proxy: false,
             console_settings: auth::console::settings::SettingsCache::new(),
             product_lookup: std::sync::Arc::new(product_lookup::ProductLookup::disabled()),
+            live: live::LiveHub::new(),
         }
     }
 
@@ -317,7 +322,13 @@ impl AppState {
             ),
             console_settings: auth::console::settings::SettingsCache::new(),
             product_lookup: std::sync::Arc::new(product_lookup),
+            live: live::LiveHub::new(),
         }
+    }
+
+    /// Ends every live update stream, so a restart never waits for one.
+    pub fn end_live_streams(&self) {
+        self.live.end_all();
     }
 
     /// Logs the Scan to fill sources once at start, and any setting that

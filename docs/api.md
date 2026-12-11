@@ -171,7 +171,8 @@ In the action table below, a Y can be narrowed per person by the capability name
 | `POST /api/sales` [`sales_document_issue`] (a changed price needs `price_override`, an earlier date needs `backdate`) | Y | Y | Y |
 | `POST /api/sales/returns`, `/api/sales/returns/preview` [`sale_return`] | Y | Y | Y |
 | `POST /api/receipts`, `/api/deposits`, `/api/deposits/applications` [`customer_payment_record`] | Y | Y | Y |
-| Invoice drafts and POS held carts: all open items | Y | Y | N (own only) |
+| Invoice drafts: all open items | Y | Y | N (own only) |
+| POS held carts: all open items | Y | Y | Own only; all while table service is on |
 | Sales work (`/api/sales-work…` reads, create, update, issue, cancel, fulfill, quote revisions; a changed price on create/update needs `price_override`) | Y | Y | Y |
 | `POST /api/sales-work/{id}/accept`; reserve, release, extend, sweep reservations | Y | Y | N |
 | Document reads (types limited for cashiers), activity, sales summary, artifacts, `GET /api/documents/{id}/balances` | Y | Y | Y |
@@ -922,7 +923,7 @@ Validation is syntax only: memo ≤500, reference ≤200, notes ≤2000, ≤200 
 
 ### POS held carts
 
-Server-saved Sell working state, separate from invoice drafts and legacy `sales_work` held carts. Same capabilities and visibility as invoice drafts. Holding, editing, resuming and discarding have no stock, ledger, settlement or reservation effect.
+Server-saved Sell working state, separate from invoice drafts and legacy `sales_work` held carts. Same capabilities as invoice drafts. Owners and accountants see every open cart; a cashier sees their own, or every one while the shop's table service is on (one person takes the order, another the payment). Holding, editing, resuming and discarding have no stock, ledger, settlement or reservation effect.
 
 | Method | Route | Request → response |
 | --- | --- | --- |
@@ -986,6 +987,7 @@ Tables and kitchen (café step P3, migration 0121):
 | --- | --- | --- |
 | GET | `/api/kitchen/board?station=` | `sales_document_read` or `kitchen_update`; `{open, done}`: up to 200 new and ready tickets oldest first, and the 30 most recently done; `station` (`kitchen`, `bar`, `counter`) narrows both, anything else `400` "Choose kitchen, bar or counter." |
 | GET | `/api/kitchen/tickets?document_id=` | `sales_document_read` or `kitchen_update`; the tickets that sale made, to reprint |
+| GET | `/api/live/orders` | `sales_document_read` or `kitchen_update`; server-sent events for the caller's shop: `ready` on opening, then `changed` after a held cart, ticket or sale changes. Events carry no data: screens read the ordinary routes again. A stream ends within 55 seconds (open another; the session is checked again), and at once on sign-out, shop switch or restart. `429 live_streams_full` past 200 streams a shop |
 | POST | `/api/kitchen/tickets/{id}/move` | `kitchen_update`; `{from, to}` → `KitchenTicket`. `to` is `ready` (from new), `done` (from new or ready) or `back` (ready → new; done → ready if it had been ready, else new). `from` must be the ticket's current status, else `409` "Someone else already moved this ticket."; any other move `400` "This ticket cannot move there."; missing `404` |
 
 `KitchenTicket`: `id, station, status (new|ready|done), held_cart_id, document_id, order_number, order_type, table_label, guests, customer_name, created_by_name, created_at, ready_at, done_at, lines`. Each line: `label` (item and size, frozen), `local_label` (second-language name or `null`), `options` (frozen text), `quantity` (decimal string: positive to make, negative to stop, `0` for a changed note), `note`, `added` (new to the kitchen), `note_changed`. Tickets and their lines never change apart from the status and its stamps, and are never deleted. Moves are audited (`kitchen_ticket`).
