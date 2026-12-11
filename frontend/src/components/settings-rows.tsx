@@ -243,9 +243,18 @@ export function SettingsGroup({
 export function SettingsFieldPair({
   children,
   className,
+  framed: framedOverride,
   ...props
-}: Omit<ComponentProps<"div">, "role">) {
-  const framed = useContext(SettingsFramedContext)
+}: Omit<ComponentProps<"div">, "role"> & {
+  /**
+   * Inside a framed group the pair is flush, divided rows. A pair nested in
+   * a block the group already pads (a form inside one row) passes `false`
+   * so it keeps the plain grid and is not padded twice.
+   */
+  framed?: boolean
+}) {
+  const framedContext = useContext(SettingsFramedContext)
+  const framed = framedOverride ?? framedContext
   return (
     <div
       data-slot="settings-field-pair"

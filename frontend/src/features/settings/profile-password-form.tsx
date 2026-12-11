@@ -179,7 +179,7 @@ function PasswordFields({
           />
         )}
       </SettingsRow>
-      <SettingsFieldPair>
+      <SettingsFieldPair framed={false}>
         <SettingsRow
           label={t("settings.profile.passwordDialog.new")}
           htmlFor={`${id}-new`}
