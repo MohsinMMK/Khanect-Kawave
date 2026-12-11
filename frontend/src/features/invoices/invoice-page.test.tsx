@@ -27,6 +27,10 @@ import {
   type FulfillmentWorkspace,
 } from "@/lib/types"
 import { InvoicePage } from "./invoice-page"
+import {
+  invoiceStepState,
+  type InvoiceStepState,
+} from "./invoice-register-step"
 
 const authMock = vi.hoisted(() => ({ user: null as AuthUser | null }))
 vi.mock("@/lib/auth", () => ({
@@ -222,10 +226,13 @@ function show({
   document = sale(),
   user = owner(),
   fulfillment = startingWorkspace,
+  step,
 }: {
   document?: DocumentView
   user?: AuthUser
   fulfillment?: FulfillmentWorkspace
+  /** Opened from the register with these rows, in order. */
+  step?: string[]
 } = {}) {
   authMock.user = user
   shownDocument = document
@@ -245,8 +252,9 @@ function show({
     path: "/documents/$documentId",
     component: () => <InvoicePage document={document} />,
   })
-  const other = ["/invoices", "/money", "/customers"].map((path) =>
-    createRoute({ getParentRoute: () => root, path, component: () => null })
+  const other = ["/invoices", "/money", "/customers", "/quotes/$workId"].map(
+    (path) =>
+      createRoute({ getParentRoute: () => root, path, component: () => null })
   )
   other.push(
     createRoute({
@@ -261,7 +269,14 @@ function show({
       initialEntries: [`/documents/${document.id}`],
     }),
   })
-  return render(<RouterProvider router={router} />)
+  if (step)
+    void router.navigate({
+      to: "/documents/$documentId",
+      params: { documentId: document.id },
+      state: invoiceStepState(step),
+      replace: true,
+    })
+  return { ...render(<RouterProvider router={router} />), router }
 }
 
 afterEach(() => {
@@ -278,29 +293,80 @@ async function openActions(user: ReturnType<typeof userEvent.setup>) {
   return screen.findByRole("menu")
 }
 
+/** On desktop the activity sits in the panel; phones keep it behind a tab. */
 async function openActivity(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("tab", { name: "Activity" }))
+  await screen.findByRole("complementary", { name: "Invoice details" })
+  const tab = screen.queryByRole("tab", { name: "Activity" })
+  if (tab) await user.click(tab)
 }
 
 describe("InvoicePage", () => {
-  it("shows the invoice's details beside its paper, with Back and the layout switch", async () => {
+  it("lays the invoice out as a document canvas: paper, crumb and a facts panel", async () => {
     stubApi([receivable("100.00")])
+    const user = userEvent.setup()
     show()
     expect(
       await screen.findByRole("heading", { level: 1, name: "SI-TEST-42" })
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument()
-    // The page opens on Preview; Details sit in the left column instead.
-    expect(await screen.findByRole("tab", { name: "Preview" })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
-    expect(screen.queryByRole("tab", { name: "Details" })).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Close, back to Invoices" })
+    ).toBeInTheDocument()
+    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" })
+    expect(
+      within(crumb).getByRole("link", { name: "Invoices" })
+    ).toHaveAttribute("href", "/invoices")
+    // Opened on its own, the page has no previous and next.
+    expect(screen.queryByRole("button", { name: "Previous" })).toBeNull()
     expect(
       await screen.findByRole("region", { name: "Customer invoice preview" })
     ).toBeInTheDocument()
-    // The page column and its Invoice details section share the name.
-    expect(screen.getAllByRole("region", { name: "Invoice" })).toHaveLength(2)
+    expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument()
+    const panel = screen.getByRole("complementary", { name: "Invoice details" })
+    expect(await within(panel).findByText("Amount due")).toBeInTheDocument()
+    expect(
+      within(panel).getByRole("heading", { name: "Details" })
+    ).toBeInTheDocument()
+    expect(within(panel).getByText("Customer at issue")).toBeInTheDocument()
+    // Made by and the quote link show only when the server sends them.
+    expect(within(panel).queryByText("Made by")).toBeNull()
+    expect(within(panel).queryByText("From")).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Hide panel" }))
+    expect(
+      screen.queryByRole("complementary", { name: "Invoice details" })
+    ).toBeNull()
+  })
+
+  it("steps to the previous and next invoice when opened from the register", async () => {
+    stubApi([receivable("100.00")])
+    const user = userEvent.setup()
+    const id = sale().id
+    const { router } = show({ step: ["doc-before", id, "doc-after"] })
+    const previous = await screen.findByRole("button", { name: "Previous" })
+    const next = screen.getByRole("button", { name: "Next" })
+    expect(previous).toBeEnabled()
+    expect(next).toBeEnabled()
+    await user.click(next)
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/documents/doc-after")
+    )
+    // The step replaces the page, carrying the register's rows along.
+    expect(
+      (router.state.location.state as InvoiceStepState).invoiceIds
+    ).toEqual(["doc-before", id, "doc-after"])
+  })
+
+  it("links the invoice to its quote and names who made it when sent", async () => {
+    stubApi([receivable("0.00")])
+    show({
+      document: sale({ sales_work_item_id: "work-9", made_by_name: "Sara" }),
+    })
+    const panel = await screen.findByRole("complementary", {
+      name: "Invoice details",
+    })
+    expect(
+      await within(panel).findByRole("link", { name: "Approved quote" })
+    ).toHaveAttribute("href", "/quotes/work-9")
+    expect(within(panel).getByText("Sara")).toBeInTheDocument()
   })
 
   it("shows the payment state from live balances and no badge without them", async () => {
@@ -484,7 +550,7 @@ describe("InvoicePage", () => {
     // A failed activity load keeps the page and retries in place.
     await openActivity(user)
     expect(await screen.findByText("Activity unavailable")).toBeInTheDocument()
-    expect(screen.getAllByText("Unpaid")).not.toHaveLength(0)
+    expect(await screen.findAllByText("Unpaid")).not.toHaveLength(0)
     await user.click(screen.getByRole("button", { name: "Try again" }))
     const section = (
       await screen.findByRole("heading", { level: 2, name: "Activity" })

@@ -9,6 +9,7 @@ import {
   Copy01Icon,
   Delete02Icon,
   FileDollarIcon,
+  PaintBoardIcon,
   RefreshIcon,
 } from "@hugeicons/core-free-icons"
 
@@ -34,7 +35,22 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty"
+import {
+  DocumentDesignPanel,
+  type DocumentValidFor,
+} from "@/components/document-design-panel"
+import {
+  DocumentDraftCanvas,
+  DocumentDraftSheet,
+} from "@/components/document-draft-canvas"
+import { Card, CardPanel } from "@/components/ui/card"
 import { Kbd } from "@/components/ui/kbd"
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet"
 import { cn } from "@/lib/utils"
 import {
   Field,
@@ -51,7 +67,16 @@ import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { DocumentTotals } from "@/features/sales-documents/document-totals"
 import { DraftConflictDialog } from "@/features/sales-documents/draft-conflict-dialog"
 import { DUPLICATE_ONLY_DEVICES } from "@/features/sales-documents/duplicate-lines"
-import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
+import { DraftLookPaper } from "@/features/sales-documents/draft-document-paper"
+import type { DraftLookSource } from "@/features/sales-documents/draft-look-model"
+import {
+  DEFAULT_DOCUMENT_APPEARANCE,
+  addCalendarDays,
+  readDocumentAppearance,
+  validForChoice,
+  type DocumentAppearance,
+} from "@/features/sales-documents/document-look"
+import { partyContact } from "@/features/sales-documents/customer-contact"
 import { currentPaperPresentation } from "@/features/sales-documents/document-branding"
 import { useDocumentSettingsActionGroup } from "@/features/sales-documents/document-settings-action"
 import { ItemSearchField } from "@/features/sales-documents/item-search-field"
@@ -63,6 +88,7 @@ import {
 import { EditorShortcutsHelp } from "@/features/sales-documents/editor-shortcuts-help"
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
 import { useEditorShortcuts } from "@/features/sales-documents/use-editor-shortcuts"
+import { useMinWidth } from "@/hooks/use-min-width"
 import type { ResolvedItem } from "@/features/sales-documents/use-item-lookup"
 import {
   autosaveRecovery,
@@ -71,13 +97,11 @@ import {
 } from "@/hooks/use-autosave"
 import { autosaveNeedsLeaveGuard, useLeaveGuard } from "@/hooks/use-leave-guard"
 import {
-  createSalesWork,
   fetchDevice,
   fetchSalesWorkItem,
   fetchSettings,
   fetchWarrantyPolicies,
   resolvePrice,
-  updateSalesWork,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
@@ -90,6 +114,11 @@ import { sessionRuntime } from "@/lib/session-runtime"
 import type { DeviceView, SalesWorkItem, SalesWorkKind } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { QuoteCommandDialog } from "./quote-command-dialog"
+import {
+  createQuoteDraft,
+  saveQuoteDraft,
+  type QuoteDraftSaveResult,
+} from "./quote-record-api"
 import {
   useQuoteRevisionCommand,
   type QuoteCommandAction,
@@ -131,6 +160,13 @@ import { useQuoteCatalog } from "./use-quote-catalog"
 import { refreshSalesWorkRegister } from "./refresh-sales-work"
 import { quoteCapabilities } from "./use-quote-revision"
 
+/**
+ * From this width the draft is edited on the paper, on a dotted canvas with
+ * the Design panel beside it; narrower windows keep the form with Edit and
+ * Preview tabs, and Design opens in a sheet.
+ */
+const PAPER_EDITING_MIN_WIDTH = 1280
+
 const KIND_OPTIONS: { value: SalesWorkKind; label: string }[] = [
   { value: "quotation", label: "Quote" },
   { value: "sales_order", label: "Sales order" },
@@ -143,7 +179,7 @@ const KIND_OPTIONS: { value: SalesWorkKind; label: string }[] = [
  */
 const createdDraftHandoffs = new Map<
   string,
-  { draft?: QuoteEditorDraft; focusItemSearch: boolean }
+  { draft?: QuoteEditorDraft; focusItemSearch: boolean; lookLocal?: boolean }
 >()
 
 function draftBlock(status: AutosaveStatus) {
@@ -230,6 +266,29 @@ export function QuoteEditorPage({
       false
     )
   }
+  // The paper's look: the draft's own, else the shop default. A draft takes
+  // its own look on the first Design change, so opening one never edits it.
+  const lookDefault =
+    readDocumentAppearance(settings.data?.appearance_default) ??
+    DEFAULT_DOCUMENT_APPEARANCE
+  const appearance = draft.appearance ?? lookDefault
+  // True once this server answered a save without the title or look: the
+  // choice stays on screen and the panel says it is not stored yet.
+  const [lookLocal, setLookLocal] = useState(handoff?.lookLocal ?? false)
+  function noteLookSaved(result: QuoteDraftSaveResult) {
+    if (!result.lookSaved) setLookLocal(true)
+  }
+  function editLook(next: DocumentAppearance) {
+    commit({ ...latestDraft.current, appearance: next }, true)
+  }
+  function editTitle(title: string) {
+    commit({ ...latestDraft.current, title }, false)
+  }
+  const validFor = validForChoice(shopToday(), offer.validUntil)
+  function chooseValidFor(days: DocumentValidFor) {
+    editOffer({ validUntil: addCalendarDays(shopToday(), days) })
+  }
+
   // Warranty terms for device lines (same picker as the invoice editor). The
   // choice is carried into the invoice made from the quote, where it prints
   // on each device line; the quote document itself does not print it.
@@ -275,10 +334,12 @@ export function QuoteEditorPage({
     draftKey: work?.id ?? "new",
     save: async ({ value, expectedVersion }) => {
       if (!work) throw new Error("Save the draft before autosaving.")
-      const updated = await updateSalesWork(work.id, {
+      const result = await saveQuoteDraft(work.id, {
         ...value,
         expected_version: expectedVersion,
       })
+      noteLookSaved(result)
+      const updated = result.item
       queryClient.setQueryData(keys.salesWorkItem(updated.id), updated)
       void refreshSalesWorkRegister(queryClient)
       return { version: updated.version }
@@ -298,17 +359,20 @@ export function QuoteEditorPage({
     }: {
       body: QuoteDraftPayload
       fromItemSearch: boolean
-    }) => createSalesWork({ ...body, idempotency_key: createKey.key }),
-    onSuccess: (item, { body: sent, fromItemSearch }) => {
+    }) => createQuoteDraft({ ...body, idempotency_key: createKey.key }),
+    onSuccess: ({ item, lookSaved }, { body: sent, fromItemSearch }) => {
       createKey.rotate()
       queryClient.setQueryData(keys.salesWorkItem(item.id), item)
       void refreshSalesWorkRegister(queryClient)
       const current = latestDraft.current
       createdDraftHandoffs.set(item.id, {
+        // A title or look this server did not keep stays on screen.
         draft:
+          !lookSaved ||
           JSON.stringify(quoteDraftPayload(current)) !== JSON.stringify(sent)
             ? current
             : undefined,
+        lookLocal: !lookSaved,
         focusItemSearch:
           fromItemSearch &&
           canKeepScanFocus(
@@ -377,6 +441,8 @@ export function QuoteEditorPage({
       draft.lines.length ||
       draft.party_id ||
       draft.memo.trim() ||
+      draft.title?.trim() ||
+      draft.appearance ||
       draft.valid_until ||
       draft.terms?.trim() ||
       draft.customer_reference?.trim()
@@ -734,24 +800,84 @@ export function QuoteEditorPage({
     </Button>
   )
 
+  const isQuote = draft.kind === "quotation"
+  const paperEditing = useMinWidth(PAPER_EDITING_MIN_WIDTH)
+  const [view, setView] = useState<"edit" | "preview">("edit")
+  const [designOpen, setDesignOpen] = useState(false)
+
+  const backLink = (
+    <Link
+      to="/quotes"
+      aria-label="Back to quotes"
+      className={cn(
+        buttonVariants({ variant: "ghost", size: "icon" }),
+        "shrink-0"
+      )}
+    >
+      <HugeiconsIcon
+        icon={ArrowLeft01Icon}
+        aria-hidden="true"
+        className="rtl:rotate-180"
+      />
+    </Link>
+  )
+  const autosaveIndicator = (
+    <AutosaveIndicator
+      status={statusForIndicator}
+      savedText={paperEditing ? "Saved as you type" : undefined}
+      onRetry={() => (work ? saveNow() : createIfReady(draft))}
+      onReview={() => setDialog("conflict")}
+    />
+  )
+  const shortcutsHelp = (
+    <EditorShortcutsHelp
+      primaryLabel={work ? (primary?.label ?? "Primary action") : "Save draft"}
+    />
+  )
+  const actionsMenu =
+    work || settingsActions ? (
+      <DocumentActionsMenu
+        disabled={busy || duplicate.pending || duplicatePreparing}
+        compactOnPhone
+        groups={[
+          {
+            id: "record",
+            actions: !work
+              ? []
+              : [
+                  {
+                    id: "duplicate",
+                    label: "Duplicate quote",
+                    icon: Copy01Icon,
+                    disabledReason: duplicateReason,
+                    onSelect: () => void duplicateDraft(),
+                  },
+                  {
+                    id: "reload",
+                    label: "Check current prices and stock",
+                    icon: RefreshIcon,
+                    onSelect: () => void refreshConditions(),
+                  },
+                  {
+                    id: "cancel",
+                    label: "Discard draft",
+                    icon: Delete02Icon,
+                    variant: "destructive",
+                    onSelect: () => {
+                      transition.reset()
+                      setDialog("cancel")
+                    },
+                  },
+                ],
+          },
+          ...(settingsActions ? [settingsActions] : []),
+        ]}
+      />
+    ) : null
+
   const header = (
     <WorkspaceToolbar
-      leading={
-        <Link
-          to="/quotes"
-          aria-label="Back to quotes"
-          className={cn(
-            buttonVariants({ variant: "ghost", size: "icon" }),
-            "shrink-0"
-          )}
-        >
-          <HugeiconsIcon
-            icon={ArrowLeft01Icon}
-            aria-hidden="true"
-            className="rtl:rotate-180"
-          />
-        </Link>
-      }
+      leading={backLink}
       titleBand
       title={title}
       titleIcon={FileDollarIcon}
@@ -760,70 +886,240 @@ export function QuoteEditorPage({
       meta={
         <>
           {work ? <QuoteStatusBadge status={work.status} /> : null}
-          <AutosaveIndicator
-            status={statusForIndicator}
-            onRetry={() => (work ? saveNow() : createIfReady(draft))}
-            onReview={() => setDialog("conflict")}
-          />
+          {autosaveIndicator}
         </>
       }
       actions={
         <>
-          <EditorShortcutsHelp
-            primaryLabel={
-              work ? (primary?.label ?? "Primary action") : "Save draft"
-            }
-          />
-          {work || settingsActions ? (
-            <DocumentActionsMenu
-              disabled={busy || duplicate.pending || duplicatePreparing}
-              compactOnPhone
-              groups={[
-                {
-                  id: "record",
-                  actions: !work
-                    ? []
-                    : [
-                        {
-                          id: "duplicate",
-                          label: "Duplicate quote",
-                          icon: Copy01Icon,
-                          disabledReason: duplicateReason,
-                          onSelect: () => void duplicateDraft(),
-                        },
-                        {
-                          id: "reload",
-                          label: "Check current prices and stock",
-                          icon: RefreshIcon,
-                          onSelect: () => void refreshConditions(),
-                        },
-                        {
-                          id: "cancel",
-                          label: "Discard draft",
-                          icon: Delete02Icon,
-                          variant: "destructive",
-                          onSelect: () => {
-                            transition.reset()
-                            setDialog("cancel")
-                          },
-                        },
-                      ],
-                },
-                ...(settingsActions ? [settingsActions] : []),
-              ]}
-            />
+          {shortcutsHelp}
+          {isQuote ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="header-action"
+              onClick={() => setDesignOpen(true)}
+            >
+              <HugeiconsIcon icon={PaintBoardIcon} aria-hidden="true" />
+              Design
+            </Button>
           ) : null}
+          {actionsMenu}
           <span className="max-md:hidden">{primaryButton}</span>
         </>
       }
     />
   )
 
-  const form = (
-    <div
-      className="flex min-w-0 flex-col gap-6 pb-4"
-      onBlur={() => createIfReady(latestDraft.current)}
+  // Fields shared by the form (narrow windows) and the paper (wide ones).
+  const titleField = isQuote ? (
+    <Input
+      id="quote-title"
+      aria-label={paperEditing ? "Title" : undefined}
+      value={draft.title ?? ""}
+      maxLength={120}
+      autoComplete="off"
+      placeholder="Add a title"
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.preventDefault()
+      }}
+      onChange={(event) => editTitle(event.target.value)}
+    />
+  ) : null
+  const customerField = (
+    <CustomerCombobox
+      value={draft.party_id}
+      onChange={(partyId) => void changeCustomer(partyId)}
+      parties={parties}
+      canAdd={can(user, "party_write")}
+      {...(paperEditing && isQuote ? { label: "Prepared for" } : {})}
+    />
+  )
+  const kindField = (
+    <Field>
+      <FieldLabel htmlFor="quote-kind">Type</FieldLabel>
+      <AppSelect
+        id="quote-kind"
+        value={draft.kind}
+        placeholder="Type"
+        options={kindOptions}
+        onChange={(value) => {
+          const kind = kindOptions.find(
+            (option) => option.value === value
+          )?.value
+          if (kind) commit({ ...draft, kind }, true)
+        }}
+      />
+    </Field>
+  )
+  const offerFields = showOffer ? (
+    <>
+      <DatePickerField
+        id="quote-valid-until"
+        label="Valid until"
+        value={offer.validUntil}
+        clearable={false}
+        minDate={shopToday()}
+        placeholder="Choose a date"
+        onChange={(validUntil) => editOffer({ validUntil })}
+      />
+      <Field>
+        <FieldLabel htmlFor="quote-reference">Reference</FieldLabel>
+        <Input
+          id="quote-reference"
+          value={offer.reference}
+          maxLength={200}
+          autoComplete="off"
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.preventDefault()
+          }}
+          onChange={(event) => editOffer({ reference: event.target.value })}
+        />
+      </Field>
+    </>
+  ) : null
+  const itemSearch = (
+    <div ref={searchRegion} className="contents">
+      <ItemSearchField
+        autoFocusOnMount={handoff?.focusItemSearch ?? false}
+        customerId={draft.party_id}
+        existingDeviceIds={draft.lines.flatMap((line) =>
+          line.device_id ? [line.device_id] : []
+        )}
+        onResolved={addItem}
+      />
+    </div>
+  )
+  const linesTable = (
+    <LineItemsTable
+      rows={rows}
+      emptyHint={
+        <span className="max-md:hidden">
+          Press <Kbd>/</Kbd> to search.
+        </span>
+      }
+      onQuantityChange={(key, quantity) =>
+        patchLine(key, (line) => ({ ...line, quantity }))
+      }
+      onUnitPriceChange={(key, price) =>
+        patchLine(key, (line) =>
+          lineUnitPriceEditable(line, canOverridePrice)
+            ? withEnteredPrice(line, price)
+            : line
+        )
+      }
+      onPackChange={
+        canOverridePrice
+          ? (key, packVersionId) =>
+              patchLine(
+                key,
+                (line) => {
+                  const pack = (catalog.unitProfiles.data ?? [])
+                    .find((profile) => profile.variant_id === line.variant_id)
+                    ?.packs.find((item) => item.id === packVersionId)
+                  return {
+                    ...line,
+                    pack_version_id: packVersionId || null,
+                    unit_symbol: pack?.symbol ?? null,
+                    price_overridden: Boolean(packVersionId),
+                  }
+                },
+                true
+              )
+          : undefined
+      }
+      onRemove={(key) =>
+        commit(
+          {
+            ...draft,
+            lines: draft.lines.filter((line) => line.local_id !== key),
+          },
+          true
+        )
+      }
+    />
+  )
+  const refreshCatalog = rows.some((row) =>
+    row.error?.includes("no longer for sale")
+  ) ? (
+    <Button
+      type="button"
+      variant="outline"
+      className="self-start"
+      onClick={catalog.refreshCatalogChoices}
+      disabled={
+        catalog.variants.isFetching ||
+        catalog.products.isFetching ||
+        catalog.unitProfiles.isFetching
+      }
     >
+      Refresh catalog choices
+    </Button>
+  ) : null
+  const termsInput = showOffer ? (
+    <Textarea
+      id="quote-terms"
+      aria-label={paperEditing ? "Terms" : undefined}
+      value={offer.terms}
+      maxLength={4000}
+      onChange={(event) => editOffer({ terms: event.target.value })}
+    />
+  ) : null
+  const warrantyField = warrantiesEnabled ? (
+    <Field>
+      <FieldLabel htmlFor="quote-warranty">Warranty terms</FieldLabel>
+      <AppSelect
+        id="quote-warranty"
+        value={draft.warranty_policy_id ?? ""}
+        onChange={(value) =>
+          commit({ ...draft, warranty_policy_id: value || null }, true)
+        }
+        placeholder="Default warranty terms"
+        clearLabel={
+          draft.warranty_policy_id ? "Use default warranty terms" : undefined
+        }
+        options={(warranties.data ?? []).map((policy) => ({
+          value: policy.id,
+          label: policy.name,
+        }))}
+      />
+      {warranties.error ? (
+        <ErrorAlert
+          error={warranties.error}
+          title="Warranty terms could not load"
+          onRetry={() => void warranties.refetch()}
+          isRetrying={warranties.isFetching}
+        />
+      ) : null}
+    </Field>
+  ) : null
+  const memoSection = (
+    <Collapsible open={memoExpanded} onOpenChange={setMoreOpen}>
+      <CollapsibleTrigger
+        render={<Button type="button" variant="ghost" size="sm" />}
+      >
+        More details
+      </CollapsibleTrigger>
+      <CollapsibleContent className="mt-3">
+        <Field>
+          <FieldLabel htmlFor="quote-memo">Internal memo</FieldLabel>
+          <Textarea
+            id="quote-memo"
+            aria-describedby="quote-memo-description"
+            value={draft.memo}
+            maxLength={500}
+            onChange={(event) =>
+              commit({ ...draft, memo: event.target.value }, false)
+            }
+          />
+          <FieldDescription id="quote-memo-description">
+            Not printed.
+          </FieldDescription>
+        </Field>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+  const alerts = (
+    <>
       {primary?.disabledReason ? (
         <p id="quote-primary-reason" className="text-sm text-muted-foreground">
           {primary.label}: {primary.disabledReason}
@@ -886,224 +1182,71 @@ export function QuoteEditorPage({
           onRetry={catalog.refreshCatalogChoices}
         />
       ) : null}
+    </>
+  )
+
+  const form = (
+    <div
+      className="flex min-w-0 flex-col gap-6 pb-4"
+      onBlur={() => createIfReady(latestDraft.current)}
+    >
+      {alerts}
       <FieldGroup density="form-compact">
-        <CustomerCombobox
-          value={draft.party_id}
-          onChange={(partyId) => void changeCustomer(partyId)}
-          parties={parties}
-          canAdd={can(user, "party_write")}
-        />
-        <Field>
-          <FieldLabel htmlFor="quote-kind">Type</FieldLabel>
-          <AppSelect
-            id="quote-kind"
-            value={draft.kind}
-            placeholder="Type"
-            options={kindOptions}
-            onChange={(value) => {
-              const kind = kindOptions.find(
-                (option) => option.value === value
-              )?.value
-              if (kind) commit({ ...draft, kind }, true)
-            }}
-          />
-        </Field>
-        {showOffer ? (
-          <>
-            <DatePickerField
-              id="quote-valid-until"
-              label="Valid until"
-              value={offer.validUntil}
-              clearable={false}
-              minDate={shopToday()}
-              placeholder="Choose a date"
-              onChange={(validUntil) => editOffer({ validUntil })}
-            />
-            <Field>
-              <FieldLabel htmlFor="quote-reference">Reference</FieldLabel>
-              <Input
-                id="quote-reference"
-                value={offer.reference}
-                maxLength={200}
-                autoComplete="off"
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") event.preventDefault()
-                }}
-                onChange={(event) =>
-                  editOffer({ reference: event.target.value })
-                }
-              />
-            </Field>
-          </>
+        {titleField ? (
+          <Field>
+            <FieldLabel htmlFor="quote-title">Title</FieldLabel>
+            {titleField}
+          </Field>
         ) : null}
-        <div ref={searchRegion} className="contents">
-          <ItemSearchField
-            autoFocusOnMount={handoff?.focusItemSearch ?? false}
-            customerId={draft.party_id}
-            existingDeviceIds={draft.lines.flatMap((line) =>
-              line.device_id ? [line.device_id] : []
-            )}
-            onResolved={addItem}
-          />
-        </div>
+        {customerField}
+        {kindField}
+        {offerFields}
+        {itemSearch}
       </FieldGroup>
-      <LineItemsTable
-        rows={rows}
-        emptyHint={
-          <span className="max-md:hidden">
-            Press <Kbd>/</Kbd> to search.
-          </span>
-        }
-        onQuantityChange={(key, quantity) =>
-          patchLine(key, (line) => ({ ...line, quantity }))
-        }
-        onUnitPriceChange={(key, price) =>
-          patchLine(key, (line) =>
-            lineUnitPriceEditable(line, canOverridePrice)
-              ? withEnteredPrice(line, price)
-              : line
-          )
-        }
-        onPackChange={
-          canOverridePrice
-            ? (key, packVersionId) =>
-                patchLine(
-                  key,
-                  (line) => {
-                    const pack = (catalog.unitProfiles.data ?? [])
-                      .find((profile) => profile.variant_id === line.variant_id)
-                      ?.packs.find((item) => item.id === packVersionId)
-                    return {
-                      ...line,
-                      pack_version_id: packVersionId || null,
-                      unit_symbol: pack?.symbol ?? null,
-                      price_overridden: Boolean(packVersionId),
-                    }
-                  },
-                  true
-                )
-            : undefined
-        }
-        onRemove={(key) =>
-          commit(
-            {
-              ...draft,
-              lines: draft.lines.filter((line) => line.local_id !== key),
-            },
-            true
-          )
-        }
-      />
-      {rows.some((row) => row.error?.includes("no longer for sale")) ? (
-        <Button
-          type="button"
-          variant="outline"
-          className="self-start"
-          onClick={catalog.refreshCatalogChoices}
-          disabled={
-            catalog.variants.isFetching ||
-            catalog.products.isFetching ||
-            catalog.unitProfiles.isFetching
-          }
-        >
-          Refresh catalog choices
-        </Button>
-      ) : null}
+      {linesTable}
+      {refreshCatalog}
       <DocumentTotals subtotal={total} total={total} />
-      {showOffer ? (
+      {termsInput ? (
         <Field>
           <FieldLabel htmlFor="quote-terms">Terms</FieldLabel>
-          <Textarea
-            id="quote-terms"
-            value={offer.terms}
-            maxLength={4000}
-            onChange={(event) => editOffer({ terms: event.target.value })}
-          />
+          {termsInput}
         </Field>
       ) : null}
-      {warrantiesEnabled ? (
-        <Field>
-          <FieldLabel htmlFor="quote-warranty">Warranty terms</FieldLabel>
-          <AppSelect
-            id="quote-warranty"
-            value={draft.warranty_policy_id ?? ""}
-            onChange={(value) =>
-              commit({ ...draft, warranty_policy_id: value || null }, true)
-            }
-            placeholder="Default warranty terms"
-            clearLabel={
-              draft.warranty_policy_id
-                ? "Use default warranty terms"
-                : undefined
-            }
-            options={(warranties.data ?? []).map((policy) => ({
-              value: policy.id,
-              label: policy.name,
-            }))}
-          />
-          {warranties.error ? (
-            <ErrorAlert
-              error={warranties.error}
-              title="Warranty terms could not load"
-              onRetry={() => void warranties.refetch()}
-              isRetrying={warranties.isFetching}
-            />
-          ) : null}
-        </Field>
-      ) : null}
-      <Collapsible open={memoExpanded} onOpenChange={setMoreOpen}>
-        <CollapsibleTrigger
-          render={<Button type="button" variant="ghost" size="sm" />}
-        >
-          More details
-        </CollapsibleTrigger>
-        <CollapsibleContent className="mt-3">
-          <Field>
-            <FieldLabel htmlFor="quote-memo">Internal memo</FieldLabel>
-            <Textarea
-              id="quote-memo"
-              aria-describedby="quote-memo-description"
-              value={draft.memo}
-              maxLength={500}
-              onChange={(event) =>
-                commit({ ...draft, memo: event.target.value }, false)
-              }
-            />
-            <FieldDescription id="quote-memo-description">
-              Not printed.
-            </FieldDescription>
-          </Field>
-        </CollapsibleContent>
-      </Collapsible>
+      {warrantyField}
+      {memoSection}
     </div>
   )
 
+  const lookSource: DraftLookSource = {
+    kind: draft.kind,
+    number: work?.work_number ?? null,
+    title: isQuote ? draft.title : null,
+    shopName: settings.data?.shop_name || "Your shop",
+    customer: customer
+      ? { name: customer.display_name, contact: partyContact(customer) }
+      : null,
+    lines: editorPaperRows(displayLines),
+    total,
+    validUntilLabel:
+      showOffer && offerExpiresAt ? offerDayLabel(offerExpiresAt) : null,
+    terms: showOffer ? offer.terms : null,
+    reference: showOffer ? offer.reference : null,
+    paymentTermsDays: customer
+      ? customer.effective_customer_payment_terms_days
+      : null,
+    presentation: currentPaperPresentation(settings.data),
+  }
+  const previewLabel = `${isQuote ? "Quote" : kindOptions.find((option) => option.value === draft.kind)?.label} preview`
+
   const preview = previewReady ? (
-    <PaperPreview label="Quote preview">
-      <DraftDocumentPaper
-        kind="quotation"
-        draftNumber={work?.work_number}
-        issuerName={settings.data?.shop_name || "Your shop"}
-        customer={customer ? { name: customer.display_name } : null}
-        lines={editorPaperRows(displayLines)}
-        totals={total ? { subtotal: total, discount: "0.00", total } : null}
-        expectedTermsDays={
-          customer ? customer.effective_customer_payment_terms_days : null
-        }
-        {...(showOffer
-          ? {
-              reference: offer.reference,
-              notes: offer.terms,
-              footnote: offerExpiresAt
-                ? `Valid until ${offerDayLabel(offerExpiresAt)}.`
-                : undefined,
-            }
-          : {})}
-        presentation={currentPaperPresentation(settings.data)}
-      />
+    <PaperPreview
+      label={previewLabel}
+      {...(paperEditing ? { canvas: "dots", zoomable: true } : {})}
+    >
+      <DraftLookPaper source={lookSource} appearance={appearance} />
     </PaperPreview>
   ) : (
-    <div role="region" aria-label="Quote preview">
+    <div role="region" aria-label={previewLabel}>
       <Empty kind="nothing-yet">
         <EmptyHeader>
           <EmptyTitle>No preview yet</EmptyTitle>
@@ -1115,6 +1258,74 @@ export function QuoteEditorPage({
     </div>
   )
 
+  const designPanel = isQuote ? (
+    <DocumentDesignPanel
+      appearance={appearance}
+      onChange={editLook}
+      validFor={validFor}
+      onValidForChange={showOffer ? chooseValidFor : undefined}
+      lookLocal={lookLocal}
+      showHeading={paperEditing}
+    />
+  ) : null
+
+  /** The paper with its fields in place: title, customer, lines, terms. */
+  const paperEditor = (
+    <div className="contents" onBlur={() => createIfReady(latestDraft.current)}>
+      {alerts}
+      <DocumentDraftSheet>
+        <DraftLookPaper
+          source={lookSource}
+          appearance={appearance}
+          editing
+          titleField={titleField}
+          billToField={customerField}
+          items={
+            <div className="flex flex-col gap-3">
+              {linesTable}
+              {refreshCatalog}
+              {itemSearch}
+            </div>
+          }
+          termsField={termsInput}
+        />
+      </DocumentDraftSheet>
+      <Card render={<section aria-label="Draft details" />}>
+        <CardPanel>
+          <div className="flex flex-col gap-4">
+            <FieldGroup density="form-compact">
+              {kindField}
+              {offerFields}
+              {warrantyField}
+            </FieldGroup>
+            {memoSection}
+          </div>
+        </CardPanel>
+      </Card>
+    </div>
+  )
+
+  const canvasPage = (
+    <DocumentDraftCanvas
+      back={backLink}
+      title={title}
+      status={work ? <QuoteStatusBadge status={work.status} /> : null}
+      saveState={autosaveIndicator}
+      actions={
+        <>
+          {shortcutsHelp}
+          {actionsMenu}
+          {primaryButton}
+        </>
+      }
+      view={view}
+      onViewChange={setView}
+      edit={paperEditor}
+      preview={preview}
+      panel={designPanel}
+    />
+  )
+
   const actionBar = (
     <DocumentEditorTotalBar total={total} primary={primaryButton} />
   )
@@ -1122,12 +1333,30 @@ export function QuoteEditorPage({
   const conflictWork = freshWork ?? work
   return (
     <>
-      <DocumentEditorLayout
-        header={header}
-        form={form}
-        preview={preview}
-        actionBar={actionBar}
-      />
+      {paperEditing ? (
+        canvasPage
+      ) : (
+        <>
+          <DocumentEditorLayout
+            header={header}
+            form={form}
+            preview={preview}
+            actionBar={actionBar}
+          />
+          {designPanel ? (
+            <Sheet open={designOpen} onOpenChange={setDesignOpen}>
+              <SheetContent side="right" size="md">
+                <SheetHeader>
+                  <SheetTitle>Design</SheetTitle>
+                </SheetHeader>
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  {designPanel}
+                </div>
+              </SheetContent>
+            </Sheet>
+          ) : null}
+        </>
+      )}
       <LeaveGuardDialog guard={leaveGuard} />
       <DraftConflictDialog
         open={dialog === "conflict"}

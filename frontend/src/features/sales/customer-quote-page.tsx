@@ -41,7 +41,11 @@ import { fetchCustomerQuoteLogo } from "@/lib/api"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { ApiRequestError } from "@/lib/http"
-import { formatShop } from "@/lib/shop-time"
+import { formatShop, formatShopDay } from "@/lib/shop-time"
+import { formatMoneyIn } from "@/lib/money"
+import { frozenDocumentAppearance } from "@/features/sales-documents/document-look"
+import { PaperPreview } from "@/features/sales-documents/paper-preview"
+import { QuoteRevisionPaper } from "@/features/quotes/quote-revision-paper"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { QuoteSnapshotView } from "./quote-snapshot"
 
@@ -407,7 +411,61 @@ export function CustomerQuotePage({
         />
       ) : quote ? (
         <>
-          <QuoteSnapshotView quote={quote} />
+          <section
+            aria-label="Quote summary"
+            className="flex min-w-0 flex-col gap-3 border-y py-4 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex min-w-0 flex-col gap-1">
+              <p className="text-sm text-muted-foreground">
+                <bdi>{quote.snapshot.business.display_name}</bdi> sent you a
+                quote
+              </p>
+              <p className="text-lg font-medium tabular-nums">
+                {formatMoneyIn(
+                  quote.snapshot.net,
+                  quote.snapshot.currency,
+                  quote.location?.money_scale ?? 2
+                )}
+                <span className="text-sm font-normal text-muted-foreground">
+                  , valid until {formatShopDay(quote.expires_at)}
+                </span>
+              </p>
+            </div>
+            {open ? (
+              <div className="flex shrink-0 gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => {
+                    setValidation(null)
+                    setDeclineOpen(true)
+                  }}
+                >
+                  Decline
+                </Button>
+                {/* Jumps to the approval form; its Accept is the page's
+                    one primary action. */}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    signerInput.current?.scrollIntoView?.({ block: "center" })
+                    signerInput.current?.focus()
+                  }}
+                >
+                  Approve
+                </Button>
+              </div>
+            ) : null}
+          </section>
+          {frozenDocumentAppearance(quote) ? (
+            <PaperPreview label="Quote" canvas="dots">
+              <QuoteRevisionPaper quote={quote} logoSrc={logoSrc} />
+            </PaperPreview>
+          ) : (
+            <QuoteSnapshotView quote={quote} />
+          )}
           {open ? (
             <form
               noValidate

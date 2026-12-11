@@ -67,6 +67,8 @@ export type ShopSettings = {
   tax_number?: string | null
   document_template_default?: "simple" | "detailed"
   document_paper_default?: "a4" | "a5" | "thermal"
+  /** The shop's default per-document look for new drafts (0136). */
+  appearance_default?: DocumentAppearanceWire | null
   configuration_version?: number
   onboarding_completed_at?: string | null
   shop_name: string
@@ -159,6 +161,22 @@ export type DocumentSettingsPatch = {
   quote_number_prefix?: string | null
   document_template_default?: "simple" | "detailed"
   document_paper_default?: "a4" | "a5" | "thermal"
+}
+
+/**
+ * Per-document look (0136, template v2) as the server sends it: saved on a
+ * draft, frozen when the document is posted or the quote issued. Read it
+ * through `features/sales-documents/document-look`, which checks the
+ * allow-list.
+ */
+export type DocumentAppearanceWire = {
+  layout: "classic" | "split" | "ledger"
+  accent: string
+  spacing: "roomy" | "tight"
+  show_logo: boolean
+  show_line_details: boolean
+  show_discount: boolean
+  show_terms: boolean
 }
 
 /** Frozen logo reference inside an issued invoice or quote revision. */
@@ -746,6 +764,12 @@ export type SalesWorkItem = {
   party_name: string | null
   memo: string
   warranty_policy_id: string | null
+  /** The quote's own title (0136), such as "Event tablets rental". */
+  title?: string | null
+  /** The draft's look (0136), frozen into each issued version. */
+  appearance?: DocumentAppearanceWire | null
+  /** Who owns the quote, when the server says. */
+  owner_name?: string | null
   /** Quote offer saved on the draft; null when not set (follow settings). */
   valid_until?: string | null
   terms?: string | null
@@ -1572,6 +1596,12 @@ export type DocumentView = {
   settlements: SettlementView[]
   /** Posted on-account AR/AP amount. Not open balance. Not line total minus tender. */
   original_on_account: string
+  /** Look frozen at posting (0136); absent → the original paper. */
+  appearance?: DocumentAppearanceWire | null
+  /** Document title frozen at posting (0136), such as "Phones and setup". */
+  title?: string | null
+  /** Who posted it, when the server says. */
+  made_by_name?: string | null
 }
 
 export type SettlementInput = {

@@ -24,12 +24,14 @@ import {
 } from "@/features/sales-documents/paper-parts"
 import { customerContactFacts } from "@/features/sales-documents/customer-contact"
 import { frozenPaperPresentation } from "@/features/sales-documents/document-branding"
+import { frozenDocumentAppearance } from "@/features/sales-documents/document-look"
 import { invoiceTotals } from "@/features/sales/invoice-totals"
 import { isCancelledDocument } from "@/lib/document-status"
 import { moneyEqual } from "@/lib/money"
 import { documentDateFacts } from "@/lib/render-document-dates"
 import { staffLabel } from "@/lib/staff-labels"
 import type { DocumentView } from "@/lib/types"
+import { InvoiceLookPaper } from "./invoice-look-paper"
 import { invoicePaperRows } from "./invoice-lines"
 
 export type InvoicePaper = "a4" | "a5" | "thermal"
@@ -99,6 +101,21 @@ export function CustomerInvoice({
   // Frozen at issue (0079); absent → the paper renders exactly as before.
   const frozen = document.render_document?.issuer_presentation
   const presentation = frozenPaperPresentation(frozen, logoSrc)
+  // A look frozen with the invoice (template v2) draws the new paper, as
+  // the PDF does whatever the Simple/Detailed choice; invoices without one
+  // keep this paper unchanged.
+  const appearance = frozenDocumentAppearance(document)
+  if (appearance)
+    return (
+      <InvoiceLookPaper
+        document={document}
+        appearance={appearance}
+        partyName={partyName}
+        shopName={shopName}
+        presentation={presentation}
+        headingLevel={headingLevel}
+      />
+    )
   return (
     <article className="customer-invoice" aria-label="Customer invoice">
       <PaperHeader

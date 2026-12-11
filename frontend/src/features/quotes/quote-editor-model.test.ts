@@ -105,6 +105,8 @@ describe("editorDraftFromWork", () => {
       valid_until: null,
       terms: null,
       customer_reference: null,
+      title: null,
+      appearance: null,
       lines: [],
     })
     expect(emptyEditorDraft("sales_order", null).kind).toBe("sales_order")

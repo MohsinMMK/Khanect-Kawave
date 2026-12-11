@@ -10,6 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import { DatabasePageBody } from "@/components/ui/database"
 import type { SalesWorkItem } from "@/lib/types"
 
+import { QuoteCanvasPage } from "./quote-canvas-page"
 import { quoteRowOf } from "./quote-database"
 import { kindLabel } from "./quote-lines"
 import { QuoteActionsMenu, QuoteRecordBody } from "./quote-peek"
@@ -79,36 +80,85 @@ export function QuotePage({
   })
   const row = quoteRowOf(work, quote, undefined)
   const noun = kindLabel(work.kind).toLocaleLowerCase()
+  const onBack = () => {
+    // The lock is also checked here: it closes before the next render.
+    if (!actions.transition.isLocked()) goBack()
+  }
+  const moreMenu = (
+    <QuoteActionsMenu
+      place="page"
+      workId={work.id}
+      row={row}
+      work={work}
+      actions={actions}
+      layout="page"
+      showLayout={sheetLayout.showMenu}
+      onLayoutChange={(layout) => {
+        sheetLayout.setLayout(layout)
+        if (layout === "drawer")
+          void navigate({
+            to: "/quotes",
+            search: { quote: work.id },
+            replace: true,
+          })
+      }}
+    />
+  )
+  const doneBanner =
+    done && doneMatchesStatus && done !== dismissedDone ? (
+      <Alert>
+        <AlertTitle>
+          {done === "issued" ? "Quote sent" : "Order accepted"}
+        </AlertTitle>
+        <AlertDescription>
+          <span className="flex flex-wrap items-center gap-2">
+            <Link
+              to="/quotes/new"
+              className={buttonVariants({
+                variant: "outline",
+                size: "sm",
+              })}
+            >
+              New quote
+            </Link>
+            {onClearDone ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={clearSuccess}
+              >
+                Dismiss
+              </Button>
+            ) : null}
+          </span>
+        </AlertDescription>
+      </Alert>
+    ) : null
+
+  // A sent quotation opens as a document canvas; orders keep the record page.
+  if (work.kind === "quotation")
+    return (
+      <>
+        <QuoteCanvasPage
+          work={work}
+          actions={actions}
+          stale={<StaleRecordAlert query={query} noun={noun} />}
+          doneBanner={doneBanner}
+          onClose={onBack}
+          moreMenu={moreMenu}
+        />
+        <QuoteRecordDialogs work={work} actions={actions} />
+      </>
+    )
 
   return (
     <>
       <RecordPage
         label={kindLabel(work.kind)}
-        onBack={() => {
-          // The lock is also checked here: it closes before the next render.
-          if (!actions.transition.isLocked()) goBack()
-        }}
+        onBack={onBack}
         backDisabled={actions.transition.pending}
-        headerActions={
-          <QuoteActionsMenu
-            place="page"
-            workId={work.id}
-            row={row}
-            work={work}
-            actions={actions}
-            layout="page"
-            showLayout={sheetLayout.showMenu}
-            onLayoutChange={(layout) => {
-              sheetLayout.setLayout(layout)
-              if (layout === "drawer")
-                void navigate({
-                  to: "/quotes",
-                  search: { quote: work.id },
-                  replace: true,
-                })
-            }}
-          />
-        }
+        headerActions={moreMenu}
         aside={
           <QuoteSections
             row={undefined}
@@ -128,36 +178,7 @@ export function QuotePage({
             stale={<StaleRecordAlert query={query} noun={noun} />}
             chipRows
           >
-            {done && doneMatchesStatus && done !== dismissedDone ? (
-              <Alert>
-                <AlertTitle>
-                  {done === "issued" ? "Quote sent" : "Order accepted"}
-                </AlertTitle>
-                <AlertDescription>
-                  <span className="flex flex-wrap items-center gap-2">
-                    <Link
-                      to="/quotes/new"
-                      className={buttonVariants({
-                        variant: "outline",
-                        size: "sm",
-                      })}
-                    >
-                      New quote
-                    </Link>
-                    {onClearDone ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={clearSuccess}
-                      >
-                        Dismiss
-                      </Button>
-                    ) : null}
-                  </span>
-                </AlertDescription>
-              </Alert>
-            ) : null}
+            {doneBanner}
             <QuoteAlerts work={work} actions={actions} />
             <QuoteDetails row={undefined} work={work} actions={actions} />
           </QuoteRecordBody>

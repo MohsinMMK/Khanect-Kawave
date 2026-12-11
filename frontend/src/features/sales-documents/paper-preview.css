@@ -21,6 +21,51 @@
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
+/*
+ * The document canvas of the invoice and quote pages: a dotted surface, the
+ * zoom controls pinned at its top start corner, and two-way scrolling once
+ * the paper is zoomed past the pane.
+ */
+.paper-preview-stage {
+  flex: 1 1 auto;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.paper-preview-stage > .paper-preview-canvas {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-block: 1.5rem;
+  padding-inline: 3.5rem;
+}
+.paper-preview-canvas[data-canvas="dots"] {
+  border-radius: 0;
+  background-color: var(--muted);
+  background-image: radial-gradient(
+    circle,
+    color-mix(in oklab, var(--foreground) 16%, transparent) 1px,
+    transparent 1.5px
+  );
+  background-size: 24px 24px;
+}
+.paper-preview-canvas[data-zoomed] {
+  overflow-x: auto;
+}
+.paper-preview-zoom {
+  position: absolute;
+  inset-block-start: 1rem;
+  inset-inline-start: 0.75rem;
+}
+@media (max-width: 767px) {
+  .paper-preview-stage > .paper-preview-canvas {
+    padding-inline: 0.75rem;
+  }
+  .paper-preview-zoom {
+    display: none;
+  }
+}
 .paper-preview-frame {
   width: var(--paper-preview-frame-width, auto);
   height: var(--paper-preview-frame-height, auto);

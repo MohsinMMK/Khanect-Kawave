@@ -1,8 +1,12 @@
+import type { ReactNode } from "react"
 import { displayQuantity } from "@/lib/money"
 
 import { formatDueDate } from "@/features/invoices/invoice-terms"
 import { customerContactFacts, type CustomerContact } from "./customer-contact"
 import type { PaperPresentation } from "./document-branding"
+import type { DocumentAppearance } from "./document-look"
+import { draftLookModel, type DraftLookSource } from "./draft-look-model"
+import { LookPaper } from "./look-paper"
 import {
   PaperContactLines,
   PaperHeader,
@@ -238,5 +242,50 @@ export function DraftDocumentPaper({
         </footer>
       ) : null}
     </article>
+  )
+}
+
+/**
+ * A quote draft on the new paper (template v2) with its own look. In the
+ * editor (`editing`) the title, customer, lines and terms are fields on the
+ * paper and the signature waits for Preview.
+ */
+export function DraftLookPaper({
+  source,
+  appearance,
+  editing = false,
+  titleField,
+  billToField,
+  items,
+  termsField,
+}: {
+  source: DraftLookSource
+  appearance: DocumentAppearance
+  editing?: boolean
+  titleField?: ReactNode
+  billToField?: ReactNode
+  items?: ReactNode
+  termsField?: ReactNode
+}) {
+  const model = draftLookModel(source)
+  return (
+    <LookPaper
+      model={
+        editing
+          ? {
+              ...model,
+              label: `Draft ${model.heading.toLowerCase()}, edited on the paper`,
+              signature: null,
+              notes: [],
+            }
+          : model
+      }
+      appearance={appearance}
+      editing={editing}
+      titleField={titleField}
+      billToField={billToField}
+      items={items}
+      termsField={termsField}
+    />
   )
 }

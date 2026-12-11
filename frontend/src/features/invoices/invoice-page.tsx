@@ -7,6 +7,7 @@ import { useSheetLayout } from "@/components/record-sheet-model"
 import { DatabasePageBody } from "@/components/ui/database"
 import { useLeaveGuard } from "@/hooks/use-leave-guard"
 import type { DocumentView } from "@/lib/types"
+import { InvoiceCanvasPage } from "./invoice-canvas-page"
 import { invoiceRowOf } from "./invoice-database"
 import {
   correctionChanged,
@@ -38,6 +39,13 @@ import { PrintSettingsNotice } from "./print-settings-notice"
  * with an unsaved edit asks first.
  */
 export function InvoicePage({ document }: { document: DocumentView }) {
+  // A sale opens as a document canvas; a return keeps the record page.
+  if (document.doc_type === "sale")
+    return <InvoiceCanvasPage key={document.id} document={document} />
+  return <ReturnRecordPage document={document} />
+}
+
+function ReturnRecordPage({ document }: { document: DocumentView }) {
   const navigate = useNavigate()
   const sheetLayout = useSheetLayout(INVOICE_LAYOUT_STORAGE_KEY, {
     onPhones: true,

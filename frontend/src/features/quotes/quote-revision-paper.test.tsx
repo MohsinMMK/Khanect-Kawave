@@ -80,3 +80,35 @@ describe("QuoteRevisionPaper", () => {
     expect(nulled.container.querySelector("img")).toBeNull()
   })
 })
+
+describe("QuoteRevisionPaper with its own look (template v2)", () => {
+  it("draws the new quote paper with the signature block", () => {
+    const quote: QuoteRevision = {
+      ...revision(),
+      title: "Event tablets rental",
+      signer_name: "Sara Ahmed",
+      appearance: {
+        layout: "classic",
+        accent: "#171717",
+        spacing: "roomy",
+        show_logo: true,
+        show_line_details: true,
+        show_discount: true,
+        show_terms: true,
+      },
+    }
+    const { container } = render(<QuoteRevisionPaper quote={quote} />)
+    expect(container.querySelector("[data-template='2']")).not.toBeNull()
+    expect(screen.getByText("Event tablets rental")).toBeInTheDocument()
+    expect(screen.getByText("Prepared for")).toBeInTheDocument()
+    expect(screen.getByText("Accepted by")).toBeInTheDocument()
+    expect(screen.getByText("For Pearl Mobiles")).toBeInTheDocument()
+    expect(screen.getByText("Sara Ahmed")).toBeInTheDocument()
+    expect(screen.getByText(/valid until/)).toBeInTheDocument()
+  })
+
+  it("keeps the original paper without a look", () => {
+    const { container } = render(<QuoteRevisionPaper quote={revision()} />)
+    expect(container.querySelector("[data-template='2']")).toBeNull()
+  })
+})

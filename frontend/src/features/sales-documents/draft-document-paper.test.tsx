@@ -1,6 +1,8 @@
 import { cleanup, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
-import { DraftDocumentPaper } from "./draft-document-paper"
+import { DEFAULT_DOCUMENT_APPEARANCE } from "./document-look"
+import { DraftDocumentPaper, DraftLookPaper } from "./draft-document-paper"
+import type { DraftLookSource } from "./draft-look-model"
 import { PaperPreview } from "./paper-preview"
 
 const rows = [
@@ -189,5 +191,92 @@ describe("PaperPreview", () => {
         /preview the current Invoices & quotes settings; they are locked in when the quote is sent/
       )
     ).toBeInTheDocument()
+  })
+})
+
+describe("DraftLookPaper", () => {
+  const source: DraftLookSource = {
+    kind: "quotation",
+    number: "KW-QT-00013",
+    title: "Office phones refresh",
+    shopName: "Khanect shop",
+    customer: { name: "Rayyan Office Supply" },
+    lines: [rows[0]],
+    total: "20.00",
+    validUntilLabel: "11 Jan 2027",
+    terms: "Goods sold are not returnable after 14 days.",
+    reference: "PO-7",
+    paymentTermsDays: 30,
+  }
+
+  it("draws a quote draft on the new paper with its look, signature and terms", () => {
+    render(
+      <DraftLookPaper
+        source={source}
+        appearance={{
+          ...DEFAULT_DOCUMENT_APPEARANCE,
+          layout: "ledger",
+          accent: "#b03060",
+          spacing: "tight",
+        }}
+      />
+    )
+    const paper = screen.getByRole("article", { name: "Draft quote preview" })
+    expect(paper).toHaveAttribute("data-template", "2")
+    expect(paper).toHaveAttribute("data-layout", "ledger")
+    expect(paper).toHaveAttribute("data-accent", "rose")
+    expect(paper).toHaveAttribute("data-spacing", "tight")
+    expect(
+      within(paper).getByRole("heading", { level: 2, name: "Quote" })
+    ).toBeInTheDocument()
+    expect(within(paper).getByText("Office phones refresh")).toBeInTheDocument()
+    expect(within(paper).getByText("KW-QT-00013")).toBeInTheDocument()
+    expect(
+      within(paper).getByText(/Payment terms: 30 days\./)
+    ).toBeInTheDocument()
+    expect(within(paper).getByText("PO-7")).toBeInTheDocument()
+    expect(
+      within(paper).getByText("QAR 20.00, valid until 11 Jan 2027")
+    ).toBeInTheDocument()
+    expect(
+      within(paper).getByText(/^Goods sold are not returnable after 14 days\./)
+    ).toBeInTheDocument()
+    expect(within(paper).getByText("Accepted by")).toBeInTheDocument()
+    expect(within(paper).getByText("For Khanect shop")).toBeInTheDocument()
+  })
+
+  it("puts the fields on the paper while editing and follows the show switches", () => {
+    render(
+      <DraftLookPaper
+        source={{ ...source, total: null }}
+        appearance={{
+          ...DEFAULT_DOCUMENT_APPEARANCE,
+          show_terms: false,
+          show_logo: false,
+        }}
+        editing
+        titleField={<input aria-label="Title" />}
+        billToField={<input aria-label="Prepared for" />}
+        items={<p>Line editor</p>}
+        termsField={<textarea aria-label="Terms" />}
+      />
+    )
+    const paper = screen.getByRole("article", {
+      name: "Draft quote, edited on the paper",
+    })
+    expect(paper).toHaveAttribute("data-editing")
+    expect(
+      within(paper).getByRole("textbox", { name: "Title" })
+    ).toBeInTheDocument()
+    expect(
+      within(paper).getByRole("textbox", { name: "Prepared for" })
+    ).toBeInTheDocument()
+    expect(within(paper).getByText("Line editor")).toBeInTheDocument()
+    // Terms off: neither the text nor its field is on the paper.
+    expect(within(paper).queryByRole("textbox", { name: "Terms" })).toBeNull()
+    // No total until every line has an amount; no signature while editing.
+    expect(within(paper).getByText("—")).toBeInTheDocument()
+    expect(within(paper).queryByText("Accepted by")).toBeNull()
+    expect(within(paper).queryByText("K")).toBeNull()
   })
 })

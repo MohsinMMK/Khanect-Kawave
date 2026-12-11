@@ -1,15 +1,36 @@
-import { useEffect, useRef, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import { HugeiconsIcon } from "@hugeicons/react"
+import {
+  FitToScreenIcon,
+  MinusSignIcon,
+  PlusSignIcon,
+} from "@hugeicons/core-free-icons"
+import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import "@/features/documents/sales-invoice.css"
 import "./paper-preview.css"
 
 type PaperPreviewPaper = "a4" | "a5" | "thermal"
 
+/** Zoom steps of the document canvas, as a share of printed size. */
+const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2] as const
+
+function nextZoom(current: number, direction: 1 | -1): number {
+  if (direction > 0)
+    return ZOOM_STEPS.find((step) => step > current + 0.001) ?? 2
+  return [...ZOOM_STEPS].reverse().find((step) => step < current - 0.001) ?? 0.5
+}
+
 /**
  * Screen-only preview of document paper (A4 by default, or A5 or an 80 mm
  * roll) on a muted canvas. The paper keeps its printed width and is scaled to
  * fit the pane (never enlarged); it has a plain border and no decorative
  * shadow, and is hidden when printing.
+ *
+ * The document pages pass `canvas="dots"` and `zoomable`: a dotted canvas
+ * with zoom in, zoom out and fit at its top start corner. Zooming past the
+ * pane's width lets the canvas scroll both ways; Fit returns to the fitted
+ * size and keeps following the pane.
  */
 export function PaperPreview({
   label = "Document preview",
@@ -17,6 +38,8 @@ export function PaperPreview({
   dir,
   highlight,
   scrollable = false,
+  canvas = "plain",
+  zoomable = false,
   className,
   children,
 }: {
@@ -34,11 +57,18 @@ export function PaperPreview({
    * canvas then takes keyboard focus so it can be scrolled without a mouse.
    */
   scrollable?: boolean
+  /** "dots": the document canvas of the invoice and quote pages. */
+  canvas?: "plain" | "dots"
+  /** Zoom in, zoom out and fit controls; the canvas scrolls both ways. */
+  zoomable?: boolean
   className?: string
   children: ReactNode
 }) {
   const canvasRef = useRef<HTMLDivElement>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
+  // null follows the pane (fit); a number is the person's own zoom.
+  const [zoom, setZoom] = useState<number | null>(null)
+  const [fitScale, setFitScale] = useState(1)
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -54,7 +84,9 @@ export function PaperPreview({
       const width = sheet.offsetWidth
       const height = sheet.offsetHeight
       if (!width || !height || available <= 0) return
-      const scale = Math.min(1, available / width)
+      const fit = Math.min(1, available / width)
+      setFitScale(fit)
+      const scale = zoom ?? fit
       canvas.style.setProperty("--paper-preview-scale", String(scale))
       canvas.style.setProperty(
         "--paper-preview-frame-width",
@@ -71,16 +103,19 @@ export function PaperPreview({
     observer.observe(canvas)
     observer.observe(sheet)
     return () => observer.disconnect()
-  }, [])
+  }, [zoom])
 
-  return (
+  const shownScale = zoom ?? fitScale
+  const preview = (
     <div
       ref={canvasRef}
       role="region"
       aria-label={label}
       data-slot="paper-preview"
-      data-scrollable={scrollable || undefined}
-      tabIndex={scrollable ? 0 : undefined}
+      data-scrollable={scrollable || zoomable || undefined}
+      data-canvas={canvas === "dots" ? "dots" : undefined}
+      data-zoomed={zoom !== null && zoom > fitScale ? true : undefined}
+      tabIndex={scrollable || zoomable ? 0 : undefined}
       className={cn("paper-preview-canvas print:hidden", className)}
     >
       {/* The frame carries the direction too: an over-wide sheet lines up
@@ -97,6 +132,54 @@ export function PaperPreview({
         >
           {children}
         </div>
+      </div>
+    </div>
+  )
+  if (!zoomable) return preview
+  return (
+    <div className="paper-preview-stage print:hidden">
+      {preview}
+      <div
+        role="group"
+        aria-label="Zoom"
+        className="paper-preview-zoom flex flex-col items-center gap-1 rounded-full border bg-popover p-1 text-popover-foreground"
+      >
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Zoom in"
+          disabled={shownScale >= 2}
+          onClick={() => setZoom(nextZoom(shownScale, 1))}
+        >
+          <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
+        </Button>
+        <output
+          aria-live="polite"
+          className="w-8 text-center text-xs text-muted-foreground tabular-nums"
+        >
+          {Math.round(shownScale * 100)}%
+        </output>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Zoom out"
+          disabled={shownScale <= 0.5}
+          onClick={() => setZoom(nextZoom(shownScale, -1))}
+        >
+          <HugeiconsIcon icon={MinusSignIcon} aria-hidden="true" />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Fit to the page"
+          aria-pressed={zoom === null}
+          onClick={() => setZoom(null)}
+        >
+          <HugeiconsIcon icon={FitToScreenIcon} aria-hidden="true" />
+        </Button>
       </div>
     </div>
   )

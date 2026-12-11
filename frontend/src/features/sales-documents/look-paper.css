@@ -1,0 +1,338 @@
+/*
+ * Template v2: the paper of a document with its own look (layout, accent,
+ * spacing, show switches). It sits inside `.invoice-paper` (white sheet,
+ * printed width) like the original paper, and is printed, so it uses
+ * physical point sizes rather than the screen type scale. The PDF renderer
+ * draws the same sections (docs/specs/documents.md, "Template v2").
+ */
+.doc-paper {
+  --doc-accent: #171717;
+  --doc-ink: #171717;
+  --doc-muted: #737373;
+  --doc-line: #e5e5e5;
+  --doc-gap: 7mm;
+  font-family: "DM Sans Variable", sans-serif;
+  font-size: 9pt;
+  line-height: 1.45;
+  color: var(--doc-ink);
+  display: flex;
+  flex-direction: column;
+  gap: var(--doc-gap);
+}
+/* The accent allow-list (document-look.ts); the server accepts the same. */
+.doc-paper[data-accent="cyan"] {
+  --doc-accent: #005f7a;
+}
+.doc-paper[data-accent="blue"] {
+  --doc-accent: #2a6fdb;
+}
+.doc-paper[data-accent="green"] {
+  --doc-accent: #1f8a5b;
+}
+.doc-paper[data-accent="rose"] {
+  --doc-accent: #b03060;
+}
+.doc-paper[data-spacing="tight"] {
+  --doc-gap: 4.5mm;
+}
+.doc-paper p {
+  margin: 0;
+}
+.doc-paper-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6mm;
+}
+.doc-paper-title :is(h1, h2, h3) {
+  margin: 0;
+  font-size: 20pt;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--doc-accent);
+}
+.doc-paper-subtitle {
+  margin-top: 1mm;
+  color: var(--doc-muted);
+}
+.doc-paper-brand {
+  display: flex;
+  align-items: center;
+  gap: 2.5mm;
+  font-weight: 500;
+}
+.doc-paper-mark {
+  display: inline-flex;
+  width: 8mm;
+  height: 8mm;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2mm;
+  background: var(--doc-accent);
+  color: white;
+  font-weight: 600;
+}
+.doc-paper-logo {
+  max-width: 28mm;
+  max-height: 12mm;
+  object-fit: contain;
+}
+.doc-paper-label {
+  color: var(--doc-muted);
+  font-size: 8pt;
+}
+.doc-paper-meta {
+  margin: 0;
+  display: grid;
+  gap: 0.8mm;
+}
+.doc-paper-meta > div {
+  display: grid;
+  grid-template-columns: 22mm 1fr;
+  gap: 2mm;
+}
+.doc-paper-meta dt {
+  color: var(--doc-muted);
+  font-size: 8pt;
+}
+.doc-paper-meta dd {
+  margin: 0;
+}
+.doc-paper-parties {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6mm;
+}
+.doc-paper-party-name {
+  font-weight: 500;
+}
+.doc-paper-party-line {
+  color: var(--doc-muted);
+  font-size: 8pt;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.doc-paper-headline {
+  font-size: 13pt;
+  font-weight: 500;
+  unicode-bidi: plaintext;
+}
+.doc-paper-status {
+  font-weight: 600;
+}
+.doc-paper-items {
+  border-top: 1.5pt solid var(--doc-ink);
+}
+.doc-paper-items > table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.doc-paper-items > table th {
+  font-size: 8pt;
+  font-weight: 400;
+  color: var(--doc-muted);
+  text-align: end;
+  padding-block: 2mm;
+  border-bottom: 1px solid var(--doc-line);
+}
+.doc-paper-items > table td {
+  text-align: end;
+  vertical-align: top;
+  padding-block: 2mm;
+  font-variant-numeric: tabular-nums;
+}
+.doc-paper-items > table :is(th, td):first-child {
+  text-align: start;
+  width: auto;
+}
+.doc-paper-items > table :is(th, td):nth-child(2) {
+  width: 12mm;
+}
+.doc-paper-items > table :is(th, td):nth-child(3),
+.doc-paper-items > table :is(th, td):nth-child(4) {
+  width: 26mm;
+}
+.doc-paper-items > table tbody tr:last-child td {
+  border-bottom: 1px solid var(--doc-line);
+}
+.doc-paper-repeat {
+  display: none;
+}
+.doc-paper-item {
+  display: block;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.doc-paper-detail {
+  display: block;
+  color: var(--doc-muted);
+  font-size: 8pt;
+  overflow-wrap: anywhere;
+}
+.doc-paper-totals {
+  margin: 0;
+  margin-inline-start: auto;
+  width: 62mm;
+  display: flex;
+  flex-direction: column;
+}
+.doc-paper-totals > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 4mm;
+  padding-block: 1mm;
+}
+.doc-paper-totals dt {
+  color: var(--doc-muted);
+}
+.doc-paper-totals dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.doc-paper-total {
+  border-top: 1px solid var(--doc-line);
+  padding-block: 2mm !important;
+  font-size: 10.5pt;
+  font-weight: 600;
+}
+.doc-paper-total dt {
+  color: var(--doc-ink) !important;
+}
+.doc-paper-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1mm;
+  font-size: 8.5pt;
+}
+.doc-paper-note {
+  color: var(--doc-muted);
+  font-size: 8pt;
+}
+.doc-paper-signature {
+  display: flex;
+  justify-content: space-between;
+  gap: 6mm;
+  padding-top: 3mm;
+  border-top: 1px solid var(--doc-line);
+}
+.doc-paper-sign-line {
+  display: block;
+  width: 58mm;
+  height: 9mm;
+  border-bottom: 1px solid #d4d4d4;
+  margin-bottom: 1.5mm;
+}
+.doc-paper-signer {
+  text-align: end;
+}
+.doc-paper-footer {
+  color: var(--doc-muted);
+  font-size: 8pt;
+}
+
+/* Split: the meta list sits beside the parties, title band on top. */
+.doc-paper[data-layout="split"] .doc-paper-head {
+  padding-bottom: 4mm;
+  border-bottom: 1px solid var(--doc-line);
+}
+@supports (grid-template-areas: "a") {
+  .doc-paper[data-layout="split"] {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+    column-gap: 8mm;
+  }
+  .doc-paper[data-layout="split"] > * {
+    grid-column: 1 / -1;
+  }
+  .doc-paper[data-layout="split"] > .doc-paper-meta {
+    grid-column: 1;
+  }
+  .doc-paper[data-layout="split"] > .doc-paper-parties {
+    grid-column: 2;
+  }
+  .doc-paper[data-layout="split"] .doc-paper-meta > div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+/* Ledger: an accent band for the title and ruled item rows. */
+.doc-paper[data-layout="ledger"] .doc-paper-head {
+  padding: 4mm 5mm;
+  border-radius: 1.5mm;
+  background: color-mix(in srgb, var(--doc-accent) 8%, white);
+}
+.doc-paper[data-layout="ledger"] .doc-paper-items > table td {
+  border-bottom: 1px solid var(--doc-line);
+}
+.doc-paper[data-layout="ledger"]
+  .doc-paper-items
+  > table
+  tbody
+  tr:nth-child(even) {
+  background: #fafafa;
+}
+
+/*
+ * A draft edited on the paper (quote editor): the sheet follows the app's
+ * theme, so the fields placed on it read in dark mode as well; the
+ * printed colours return in Preview. The items area holds the app's line
+ * table, which keeps its own styles (the printed rules above stop at the
+ * printed table).
+ */
+.doc-paper[data-editing] {
+  --doc-ink: var(--foreground);
+  --doc-muted: var(--muted-foreground);
+  --doc-line: var(--border);
+  font-size: 0.875rem;
+}
+.dark .doc-paper[data-editing][data-accent="ink"] {
+  --doc-accent: var(--foreground);
+}
+.dark .doc-paper[data-editing][data-layout="ledger"] .doc-paper-head {
+  background: var(--muted);
+}
+.doc-paper[data-editing] .doc-paper-items {
+  padding-top: 2mm;
+}
+
+/* Accent swatches of the Design panel, from the same allow-list. */
+[data-look-swatch="ink"] {
+  background: #171717;
+}
+[data-look-swatch="cyan"] {
+  background: #005f7a;
+}
+[data-look-swatch="blue"] {
+  background: #2a6fdb;
+}
+[data-look-swatch="green"] {
+  background: #1f8a5b;
+}
+[data-look-swatch="rose"] {
+  background: #b03060;
+}
+
+/* The thermal roll has no room for two columns. */
+.invoice-paper-thermal .doc-paper-parties,
+.invoice-paper-thermal .doc-paper[data-layout="split"] {
+  display: flex;
+  flex-direction: column;
+}
+.invoice-paper-thermal .doc-paper-totals {
+  width: 100%;
+}
+.invoice-paper-thermal .doc-paper-signature {
+  flex-direction: column;
+}
+
+@media print {
+  .doc-paper-repeat {
+    display: table-row;
+  }
+  .doc-paper-repeat th {
+    text-align: start !important;
+    border: 0 !important;
+  }
+}

@@ -9,8 +9,10 @@ import {
   type PaperItemRow,
 } from "@/features/sales-documents/paper-parts"
 import { frozenPaperPresentation } from "@/features/sales-documents/document-branding"
+import { frozenDocumentAppearance } from "@/features/sales-documents/document-look"
 import { formatShop } from "@/lib/shop-time"
 import type { QuoteRevision } from "@/lib/quote-approval"
+import { QuoteLookPaper } from "./quote-look-paper"
 
 /**
  * Customer paper of one frozen quotation revision: business, customer,
@@ -18,11 +20,29 @@ import type { QuoteRevision } from "@/lib/quote-approval"
  * policy and footer exactly as recorded at issue (never current settings).
  * Heading level 2 keeps the record page's own level-one title.
  */
-export function QuoteRevisionPaper({ quote }: { quote: QuoteRevision }) {
+export function QuoteRevisionPaper({
+  quote,
+  logoSrc,
+}: {
+  quote: QuoteRevision | Omit<QuoteRevision, "issued_at" | "decline">
+  /** The customer page's own logo URL (or null while none is available). */
+  logoSrc?: string | null
+}) {
   const { snapshot } = quote
   const presentation = frozenPaperPresentation(
-    snapshot.issuer_presentation ?? quote.render_document?.issuer_presentation
+    snapshot.issuer_presentation ?? quote.render_document?.issuer_presentation,
+    logoSrc
   )
+  // A look frozen with the version (template v2) draws the new paper.
+  const appearance = frozenDocumentAppearance(quote)
+  if (appearance)
+    return (
+      <QuoteLookPaper
+        quote={quote}
+        appearance={appearance}
+        presentation={presentation}
+      />
+    )
   const rows: PaperItemRow[] = snapshot.lines.map((line) => ({
     key: line.line_no,
     title: line.description,

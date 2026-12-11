@@ -6,7 +6,7 @@ import type {
 } from "./document-delivery"
 import type { RenderDocument } from "./render-document"
 import type { ShopLocation } from "./shop-location"
-import type { RenderIssuerPresentation } from "./types"
+import type { DocumentAppearanceWire, RenderIssuerPresentation } from "./types"
 export type QuoteParty = {
   contact_name?: string | null
   display_name: string
@@ -57,6 +57,12 @@ export type QuoteRevision = {
   non_reserving: boolean
   /** Staff-only customer decline facts, present for a declined revision. */
   decline?: QuoteDecline | null
+  /** Look frozen with this version (0136); absent → the original paper. */
+  appearance?: DocumentAppearanceWire | null
+  /** The quote's title frozen with this version (0136). */
+  title?: string | null
+  /** Who signs for the shop on this version, when the server says. */
+  signer_name?: string | null
 }
 /** A customer's recorded decline of a revision (staff view only). */
 export type QuoteDecline = {

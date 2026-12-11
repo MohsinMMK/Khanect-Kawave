@@ -84,8 +84,6 @@ import {
   canIssueAllowanceCredits,
   invoiceActions,
   invoiceIsReversed,
-  reminderReason,
-  shareLinkReason,
   type InvoiceFulfillmentState,
   type StartReturn,
 } from "./invoice-actions"
@@ -123,6 +121,7 @@ import { deriveInvoicePaymentState } from "./invoice-terms"
 import { SendReminderDialog } from "./send-reminder-dialog"
 import { ShareLinkDialog } from "./share-link-dialog"
 import { useDuplicateInvoiceDraft } from "./use-duplicate-invoice"
+import { useInvoiceActionGates } from "./invoice-action-gates"
 
 /** The facts the return's More menu reads, from the register row or the document. */
 type PanelActionSubject = Pick<
@@ -493,37 +492,11 @@ export function InvoiceActionChips({
   rows?: boolean
   onOpen: (dialog: PanelDialog) => void
 }) {
-  const { user } = useAuth()
   const document = usePanelDocument(documentId)
   const view = document.data
-  const payment = usePanelPayment(documentId, row, view)
-  const print = usePrintSetup()
-  const sale = (row?.doc_type ?? view?.doc_type) === "sale"
-  const reversed = invoiceIsReversed(view, null, row)
-  const partyId = row?.party_id ?? view?.party_id ?? null
   const number = row?.doc_number ?? view?.doc_number ?? "invoice"
-  const owed =
-    sale &&
-    payment.outstanding !== null &&
-    !moneyEqual(payment.outstanding, "0.00")
-  const context = {
-    role: user?.role ?? null,
-    capabilities: user?.capabilities,
-    reversed,
-    paymentState: payment.state ?? null,
-  }
-  const canPay =
-    owed && Boolean(partyId) && can(user, "customer_payment_record")
-  const deliveryOn = documentDeliveryOn(user)
-  const canEmail =
-    sale &&
-    deliveryOn &&
-    can(user, "delivery_request") &&
-    Boolean(view?.render_document && view.render_document_sha256) &&
-    !print.settings.isPending
-  const canRemind =
-    sale && deliveryOn && view ? !reminderReason(view, context) : false
-  const canShare = sale && view ? !shareLinkReason(view, context) : false
+  const { sale, deliveryOn, canPay, canEmail, canRemind, canShare } =
+    useInvoiceActionGates(documentId, row)
 
   function chip(action: InvoiceAction): ReactNode {
     switch (action) {
@@ -701,14 +674,17 @@ export function InvoiceDialogs({
 }
 
 /** Activity under an invoice: history, after-sales, credit notes, sending. */
-function PanelActivity({
+export function PanelActivity({
   document,
   reversed,
   panel,
+  timeline = "icons",
 }: {
   document: DocumentView
   reversed: boolean
   panel: PanelUiControl
+  /** "dots" on the invoice page's panel. */
+  timeline?: "icons" | "dots"
 }) {
   const { user } = useAuth()
   return (
@@ -716,6 +692,7 @@ function PanelActivity({
       <ActivityTimeline
         queryKey={invoiceActivityQueryKey(document.id)}
         queryFn={(signal) => fetchInvoiceActivity(document.id, signal)}
+        variant={timeline}
       />
       <AfterSalesPanel
         documentId={document.id}
@@ -747,10 +724,13 @@ export function InvoiceDetails({
   documentId,
   row,
   correction,
+  hideEmpty = false,
 }: {
   documentId: string
   row: DocumentSummary | undefined
   correction: Correction
+  /** Render nothing, rather than "Nothing more to show", when empty. */
+  hideEmpty?: boolean
 }) {
   const { user } = useAuth()
   const document = usePanelDocument(documentId)
@@ -792,7 +772,9 @@ export function InvoiceDetails({
     access.customerLocked ||
     (!customerMoved && customerContactFacts(render?.customer).length > 0)
   if (!fields && !reference && !notes && !customerSection)
-    return <CompactEmpty kind="nothing-yet">Nothing more to show.</CompactEmpty>
+    return hideEmpty ? null : (
+      <CompactEmpty kind="nothing-yet">Nothing more to show.</CompactEmpty>
+    )
   return (
     <RecordSections>
       {/* Total, status, dates and the customer already show once as the
@@ -1048,12 +1030,15 @@ export function InvoiceSections({
  * The customer's paper in the style Print / PDF opens on: the shop's default
  * and this person's saved choice, read once settings answer.
  */
-function InvoicePreview({
+export function InvoicePreview({
   document,
   row,
+  canvas = false,
 }: {
   document: DocumentView
   row: DocumentSummary | undefined
+  /** The invoice page's dotted canvas with zoom. */
+  canvas?: boolean
 }) {
   const print = usePrintSetup()
   if (print.settings.isPending)
@@ -1061,7 +1046,11 @@ function InvoicePreview({
   const partyName =
     row?.party_name ?? document.render_document?.customer?.name ?? undefined
   return (
-    <PaperPreview label="Customer invoice preview">
+    <PaperPreview
+      label="Customer invoice preview"
+      canvas={canvas ? "dots" : "plain"}
+      zoomable={canvas}
+    >
       <InlinePaper
         // A saved correction re-renders the paper under a new hash.
         key={`${document.id}:${document.render_document_sha256 ?? ""}`}

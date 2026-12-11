@@ -348,8 +348,8 @@ describe("QuoteEditorPage", () => {
       name: "Draft quote preview",
     })
     expect(within(preview).getByText("PO-7")).toBeInTheDocument()
-    expect(within(preview).getByText("50% deposit.")).toBeInTheDocument()
-    expect(within(preview).getByText(/^Valid until /)).toBeInTheDocument()
+    expect(within(preview).getByText(/^50% deposit\./)).toBeInTheDocument()
+    expect(within(preview).getByText("Valid until")).toBeInTheDocument()
   })
 
   it("autosaves a saved draft with its expected version and keeps a cleared memo open", async () => {
@@ -853,10 +853,12 @@ describe("QuoteEditorPage", () => {
     })
     await user.click(screen.getByRole("tab", { name: "Preview" }))
     const preview = await screen.findByRole("article", {
-      name: "Draft quote preview",
+      name: "Draft held sale preview",
     })
     expect(within(preview).getByText("Maya Stores")).toBeInTheDocument()
-    expect(within(preview).getByText("30 days")).toBeInTheDocument()
+    expect(
+      within(preview).getByText(/Payment terms: 30 days\./)
+    ).toBeInTheDocument()
     cleanup()
 
     // A saved device line shows product, variant and the unit's IMEI, and
