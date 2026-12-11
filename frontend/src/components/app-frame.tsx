@@ -35,6 +35,8 @@ export function AppFrame({
   mainRef,
   mainClassName,
   panelHidden = false,
+  aside,
+  asideOpen = false,
   after,
   children,
 }: {
@@ -59,6 +61,13 @@ export function AppFrame({
    * moment; leaving the page brings the preference back.
    */
   panelHidden?: boolean
+  /**
+   * A panel beside the page on wide screens (an agent's chat), inside the
+   * frame at its end edge. While `asideOpen`, the page gives up the panel's
+   * width (`--app-aside-width`) and reflows beside it, never under it.
+   */
+  aside?: ReactNode
+  asideOpen?: boolean
   after?: ReactNode
   children: ReactNode
 }) {
@@ -101,6 +110,8 @@ export function AppFrame({
             ? resizableSidebarWidth(resize.width)
             : width,
           "--sidebar-width-icon": closedWidth,
+          // The panel beside the page (`aside`): 460px, as drawn.
+          "--app-aside-width": "28.75rem",
         } as CSSProperties
       }
       resize={resize}
@@ -124,13 +135,16 @@ export function AppFrame({
           ref={mainRef}
           id="main"
           tabIndex={-1}
+          data-aside-open={asideOpen ? "" : undefined}
           className={cn(
             "page-frame min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-10",
+            asideOpen && "lg:me-(--app-aside-width)",
             mainClassName
           )}
         >
           {children}
         </main>
+        {aside}
       </SidebarInset>
       {after}
     </SidebarProvider>

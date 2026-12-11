@@ -294,9 +294,10 @@ export function CommandPalette({
         if (isDocumentEditorPath(pathname)) return
         // The page header's search comes first: its open field, or the
         // icon that declares the same shortcut and opens it with focus.
-        // Any other page search is the fallback.
+        // Any other page search is the fallback. A page whose main field is
+        // a message box (Agents) declares it on its textarea.
         const shortcutTarget = document.querySelector(
-          'main input[aria-keyshortcuts="/"]:not([disabled]), main button[aria-keyshortcuts="/"]:not([disabled])'
+          'main input[aria-keyshortcuts="/"]:not([disabled]), main textarea[aria-keyshortcuts="/"]:not([disabled]), main button[aria-keyshortcuts="/"]:not([disabled])'
         )
         if (shortcutTarget instanceof HTMLButtonElement) {
           event.preventDefault()
@@ -308,7 +309,10 @@ export function CommandPalette({
           document.querySelector(
             'main [data-slot="input-group"] input:not([disabled])'
           )
-        if (input instanceof HTMLInputElement) {
+        if (
+          input instanceof HTMLInputElement ||
+          input instanceof HTMLTextAreaElement
+        ) {
           event.preventDefault()
           input.focus()
         }

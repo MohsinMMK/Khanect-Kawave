@@ -16,6 +16,7 @@ import {
   Settings01Icon,
   Settings02Icon,
   Shield01Icon,
+  SparklesIcon,
   ShoppingBag01Icon,
   ShoppingCart01Icon,
   SmartPhone01Icon,
@@ -41,6 +42,7 @@ import type { Job, RetailCapabilities, Role } from "@/lib/types"
 type AppPath =
   | "/"
   | "/dashboard"
+  | "/agents"
   | "/calendar"
   | "/sell"
   | "/invoices"
@@ -77,7 +79,17 @@ export type NavDestination = {
   feature?: keyof RetailCapabilities
   /** False keeps the page out of its section's phone dock. */
   dock?: false
+  /** A small word after the name that marks a new page (hidden while open). */
+  badge?: "new"
+  /** A shop setting that may leave the page out for this person (`NavFeatures`). */
+  access?: "agents"
 }
+
+/**
+ * The shop's features plus what its own settings decide for this person:
+ * `agentsHidden` once the server says they may not use agents.
+ */
+export type NavFeatures = RetailCapabilities & { agentsHidden?: boolean }
 
 export type PanelId = "home" | "calendar" | DockSection | "settings"
 
@@ -138,6 +150,14 @@ export const NAV_PANELS: NavPanel[] = [
         label: "nav.dashboard",
         icon: DashboardCircleIcon,
         roles: ALL_ROLES,
+      },
+      {
+        to: "/agents",
+        label: "nav.agents",
+        icon: SparklesIcon,
+        roles: ALL_ROLES,
+        badge: "new",
+        access: "agents",
       },
     ],
   },
@@ -589,11 +609,13 @@ export function dockVisible(
 export function canAccessDestination(
   destination: NavDestination,
   role: Job,
-  features: RetailCapabilities
+  features: NavFeatures
 ): boolean {
   // Such a job always has its own page, whatever the shop's features.
   const page = onlyPage(role)
   if (page) return onlyPageAllows(page, destination.to)
+  // Shown until the server says no, so a slow or older server never hides it.
+  if (destination.access === "agents" && features.agentsHidden) return false
   return (
     canRole(role, destination.roles) &&
     (!destination.feature || features[destination.feature])

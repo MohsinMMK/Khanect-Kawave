@@ -49,6 +49,10 @@ export const badgeVariants = cva(
         // number changes.
         count:
           "animate-in bg-primary text-primary-foreground duration-(--duration-moderate) ease-(--ease-enter) zoom-in-50",
+        // Marks a page that is new to the app (Agents in Home's panel): the
+        // soft info tint, so it never competes with the page's one cyan
+        // action.
+        new: "bg-info/8 text-info-foreground dark:bg-info/16",
         // A small red dot that flags something waiting (a due follow-up on
         // a tab); pair it with screen-reader text. The sm: classes beat the
         // size's own sm: height and width.

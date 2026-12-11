@@ -13,6 +13,15 @@ import {
   SaleWorkspaceProvider,
 } from "@/features/sell/sale-workspace-provider"
 import { OnboardingHost } from "@/components/onboarding/onboarding-host"
+import {
+  AgentChatAside,
+  AgentChatProvider,
+  useAgentChatController,
+} from "@/features/agents/agent-chat-provider"
+import {
+  agentsHiddenFor,
+  agentsQueryOptions,
+} from "@/features/agents/agents-access"
 import "@/components/mobile-section-dock.css"
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -129,6 +138,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     fullPage ||
     pathname === "/" ||
     pathname === "/dashboard" ||
+    pathname === "/agents" ||
+    pathname.startsWith("/agents/") ||
     pathname === "/sell" ||
     pathname === "/invoices" ||
     pathname.startsWith("/invoices/") ||
@@ -169,6 +180,22 @@ export function AppShell({ children }: { children: ReactNode }) {
     user && (features.table_service || features.rooms) && job !== "housekeeping"
       ? `${user.current_business?.business_id}:${user.id}:${user.business_context?.context_key}`
       : null
+  )
+  // Agents leave the sidebar only when the server says this person may not
+  // use them (owner choice in Settings › Agents); the same answer feeds the
+  // Agents page, so opening it reads nothing twice.
+  const agentsAllowedToLoad = Boolean(
+    user && !onePage && !waitingForAccess(user) && !needsFirstPassword(user)
+  )
+  const agents = useQuery({
+    ...agentsQueryOptions(),
+    enabled: agentsAllowedToLoad,
+  })
+  const agentsHidden = agentsHiddenFor(agents, job)
+  const navFeatures = { ...features, agentsHidden }
+  const agentChat = useAgentChatController(
+    `${user?.current_business?.business_id ?? ""}:${user?.id ?? ""}`,
+    onePage || agentsHidden
   )
   const salesItems = dockDestinations("sales", job, features)
   const purchasingItems = dockDestinations("purchasing", job, features)
@@ -224,89 +251,97 @@ export function AppShell({ children }: { children: ReactNode }) {
           onCheckoutChange={setCheckoutShown}
         >
           <RecordPeekProvider>
-            <SkipLink />
-            <AppFrame
-              width="20rem"
-              resizable
-              closedWidth="var(--sidebar-closed-width)"
-              sidebar={
-                <AppSidebar
-                  role={jobOf(user)}
-                  rtl={rtl}
-                  userId={user.id}
-                  username={
-                    user.identity?.display_name?.trim() || user.username
-                  }
-                  email={user.identity?.email}
-                  shopName={settings.data?.shop_name}
-                  shopLogo={settings.data ? savedLogoSrc(settings.data) : null}
-                  features={features}
-                  onSignOut={signOut}
-                />
-              }
-              insetVariant={hasMobileDock ? "mobile-dock" : "default"}
-              insetOverflow={hasMobilePageHeader ? "clip" : "hidden"}
-              mainRef={pageRef}
-              panelHidden={fullPage || (pathname === "/sell" && checkoutShown)}
-              mainClassName={
-                fullPage
-                  ? "p-0 sm:p-0 xl:p-0"
-                  : hasMobileDock
-                    ? "max-md:pb-32"
-                    : undefined
-              }
-              after={
-                <>
-                  <MobileSectionDock
-                    section="sales"
-                    items={salesItems}
-                    pathname={pathname}
-                    role={user.role}
+            <AgentChatProvider value={agentChat}>
+              <SkipLink />
+              <AppFrame
+                width="20rem"
+                resizable
+                closedWidth="var(--sidebar-closed-width)"
+                sidebar={
+                  <AppSidebar
+                    role={jobOf(user)}
                     rtl={rtl}
-                  />
-                  <MobileSectionDock
-                    section="purchasing"
-                    items={purchasingItems}
-                    pathname={pathname}
-                    role={user.role}
-                    rtl={rtl}
-                  />
-                  <MobileSectionDock
-                    section="finance"
-                    items={financeItems}
-                    pathname={pathname}
-                    role={user.role}
-                    rtl={rtl}
-                  />
-                  <MobileSectionDock
-                    section="inventory"
-                    items={inventoryItems}
-                    pathname={pathname}
-                    role={user.role}
-                    rtl={rtl}
-                  />
-                  {onePage ? null : <CommandPaletteMount />}
-                  <OnboardingHost
-                    name={
-                      user.identity?.display_name?.trim().split(/\s+/)[0] ||
-                      user.username
+                    userId={user.id}
+                    username={
+                      user.identity?.display_name?.trim() || user.username
                     }
-                    role={user.role}
+                    email={user.identity?.email}
+                    shopName={settings.data?.shop_name}
+                    shopLogo={
+                      settings.data ? savedLogoSrc(settings.data) : null
+                    }
+                    features={navFeatures}
+                    onSignOut={signOut}
                   />
-                </>
-              }
-            >
-              <SidebarTrigger
-                printHidden
-                data-tour="menu"
-                className={`mb-4 md:hidden ${hasMobilePageHeader ? "max-md:hidden" : ""}`}
-              />
-              <ShopNoticesBar />
-              {children}
-              {/* The sale keeps its state here and draws on the Sell page;
+                }
+                aside={<AgentChatAside control={agentChat} />}
+                asideOpen={Boolean(agentChat.target)}
+                insetVariant={hasMobileDock ? "mobile-dock" : "default"}
+                insetOverflow={hasMobilePageHeader ? "clip" : "hidden"}
+                mainRef={pageRef}
+                panelHidden={
+                  fullPage || (pathname === "/sell" && checkoutShown)
+                }
+                mainClassName={
+                  fullPage
+                    ? "p-0 sm:p-0 xl:p-0"
+                    : hasMobileDock
+                      ? "max-md:pb-32"
+                      : undefined
+                }
+                after={
+                  <>
+                    <MobileSectionDock
+                      section="sales"
+                      items={salesItems}
+                      pathname={pathname}
+                      role={user.role}
+                      rtl={rtl}
+                    />
+                    <MobileSectionDock
+                      section="purchasing"
+                      items={purchasingItems}
+                      pathname={pathname}
+                      role={user.role}
+                      rtl={rtl}
+                    />
+                    <MobileSectionDock
+                      section="finance"
+                      items={financeItems}
+                      pathname={pathname}
+                      role={user.role}
+                      rtl={rtl}
+                    />
+                    <MobileSectionDock
+                      section="inventory"
+                      items={inventoryItems}
+                      pathname={pathname}
+                      role={user.role}
+                      rtl={rtl}
+                    />
+                    {onePage ? null : <CommandPaletteMount />}
+                    <OnboardingHost
+                      name={
+                        user.identity?.display_name?.trim().split(/\s+/)[0] ||
+                        user.username
+                      }
+                      role={user.role}
+                    />
+                  </>
+                }
+              >
+                <SidebarTrigger
+                  printHidden
+                  data-tour="menu"
+                  className={`mb-4 md:hidden ${hasMobilePageHeader ? "max-md:hidden" : ""}`}
+                />
+                <ShopNoticesBar />
+                {children}
+                {/* The sale keeps its state here and draws on the Sell page;
                   inside the frame, so its page sees the sidebar. */}
-              <SaleWorkspaceMount />
-            </AppFrame>
+                <SaleWorkspaceMount />
+              </AppFrame>
+            </AgentChatProvider>
           </RecordPeekProvider>
         </SaleWorkspaceProvider>
       ) : (

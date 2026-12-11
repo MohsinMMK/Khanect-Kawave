@@ -9,4 +9,6 @@ await Promise.all([
   loadMessages("console", "ar"),
   loadMessages("calendar", "en"),
   loadMessages("calendar", "ar"),
+  loadMessages("agents", "en"),
+  loadMessages("agents", "ar"),
 ])

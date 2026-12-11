@@ -587,6 +587,23 @@ describe("key sequences", () => {
       page.remove()
     }
   })
+
+  it("focuses a page's message box that declares / (Agents)", async () => {
+    await renderPalette({ path: "/invoices" })
+    const page = document.createElement("main")
+    page.innerHTML =
+      '<div data-slot="input-group"><input aria-label="Other field" /></div>' +
+      '<textarea aria-label="Message Shop helper" aria-keyshortcuts="/"></textarea>'
+    document.body.appendChild(page)
+    try {
+      pressKey({ key: "/", code: "Slash" })
+      expect(
+        screen.getByRole("textbox", { name: "Message Shop helper" })
+      ).toHaveFocus()
+    } finally {
+      page.remove()
+    }
+  })
 })
 
 describe("keys pressed while the palette loads", () => {
