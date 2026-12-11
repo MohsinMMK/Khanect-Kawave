@@ -111,6 +111,7 @@ async fn brand_and_variant_image_crud_on_postgres18() {
     let image = |position| ImageCreate {
         bytes_base64: STANDARD.encode(&pixel_png),
         mime: "image/png".into(),
+        small: None,
         position,
         is_primary: false,
     };
@@ -122,6 +123,56 @@ async fn brand_and_variant_image_crud_on_postgres18() {
         .await
         .unwrap();
     assert!(!two.is_primary);
+
+    // A small copy answers when asked for; a photo without one answers whole.
+    let small_bytes = [pixel_png.as_slice(), b"small"].concat();
+    let sized = async |id: &str, small: bool| {
+        catalog_media::image_bytes_if_changed(&pool, "media-variant", id, small, None)
+            .await
+            .unwrap()
+            .bytes
+            .unwrap()
+    };
+    let replace = |small: Option<&[u8]>| ImagePatch {
+        position: None,
+        is_primary: None,
+        is_active: None,
+        bytes_base64: Some(STANDARD.encode(&pixel_png)),
+        mime: Some("image/png".into()),
+        small: small.map(|bytes| catalog_media::SmallImage {
+            bytes_base64: STANDARD.encode(bytes),
+            mime: "image/png".into(),
+        }),
+    };
+    assert_eq!(sized(&two.id, true).await, pixel_png);
+    for (small, expected) in [
+        (Some(small_bytes.as_slice()), &small_bytes),
+        (None, &pixel_png),
+    ] {
+        catalog_media::update_image(
+            &pool,
+            "media-owner",
+            "media-variant",
+            &two.id,
+            replace(small),
+        )
+        .await
+        .unwrap();
+        assert_eq!(&sized(&two.id, true).await, expected);
+        assert_eq!(sized(&two.id, false).await, pixel_png);
+    }
+    let too_big = [pixel_png.as_slice(), &vec![0; 64 * 1024]].concat();
+    assert!(
+        catalog_media::update_image(
+            &pool,
+            "media-owner",
+            "media-variant",
+            &two.id,
+            replace(Some(&too_big)),
+        )
+        .await
+        .is_err()
+    );
     let promoted = catalog_media::update_image(
         &pool,
         "media-owner",
@@ -133,6 +184,7 @@ async fn brand_and_variant_image_crud_on_postgres18() {
             is_active: None,
             bytes_base64: None,
             mime: None,
+            small: None,
         },
     )
     .await
@@ -155,6 +207,7 @@ async fn brand_and_variant_image_crud_on_postgres18() {
             is_active: Some(false),
             bytes_base64: None,
             mime: None,
+            small: None,
         },
     )
     .await

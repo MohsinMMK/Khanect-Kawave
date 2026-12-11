@@ -81,8 +81,12 @@ describe("compressProductPhoto", () => {
 
     const result = await compressProductPhoto(photo)
 
-    expect(encoded.map((entry) => entry.width)).toEqual([1600, 1200, 900])
-    expect(encoded.map((entry) => entry.quality)).toEqual([0.85, 0.78, 0.71])
+    const photos = encoded.slice(0, 3)
+    expect(photos.map((entry) => entry.width)).toEqual([1600, 1200, 900])
+    expect(photos.map((entry) => entry.quality)).toEqual([0.85, 0.78, 0.71])
+    // Then the small copy, until it is within 64 KB.
+    expect(encoded.slice(3).map((entry) => entry.width)[0]).toBe(480)
+    expect(result.small?.mime).toBe("image/webp")
     expect(result.mime).toBe("image/webp")
     expect(close).toHaveBeenCalledOnce()
   })
@@ -99,6 +103,8 @@ describe("compressProductPhoto", () => {
 
     expect(result.mime).toBe("image/jpeg")
     expect(encoded.map((entry) => entry.type)).toEqual([
+      "image/webp",
+      "image/jpeg",
       "image/webp",
       "image/jpeg",
     ])

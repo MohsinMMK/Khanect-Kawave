@@ -26,7 +26,7 @@ import { RecordPanel } from "@/components/ui/record-panel"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { variantImageUrl } from "@/lib/api"
+import { variantThumbnailUrl } from "@/lib/api"
 import {
   isQuantityString,
   isWholeQuantity,
@@ -336,7 +336,7 @@ function CartLineThumbnail({
     <IconTile size="lg" className="text-foreground">
       {imageId && line.kind !== "service" ? (
         <img
-          src={variantImageUrl(line.variant_id, imageId)}
+          src={variantThumbnailUrl(line.variant_id, imageId)}
           alt=""
           loading="lazy"
           decoding="async"

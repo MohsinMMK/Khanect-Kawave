@@ -114,7 +114,7 @@ describe("VariantImageGallery", () => {
       mime: "image/webp",
       position: 2,
     })
-    expect(canvasWidths).toEqual([1600])
+    expect(canvasWidths).toEqual([1600, 480])
     expect(bitmap.close).toHaveBeenCalled()
     await user.click(
       screen.getByRole("button", { name: "Set image 2 as primary" })

@@ -1860,15 +1860,27 @@ async fn list_documents_page(
               ))
               AND ($6::text IS NULL OR strpos(lower(doc_number), lower($6)) > 0
                    OR (party_id IS NULL AND strpos('walk-in customer', lower($6)) > 0)
-                   OR strpos(lower(document_recorded_customer_name(documents.id)), lower($6)) > 0
-                   OR (NOT EXISTS (SELECT 1 FROM document_issue_snapshots known
-                                   WHERE known.document_id = documents.id)
-                       AND EXISTS (SELECT 1 FROM parties search_party
-                                   WHERE search_party.id = documents.party_id
-                                     AND strpos(lower(search_party.display_name), lower($6)) > 0))
-                   OR EXISTS (SELECT 1 FROM document_lines search_line
-                              WHERE search_line.document_id = documents.id
-                                AND strpos(lower(search_line.identity_snapshot::text), lower($6)) > 0))
+                   -- Each list is read once, not once per document. The
+                   -- names agree with document_recorded_customer_name.
+                   OR documents.id IN (
+                       SELECT known.document_id FROM document_issue_snapshots known
+                       WHERE strpos(lower(known.customer->>'name'), lower($6)) > 0
+                         AND NOT EXISTS (SELECT 1 FROM document_render_revisions corrected
+                                         WHERE corrected.document_id = known.document_id))
+                   OR documents.id IN (
+                       SELECT corrected.document_id FROM document_render_revisions corrected
+                       WHERE strpos(lower(corrected.render_document->'customer'->>'name'), lower($6)) > 0
+                         AND NOT EXISTS (SELECT 1 FROM document_render_revisions later
+                                         WHERE later.document_id = corrected.document_id
+                                           AND later.revision > corrected.revision))
+                   OR (documents.party_id IN (
+                           SELECT search_party.id FROM parties search_party
+                           WHERE strpos(lower(search_party.display_name), lower($6)) > 0)
+                       AND NOT EXISTS (SELECT 1 FROM document_issue_snapshots known
+                                       WHERE known.document_id = documents.id))
+                   OR documents.id IN (
+                       SELECT search_line.document_id FROM document_lines search_line
+                       WHERE strpos(lower(search_line.identity_snapshot::text), lower($6)) > 0))
               AND ($7::date IS NULL OR COALESCE(transaction_date,(posted_at AT TIME ZONE business_time_zone())::date) >= $7)
               AND ($8::date IS NULL OR COALESCE(transaction_date,(posted_at AT TIME ZONE business_time_zone())::date) <= $8)
               AND (cardinality($11::text[]) = 0 OR (

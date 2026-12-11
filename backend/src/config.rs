@@ -130,7 +130,7 @@ pub fn parse_session_ttl(value: Option<&str>) -> Duration {
 
 pub const MAX_BODY_BYTES: usize = 256 * 1024;
 pub const MAX_BRAND_JSON_BYTES: usize = 730_000;
-pub const MAX_VARIANT_IMAGE_JSON_BYTES: usize = 1_400_000;
+pub const MAX_VARIANT_IMAGE_JSON_BYTES: usize = 1_500_000;
 /// Customer or supplier import: 500 rows with every contact field filled.
 pub const MAX_PARTY_IMPORT_JSON_BYTES: usize = 1_310_720;
 /// Business logo upload: 256 KiB of bytes as base64 (349,528) plus JSON framing.

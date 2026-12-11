@@ -14,6 +14,7 @@ import {
   fetchVariantImages,
   updateVariantImage,
   variantImageUrl,
+  variantThumbnailUrl,
 } from "@/lib/api"
 import { compressProductPhoto } from "@/lib/image-compress"
 import { keys } from "@/lib/query-keys"
@@ -122,7 +123,7 @@ export function VariantImageGallery({
           {visible.map((image, index) => (
             <RecordPanel key={image.id} render={<li />} padding="sm">
               <img
-                src={variantImageUrl(variantId, image.id)}
+                src={variantThumbnailUrl(variantId, image.id)}
                 alt={`Item image ${index + 1}`}
                 className="aspect-square w-full object-contain"
               />

@@ -1109,6 +1109,7 @@ pub(crate) fn router_with_document_dependencies(
         .layer(middleware::map_response(safe_response_headers))
         // Each request keeps its shop's currency and minor units; sign-in fills them.
         .layer(middleware::from_fn(crate::money::book_scope))
+        .layer(middleware::from_fn(request_time_limit))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         // PDF streams are already deflated, so gzip spends CPU for no gain.
         .layer(CompressionLayer::new().gzip(true).compress_when(
@@ -1151,6 +1152,39 @@ async fn safe_response_headers(mut response: axum::response::Response) -> axum::
         .entry(header::X_CONTENT_TYPE_OPTIONS)
         .or_insert(HeaderValue::from_static("nosniff"));
     response
+}
+
+/// How long a request may take to answer. Just under the 100 seconds after
+/// which the proxy in front gives up, so people see our words, not its page.
+const REQUEST_LIMIT: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// Stops a request that takes too long, which rolls back what it had not
+/// committed. Only the wait for an answer counts: a live stream answers at
+/// once and then runs as long as it likes.
+async fn request_time_limit(
+    request: axum::extract::Request,
+    next: middleware::Next,
+) -> axum::response::Response {
+    limited(REQUEST_LIMIT, next.run(request)).await
+}
+
+async fn limited(
+    limit: std::time::Duration,
+    answer: impl Future<Output = axum::response::Response>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match tokio::time::timeout(limit, answer).await {
+        Ok(response) => response,
+        Err(_) => {
+            tracing::warn!("a request ran past its time limit");
+            crate::error::AppError::new(
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                "request_timeout",
+                "This took too long. Check whether it was saved, then try again.",
+            )
+            .into_response()
+        }
+    }
 }
 
 /// Strict date gate for every unsupported workflow; eligible handlers use the
@@ -1258,6 +1292,16 @@ fn names_transaction_date(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::names_transaction_date;
+
+    #[tokio::test]
+    async fn a_request_that_never_answers_is_stopped() {
+        let limit = std::time::Duration::from_millis(5);
+        let stopped = super::limited(limit, std::future::pending()).await;
+        assert_eq!(
+            stopped.status(),
+            axum::http::StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
 
     #[test]
     fn request_span_records_path_without_query() {

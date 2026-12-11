@@ -14,6 +14,7 @@ use crate::ids::new_id;
 
 const LOGO_MAX_BYTES: usize = 512 * 1024;
 const IMAGE_MAX_BYTES: usize = 1024 * 1024;
+const SMALL_IMAGE_MAX_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Serialize)]
 pub struct Brand {
@@ -57,10 +58,26 @@ pub struct ProductImage {
     pub is_active: bool,
 }
 
+/// The small copy of a photo that cards and lists show (0133), made by the
+/// browser that adds the photo.
+#[derive(Debug, Deserialize)]
+pub struct SmallImage {
+    pub bytes_base64: String,
+    pub mime: String,
+}
+
+fn decode_small(small: Option<&SmallImage>) -> Result<Option<Vec<u8>>, AppError> {
+    small
+        .map(|small| decode_raster_image(&small.bytes_base64, &small.mime, SMALL_IMAGE_MAX_BYTES))
+        .transpose()
+}
+
 #[derive(Debug, Deserialize)]
 pub struct ImageCreate {
     pub bytes_base64: String,
     pub mime: String,
+    #[serde(default)]
+    pub small: Option<SmallImage>,
     #[serde(default)]
     pub position: i32,
     #[serde(default)]
@@ -74,6 +91,9 @@ pub struct ImagePatch {
     pub is_active: Option<bool>,
     pub bytes_base64: Option<String>,
     pub mime: Option<String>,
+    /// New bytes without a small copy leave the photo without one.
+    #[serde(default)]
+    pub small: Option<SmallImage>,
 }
 
 pub struct BinaryImage {
@@ -540,6 +560,7 @@ pub async fn create_image(
         ));
     }
     let bytes = decode_image(&write.bytes_base64, &write.mime, false)?;
+    let small = decode_small(write.small.as_ref())?;
     let id = new_id();
     let mut tx = pool.begin().await?;
     lock_variant(&mut tx, variant_id).await?;
@@ -547,9 +568,10 @@ pub async fn create_image(
         sqlx::query("UPDATE product_images SET is_primary = FALSE, updated_at = now() WHERE variant_id = $1 AND is_primary")
             .bind(variant_id).execute(&mut *tx).await?;
     }
-    sqlx::query("INSERT INTO product_images (id, variant_id, bytes, mime, position, is_primary, created_by_user_id) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+    sqlx::query("INSERT INTO product_images (id, variant_id, bytes, mime, position, is_primary, created_by_user_id, small_bytes, small_mime) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)")
         .bind(&id).bind(variant_id).bind(bytes).bind(&write.mime).bind(write.position)
-        .bind(write.is_primary).bind(actor_id).execute(&mut *tx).await?;
+        .bind(write.is_primary).bind(actor_id).bind(small)
+        .bind(write.small.as_ref().map(|small| &small.mime)).execute(&mut *tx).await?;
     ensure_primary(&mut tx, variant_id).await?;
     audit(
         &mut tx,
@@ -575,22 +597,28 @@ pub async fn get_image(
 }
 
 /// An active item image, with its bytes only when `if_none_match` differs
-/// from the stored image's ETag.
+/// from the stored image's ETag. `small` asks for the small copy; a photo
+/// without one answers whole.
 pub async fn image_bytes_if_changed(
     pool: &PgPool,
     variant_id: &str,
     id: &str,
+    small: bool,
     if_none_match: Option<&str>,
 ) -> Result<ConditionalImage, AppError> {
     let row = sqlx::query(concat!(
         "SELECT mime, etag, CASE WHEN etag = $3 THEN NULL ELSE bytes END AS bytes
          FROM (SELECT bytes, mime, ",
         image_etag_sql!("bytes"),
-        " AS etag FROM product_images WHERE variant_id = $1 AND id = $2 AND is_active) image"
+        " AS etag FROM (
+             SELECT CASE WHEN $4 AND small_bytes IS NOT NULL THEN small_bytes ELSE bytes END AS bytes,
+                    CASE WHEN $4 AND small_bytes IS NOT NULL THEN small_mime ELSE mime END AS mime
+             FROM product_images WHERE variant_id = $1 AND id = $2 AND is_active) chosen) image"
     ))
     .bind(variant_id)
     .bind(id)
     .bind(if_none_match)
+    .bind(small)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| AppError::not_found("Product image not found."))?;
@@ -608,7 +636,7 @@ pub async fn image_bytes(
     variant_id: &str,
     id: &str,
 ) -> Result<BinaryImage, AppError> {
-    let image = image_bytes_if_changed(pool, variant_id, id, None).await?;
+    let image = image_bytes_if_changed(pool, variant_id, id, false, None).await?;
     Ok(BinaryImage {
         bytes: image.bytes.ok_or_else(AppError::internal)?,
         mime: image.mime,
@@ -638,6 +666,12 @@ pub async fn update_image(
         .as_deref()
         .map(|encoded| decode_image(encoded, write.mime.as_deref().unwrap_or_default(), false))
         .transpose()?;
+    let small = decode_small(write.small.as_ref())?;
+    if small.is_some() && bytes.is_none() {
+        return Err(AppError::validation(
+            "The image could not be read. Choose the file again.",
+        ));
+    }
     if write.is_primary == Some(true) && write.is_active == Some(false) {
         return Err(AppError::validation(
             "An image that is turned off cannot be the main image.",
@@ -664,10 +698,13 @@ pub async fn update_image(
     }
     sqlx::query("UPDATE product_images SET position = COALESCE($3, position),
         is_active = COALESCE($4, is_active), is_primary = CASE WHEN COALESCE($4, is_active) = FALSE THEN FALSE ELSE COALESCE($5, is_primary) END,
-        bytes = COALESCE($6, bytes), mime = COALESCE($7, mime), updated_at = now()
+        bytes = COALESCE($6, bytes), mime = COALESCE($7, mime),
+        small_bytes = CASE WHEN $6 IS NULL THEN small_bytes ELSE $8 END,
+        small_mime = CASE WHEN $6 IS NULL THEN small_mime ELSE $9 END, updated_at = now()
         WHERE variant_id = $1 AND id = $2")
         .bind(variant_id).bind(id).bind(write.position).bind(write.is_active).bind(write.is_primary)
-        .bind(bytes).bind(write.mime).execute(&mut *tx).await?;
+        .bind(bytes).bind(write.mime).bind(small)
+        .bind(write.small.as_ref().map(|small| &small.mime)).execute(&mut *tx).await?;
     ensure_primary(&mut tx, variant_id).await?;
     audit(
         &mut tx,

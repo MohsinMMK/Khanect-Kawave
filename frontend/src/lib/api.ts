@@ -12,6 +12,7 @@ import {
 } from "@/lib/custom-properties"
 import { stepUpBody, type StepUpProof } from "@/lib/google-sign-in"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import type { EncodedImage } from "./image-compress"
 import type {
   Role,
   Job,
@@ -1493,6 +1494,7 @@ export function createVariantImage(
     mime: string
     position?: number
     is_primary?: boolean
+    small?: EncodedImage | null
   }
 ) {
   return apiRequest<VariantImage>(
@@ -1500,6 +1502,11 @@ export function createVariantImage(
     `/api/variants/${encodeURIComponent(variantId)}/images`,
     { body }
   )
+}
+
+/** The small copy of an item's photo, for cards and lists. */
+export function variantThumbnailUrl(variantId: string, imageId: string) {
+  return `${variantImageUrl(variantId, imageId)}?size=small`
 }
 
 export function variantImageUrl(variantId: string, imageId: string) {

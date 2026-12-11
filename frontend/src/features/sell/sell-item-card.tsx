@@ -21,7 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { menuSectionIcon } from "@/features/catalog/menu-sections"
-import { brandLogoUrl, variantImageUrl } from "@/lib/api"
+import { brandLogoUrl, variantThumbnailUrl } from "@/lib/api"
 import type { AppearanceLanguage } from "@/lib/appearance"
 import { formatMoney } from "@/lib/money"
 import type { PosQuickKey, SellVariant } from "@/lib/types"
@@ -50,7 +50,7 @@ export function SellItemPicture({ variant }: { variant: SellVariant }) {
   if (variant.image_id)
     return (
       <img
-        src={variantImageUrl(variant.id, variant.image_id)}
+        src={variantThumbnailUrl(variant.id, variant.image_id)}
         alt=""
         loading="lazy"
         decoding="async"

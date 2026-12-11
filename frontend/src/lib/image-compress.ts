@@ -15,6 +15,9 @@ const QUALITIES = [0.86, 0.78, 0.7, 0.6, 0.5] as const
 const PRODUCT_PHOTO_MAX_BYTES = 1024 * 1024
 const PRODUCT_PHOTO_SIDE = 1600
 const PRODUCT_PHOTO_ATTEMPTS = 7
+/** The small copy for cards and lists; the server refuses over 64 KB. */
+const SMALL_PHOTO_SIDE = 480
+const SMALL_PHOTO_MAX_BYTES = 64 * 1024
 
 export type EncodedImage = { bytes_base64: string; mime: string }
 
@@ -90,12 +93,12 @@ function* avatarAttempts(bitmap: ImageBitmap): Generator<Attempt> {
   }
 }
 
-/** The whole picture, at most 1600 px on its longer side, then 25% smaller each time. */
-function* productPhotoAttempts(bitmap: ImageBitmap): Generator<Attempt> {
-  let scale = Math.min(
-    1,
-    PRODUCT_PHOTO_SIDE / Math.max(bitmap.width, bitmap.height)
-  )
+/** The whole picture, at most `side` px on its longer side, then 25% smaller each time. */
+function* productPhotoAttempts(
+  bitmap: ImageBitmap,
+  side = PRODUCT_PHOTO_SIDE
+): Generator<Attempt> {
+  let scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height))
   for (let attempt = 0; attempt < PRODUCT_PHOTO_ATTEMPTS; attempt += 1) {
     const width = Math.max(1, Math.round(bitmap.width * scale))
     const height = Math.max(1, Math.round(bitmap.height * scale))
@@ -169,19 +172,34 @@ export async function compressAvatar(file: File): Promise<EncodedImage> {
 /**
  * An item's product photo: the whole picture, scaled to at most 1600 px on
  * its longer side and encoded as WebP (JPEG where the browser cannot write
- * WebP), lowering quality and then size until it is at most 1 MB.
+ * WebP), lowering quality and then size until it is at most 1 MB. With it
+ * comes the small copy that cards and lists show.
  */
-export async function compressProductPhoto(image: Blob): Promise<EncodedImage> {
+export async function compressProductPhoto(
+  image: Blob
+): Promise<EncodedImage & { small: EncodedImage | null }> {
   if (!["image/png", "image/webp", "image/jpeg"].includes(image.type)) {
     throw new Error("Choose a PNG, WebP, or JPEG image.")
   }
   if (image.size > 20 * 1024 * 1024) {
     throw new Error("Choose a source image under 20 MB.")
   }
-  return compress(
-    image,
-    PRODUCT_PHOTO_MAX_BYTES,
-    productPhotoAttempts,
-    "Image remains over 1 MB after compression. Choose a smaller image."
-  )
+  const bitmap = await openBitmap(image)
+  try {
+    const photo = await encodeWithin(
+      PRODUCT_PHOTO_MAX_BYTES,
+      productPhotoAttempts(bitmap)
+    )
+    if (!photo)
+      throw new Error(
+        "Image remains over 1 MB after compression. Choose a smaller image."
+      )
+    const small = await encodeWithin(
+      SMALL_PHOTO_MAX_BYTES,
+      productPhotoAttempts(bitmap, SMALL_PHOTO_SIDE)
+    )
+    return { ...photo, small }
+  } finally {
+    bitmap.close()
+  }
 }

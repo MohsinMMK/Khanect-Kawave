@@ -170,10 +170,17 @@ pub async fn create_image(
     ))
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub struct ImageQuery {
+    /// `small` for cards and lists.
+    pub size: Option<String>,
+}
+
 pub async fn get_image(
     State(state): State<AppState>,
     user: AuthUser,
     Path((id, image_id)): Path<(String, String)>,
+    Query(query): Query<ImageQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
@@ -183,6 +190,7 @@ pub async fn get_image(
             &__tenant_pool,
             &id,
             &image_id,
+            query.size.as_deref() == Some("small"),
             if_none_match(&headers),
         )
         .await?,
