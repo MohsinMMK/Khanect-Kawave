@@ -19,7 +19,7 @@ import {
   optionsTotal,
   resolvedWithOptions,
 } from "./item-options"
-import { clearResolvedRepeats } from "./sale-lines"
+import { cartLineId, clearResolvedRepeats } from "./sale-lines"
 import type { Dispatch, RefObject, SetStateAction } from "react"
 import type { SaleOrder } from "./use-sale-order"
 
@@ -112,17 +112,23 @@ export function useSaleLineEdits({
         customerId: partyId,
         canOverridePrice,
       })
+      // The line took another size meanwhile: this price is the old one's.
+      const now = committedLines.current.find((item) => item.key === key)
+      if (now?.kind === "accessory" && now.variant_id !== line.variant_id)
+        return "The item changed. Check the quantity and price."
       if (!result.ok) return result.message
       setLines((current) =>
         current.map((item) =>
-          item.key === key && item.kind === "accessory"
+          item.key === key &&
+          item.kind === "accessory" &&
+          item.variant_id === line.variant_id
             ? { ...item, ...result.patch }
             : item
         )
       )
       return null
     },
-    [lines, partyId, canOverridePrice, setLines]
+    [lines, partyId, canOverridePrice, committedLines, setLines]
   )
 
   const saveServiceEdit = useCallback(
@@ -253,6 +259,14 @@ export function useSaleLineEdits({
                 : other
             )
       )
+      // The line the two became takes the keyboard from the one that left.
+      if (repeat.kind === "merge") {
+        const joined = cartLineId(repeat.line.key)
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body)
+            document.getElementById(joined)?.focus({ preventScroll: true })
+        })
+      }
       return null
     },
     [

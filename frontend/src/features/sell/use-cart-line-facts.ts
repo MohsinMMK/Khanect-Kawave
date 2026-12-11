@@ -57,8 +57,15 @@ function lineChoices(
   product: SellProduct | undefined,
   item: SellVariant
 ): CartLineChoice[] {
-  if (!product || product.sizes.length < 2) return []
-  const pickers = variationPickers(product, item)
+  // Only what one line can hold in the other's place: a counted item never
+  // becomes a device with its own number, nor a piece a weight.
+  const sizes = (product?.sizes ?? []).filter(
+    (size) =>
+      size.tracking_mode === item.tracking_mode &&
+      size.base_unit_symbol === item.base_unit_symbol
+  )
+  if (!product || sizes.length < 2) return []
+  const pickers = variationPickers({ ...product, sizes }, item)
   if (pickers)
     return pickers.map((picker) => ({
       name: picker.name,
@@ -73,7 +80,7 @@ function lineChoices(
     {
       name: "Size",
       value: item.id,
-      options: product.sizes.map((size) => ({
+      options: sizes.map((size) => ({
         value: size.id,
         label: sizeLabel(size),
       })),

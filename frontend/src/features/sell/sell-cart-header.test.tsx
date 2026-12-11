@@ -87,6 +87,27 @@ describe("SellCartHeader", () => {
     return { onDiscard, onReprint }
   }
 
+  it("keeps open choices open while the sale saves", async () => {
+    const user = userEvent.setup()
+    const header = (saving: boolean) => (
+      <SellCartHeader
+        title="Table 4"
+        subtitle="Dine in"
+        options={<p>Order choices</p>}
+        optionsDisabled={saving}
+        canReprint={false}
+        onReprint={() => {}}
+        onDiscard={() => {}}
+        discardDisabled={saving}
+      />
+    )
+    const { rerender } = render(header(false))
+    await user.click(screen.getByRole("button", { name: "Change Table 4" }))
+    expect(await screen.findByText("Order choices")).toBeInTheDocument()
+    rerender(header(true))
+    expect(screen.getByText("Order choices")).toBeInTheDocument()
+  })
+
   it("opens the choices from the title and keeps the title as the heading", async () => {
     const user = userEvent.setup()
     renderHeader()

@@ -54,6 +54,7 @@ import {
 import { shopCurrency } from "@/lib/shop-location"
 import type { ResolvedPrice } from "@/lib/types"
 
+import { cartLineId } from "./sale-lines"
 import type { CartLineFacts } from "./cart-line-facts"
 import { optionsSummary, type CartLineOption } from "./item-options"
 import { hasCardNumberRun, MAX_KITCHEN_NOTE_LENGTH } from "./kitchen-note"
@@ -222,11 +223,14 @@ export const SellCart = memo(function SellCart({
               line.kind === "service" ? undefined : images?.get(line.variant_id)
             }
             requestedOpen={openKey === line.key || addonsOpenKey === line.key}
-            onSetOpen={(next) =>
+            onSetOpen={(next) => {
+              // Opening a line closes another line's add-ons with it.
+              if (next && addonsOpenKey !== null && addonsOpenKey !== line.key)
+                onAddons?.(addonsOpenKey)
               setOpenKey((current) =>
                 next ? line.key : current === line.key ? null : current
               )
-            }
+            }}
             locked={locked}
             fieldsLocked={fieldsLocked}
             onRemove={() => onRemove(line.key)}
@@ -452,7 +456,7 @@ function CartLineCard({
   requestedOpen,
   onSetOpen,
   locked,
-  fieldsLocked,
+  fieldsLocked: cartFieldsLocked,
   onRemove,
   onConfirm,
   onSave,
@@ -520,6 +524,8 @@ function CartLineCard({
   // Changing the line's item (its size) waits for that item's price the same.
   const [changing, setChanging] = useState(false)
   const busy = changePending || changing
+  // Its own fields wait too: an amount typed now would be the old item's.
+  const fieldsLocked = cartFieldsLocked || changing
   useEffect(() => {
     if (!busy) return
     latest.current.onSavingChange(true)
@@ -622,12 +628,16 @@ function CartLineCard({
   }
 
   const quantityBadge =
-    line.kind === "accessory" && !stay && Number(line.quantity) > 1
+    line.kind === "accessory" && !stay && !unit && Number(line.quantity) > 1
       ? displayQuantity(line.quantity)
       : null
   const optionsText =
     line.kind === "accessory" ? optionsSummary(line.options) : ""
   const detailParts = [
+    // A pack or a weight reads with its unit; whole pieces by the badge.
+    ...(line.kind === "accessory" && !stay && unit
+      ? [`${displayQuantity(line.quantity)} ${unit}`]
+      : []),
     ...(facts?.details ?? []),
     ...(optionsText ? [optionsText] : []),
     ...(line.note ? [line.note] : []),
@@ -660,6 +670,7 @@ function CartLineCard({
     <LineCard open={open}>
       <LineCardTop
         ref={toggleRef}
+        id={cartLineId(line.key)}
         tile={
           <LineCardTile badge={quantityBadge}>
             <CartLineThumbnail

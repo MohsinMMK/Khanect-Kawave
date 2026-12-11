@@ -334,7 +334,8 @@ export function useSellAddonPanels({
       <SellAddonPanel
         id={`sell-line-addons-${line.key}`}
         title={line.label}
-        basePrice={open.basePrice}
+        // The line's price as it is now: its size may have changed since.
+        basePrice={withChangedOptions(line, []).unit_price}
         groups={open.groups}
         draft={open.draft}
         onDraftChange={changeAddonDraft}

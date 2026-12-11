@@ -85,6 +85,7 @@ export function LineCardTile({
  */
 export function LineCardTop({
   ref,
+  id,
   tile,
   name,
   amount,
@@ -96,6 +97,7 @@ export function LineCardTop({
   onToggle,
 }: {
   ref?: Ref<HTMLButtonElement>
+  id?: string
   tile: ReactNode
   name: string
   amount: string
@@ -110,6 +112,7 @@ export function LineCardTop({
   return (
     <button
       ref={ref}
+      id={id}
       type="button"
       aria-expanded={open}
       aria-controls={controls}

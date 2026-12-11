@@ -37,6 +37,9 @@ export type AccessoryCartLine = Extract<CartLine, { kind: "accessory" }>
 export type DeviceCartLine = Extract<CartLine, { kind: "device" }>
 export type ServiceCartLine = Extract<CartLine, { kind: "service" }>
 
+/** A cart line's own button on the page, for moving the keyboard to it. */
+export const cartLineId = (key: string) => `sell-line-${key}`
+
 /** Price source recorded for an authorized transaction-unit (pack) price. */
 export const transactionUnitPriceSource: ResolvedPrice = {
   price: null,

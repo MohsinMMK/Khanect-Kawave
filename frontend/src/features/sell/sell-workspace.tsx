@@ -220,6 +220,22 @@ export function SellWorkspace({
   // Review and Sale complete live in the cart, so it shows through them.
   const cartShown =
     checkoutStep !== 0 || Boolean(postedSale) || (cartOpen ?? wide)
+  // A narrow screen's open cart gets its own band: Items, then "Cart"
+  // (owner direction, 11 Dec 2026).
+  const cartBand = !wide && cartShown && checkoutStep === 0 && !postedSale
+  // The narrow cart's two buttons replace each other: the one that comes
+  // takes the keyboard from the one that left.
+  const cartSwitch = useRef<HTMLButtonElement>(null)
+  const switchPressed = useRef(false)
+  useEffect(() => {
+    if (switchPressed.current && document.activeElement === document.body)
+      cartSwitch.current?.focus({ preventScroll: true })
+    switchPressed.current = false
+  }, [cartBand])
+  const switchCart = (next: boolean) => {
+    switchPressed.current = true
+    setCartOpen(next)
+  }
   const previousSheetView = useRef<number | "posted">(0)
   // The form staff opened to enter an item by hand, or null when the page
   // shows its section (keys, cards, or a form when the shop has neither).
@@ -1183,9 +1199,6 @@ export function SellWorkspace({
     : checkoutStep === 1
       ? "Review sale"
       : "New sale"
-  // A narrow screen's open cart gets its own band: Items, then "Cart"
-  // (owner direction, 11 Dec 2026).
-  const cartBand = !wide && cartShown && checkoutStep === 0 && !postedSale
   const checkoutIcon = postedSale
     ? CheckmarkCircle02Icon
     : checkoutStep === 1
@@ -1536,7 +1549,8 @@ export function SellWorkspace({
         open={open}
         title={cartBand ? "Cart" : checkoutTitle}
         label={checkoutTitle}
-        onItems={cartBand ? () => setCartOpen(false) : undefined}
+        onItems={cartBand ? () => switchCart(false) : undefined}
+        itemsRef={cartSwitch}
         description={postedSale?.doc_number}
         icon={checkoutIcon}
         moreActions={
@@ -1577,10 +1591,11 @@ export function SellWorkspace({
                   it open, so it shows on the sale's first step only. */}
               {checkoutStep === 0 ? (
                 <Toggle
+                  ref={cartSwitch}
                   variant="outline"
                   size="sm"
                   pressed={cartShown}
-                  onPressedChange={setCartOpen}
+                  onPressedChange={switchCart}
                   aria-label={`Cart ${lines.length} ${lines.length === 1 ? "item" : "items"}`}
                 >
                   <HugeiconsIcon

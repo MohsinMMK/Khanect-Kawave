@@ -257,6 +257,9 @@ export function SellSalePanes({
                   defaultSize="22rem"
                   minSize="18rem"
                   maxSize="60%"
+                  // The cart scrolls in its own box, which is a little
+                  // wider than this pane (see CART_SCROLL).
+                  className="overflow-clip!"
                 >
                   <div className="h-full pt-4">{cartPane}</div>
                 </ResizablePanel>

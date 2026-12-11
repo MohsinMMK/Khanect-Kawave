@@ -88,6 +88,12 @@ describe("cartLineFacts", () => {
     expect(facts(line({ discount_amount: "1.00" }))?.choices).toBeUndefined()
   })
 
+  it("never offers a device with its own number as a size", () => {
+    const boxed = cup("boxed", "Boxed", { tracking_mode: "serialized" })
+    const bar = cup("small", "Small", { tracking_mode: "quantity" })
+    expect(facts(line(), { items: [bar, boxed] })?.choices).toBeUndefined()
+  })
+
   it("says where a line is only while the kitchen has it as it stands", () => {
     const status = { tone: "warning", text: "In the kitchen" }
     expect(facts(line(), { sent: [line()], status: "sent" })?.status).toEqual(

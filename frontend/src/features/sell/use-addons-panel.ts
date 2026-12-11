@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { PosQuickKey, OptionGroup } from "@/lib/types"
 
 import type { AddonDraft, CartLineOption } from "./item-options"
+import { cartLineId } from "./sale-lines"
 
 /**
  * An open add-on panel (owner decision, 4 Dec 2026): under a card's row, at
@@ -83,7 +84,12 @@ export function useAddonsPanel() {
       requestAnimationFrame(() => {
         const active = document.activeElement
         if (active && active !== document.body && active.isConnected) return
-        document.getElementById(toggle)?.focus({ preventScroll: true })
+        const chevron = document.getElementById(toggle)
+        // A closed cart line hides its rows: its own button takes over.
+        const target = chevron?.closest("[hidden]")
+          ? document.getElementById(cartLineId(previous?.lineKey ?? ""))
+          : chevron
+        target?.focus({ preventScroll: true })
       })
   }
   function changeAddonDraft(draft: AddonDraft) {

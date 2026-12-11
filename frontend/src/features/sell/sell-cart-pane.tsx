@@ -115,12 +115,14 @@ export function SellCartPane({
     kitchenSent,
   } = saleOrder
   const channelName = saleChannel?.name
+  // A customer no longer in the list still shows as one.
+  const shownCustomer = customerName ?? (partyId ? "Customer" : undefined)
   const title = cartHeaderTitle({
     tableService,
     orderType,
     tableLabel,
     channelName,
-    customerName,
+    customerName: shownCustomer,
   })
   const titleIsCustomer = !tableService
   const headerSubtitle =
@@ -133,16 +135,16 @@ export function SellCartPane({
       guests,
       orderNumber,
       itemCount: lines.length,
-      customerName,
+      customerName: shownCustomer,
       titleIsCustomer,
     })
   // The order and customer choices live in the title's popover (owner
-  // direction, 11 Dec 2026); the popover stays shut while the sale saves.
+  // direction, 11 Dec 2026), and wait while the sale saves.
   const options = (
     <div className="flex min-w-0 flex-col gap-4">
       {tableService ? (
         <SellTableService
-          disabled={tablesLocked}
+          disabled={tablesLocked || checkoutPending}
           orderType={orderType}
           orderTypes={orderTypes}
           onOrderTypeChange={setOrderType}

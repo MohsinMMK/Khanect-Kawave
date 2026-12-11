@@ -62,7 +62,7 @@ function edits(start: CartLine[]) {
     const [lines, setLines] = useState(start)
     const committedLines = useRef(lines)
     committedLines.current = lines
-    const { changeLineItem } = useSaleLineEdits({
+    const { changeLineItem, saveAccessoryEdit } = useSaleLineEdits({
       lines,
       setLines,
       itemEntryRef: useRef(null),
@@ -74,7 +74,7 @@ function edits(start: CartLine[]) {
       itemsById: new Map(items.map((item) => [item.id, item])),
       itemTitles: new Map(items.map(({ id }) => [id, `Americano ${id}`])),
     })
-    return { lines, changeLineItem }
+    return { lines, changeLineItem, saveAccessoryEdit }
   })
 }
 
@@ -143,6 +143,33 @@ describe("changeLineItem", () => {
     expect(message).toBeTruthy()
     expect(lines).toEqual([start])
     expect(resolvePrice).not.toHaveBeenCalled()
+  })
+
+  it("never gives the new size the old size's price", async () => {
+    let small: (price: ReturnType<typeof base>) => void = () => {}
+    vi.mocked(resolvePrice).mockImplementation((_kind, id) =>
+      id === "small"
+        ? new Promise((resolve) => (small = resolve))
+        : Promise.resolve(base("18.00"))
+    )
+    const { result } = edits([line()])
+    let late: Promise<string | null> = Promise.resolve(null)
+    act(() => {
+      late = result.current.saveAccessoryEdit("a", "3", "12.00")
+    })
+    await act(async () => {
+      await result.current.changeLineItem("a", "large")
+    })
+    await act(async () => {
+      small(base("12.00"))
+      await late
+    })
+    expect(await late).toMatch(/item changed/)
+    expect(result.current.lines[0]).toMatchObject({
+      variant_id: "large",
+      unit_price: "18.00",
+      quantity: "2",
+    })
   })
 
   it("leaves the line alone when there is no price to take", async () => {

@@ -36,7 +36,7 @@ export function SellCartHeader({
   subtitle: string
   /** What the title's popover holds. */
   options: ReactNode
-  /** The sale is saving: the popover stays shut. */
+  /** The sale is saving: the title waits. An open popover stays open. */
   optionsDisabled: boolean
   /** The order already went to the kitchen. */
   canReprint: boolean
@@ -49,7 +49,7 @@ export function SellCartHeader({
     <div className="flex min-w-0 items-start justify-between gap-2 ps-1">
       <div className="flex min-w-0 flex-1 flex-col">
         <SectionTitle id="sale-cart-heading" className="min-w-0">
-          <Popover open={open && !optionsDisabled} onOpenChange={setOpen}>
+          <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger
               render={
                 <Button

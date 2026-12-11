@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import type { ReactNode, Ref } from "react"
 import { createPortal } from "react-dom"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
@@ -33,6 +33,7 @@ export function SellPageSurface({
   pending = false,
   label,
   onItems,
+  itemsRef,
   children,
 }: {
   open: boolean
@@ -44,6 +45,7 @@ export function SellPageSurface({
    * start, the title centred, and no other actions. Pressing Items runs this.
    */
   onItems?: () => void
+  itemsRef?: Ref<HTMLButtonElement>
   description?: ReactNode
   icon: IconSvgElement
   actions?: ReactNode
@@ -79,6 +81,7 @@ export function SellPageSurface({
         leading={
           onItems ? (
             <Button
+              ref={itemsRef}
               type="button"
               variant="ghost"
               size="header-action"
