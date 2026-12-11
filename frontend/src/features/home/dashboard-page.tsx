@@ -1,115 +1,179 @@
-import type { ReactNode } from "react"
-import { DashboardCircleIcon } from "@hugeicons/core-free-icons"
-import { keepPreviousData, useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
-
-import { hourLabel } from "@/components/charts/chart-format"
-import { HourColumns } from "@/components/charts/hour-columns"
-import { RankedBars } from "@/components/charts/ranked-bars"
-import { AmountFigure } from "@/components/money-text"
-import { Button, buttonVariants } from "@/components/ui/button"
-import { RecordPanel } from "@/components/ui/record-panel"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { SectionTitle } from "@/components/workspace-heading"
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import { useCallback, useMemo, useState } from "react"
 import {
-  DASHBOARD_PERIODS,
-  type DashboardPeriod,
-} from "@/features/home/dashboard-period"
-import { presetDates } from "@/features/reports/report-period"
-import { fetchOperationalReport } from "@/lib/api"
+  ArrowDown01Icon,
+  Copy01Icon,
+  DashboardSquare01Icon,
+  Delete02Icon,
+  InformationCircleIcon,
+  PencilEdit02Icon,
+  PlusSignIcon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+
+import { MenuNameField } from "@/components/database/database-column-menu"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs"
+import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { useAuth } from "@/lib/auth"
 import { useT } from "@/lib/i18n/i18n"
-import { divideMoney, formatMoney, sumMoney, zeroMoney } from "@/lib/money"
-import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
-import type { OperationalReportKind, OperationalReportRow } from "@/lib/types"
-import { useBusinessToday } from "@/lib/use-business-today"
+import { toast } from "@/lib/toast"
 
-const PERIOD_LABELS = {
-  today: "dashboard.period.today",
-  "last-7": "dashboard.period.last7",
-  "last-30": "dashboard.period.last30",
-} as const
-
-/** How many rows a ranked list shows before pointing to Reports. */
-const RANKED_ROWS = 8
-
-const countFormat = new Intl.NumberFormat("en-GB")
-
-/** A row's net sales as a number, for bar lengths only (figures stay exact). */
-function netValue(row: OperationalReportRow) {
-  return Number(row.net_sales ?? 0) || 0
-}
-
-/** One sales summary for the period; the previous one stays while it reloads. */
-function useSalesSummary(
-  kind: OperationalReportKind,
-  dates: { from: string; to: string } | null,
-  enabled = true
-) {
-  return useQuery({
-    queryKey: keys.operationalReport(kind, {
-      from_date: dates?.from ?? "",
-      to_date: dates?.to ?? "",
-      view: "dashboard",
-    }),
-    queryFn: () =>
-      fetchOperationalReport(kind, {
-        from_date: dates?.from,
-        to_date: dates?.to,
-      }),
-    enabled: enabled && dates !== null,
-    placeholderData: keepPreviousData,
-  })
-}
+import { AddCardSheet } from "./dashboard-add-card"
+import { cardAllowed, type CardDefinition } from "./dashboard-catalogue"
+import { DashboardGrid } from "./dashboard-grid"
+import {
+  DASHBOARD_MAX_CARDS,
+  DASHBOARD_MAX_COUNT,
+  DASHBOARD_NAME_MAX_CHARS,
+  addCard,
+  clipDashboardName,
+  newId,
+  type Dashboard,
+  type DashboardCardKind,
+} from "./dashboard-layout"
+import { useDashboards } from "./use-dashboards"
 
 /**
- * The Dashboard in Home (owner direction, 5 Dec 2026): the period's sales at
- * a glance from the operational reports, with no figures of its own. Net
- * sales, the sale count and the average sale lead; then sales by hour of
- * day, the top items, sections and, with delivery partners, channels. Cost
- * and margin stay in Reports. The period lives in the URL.
+ * The Dashboard in Home (owner-approved design, 12 Dec 2026): tabs of
+ * dashboards (Overview, Sales, Stock and Money to start), each a grid of
+ * figure, chart and list cards the person arranges. Edit cards shows each
+ * card's bar; Add card opens the card sheet. Layouts are the person's own
+ * and are kept with their saved views. The open tab lives in the URL.
  */
 export function DashboardPage({
-  period,
-  onPeriodChange,
+  dashboardId,
+  onDashboardChange,
 }: {
-  period: DashboardPeriod
-  onPeriodChange: (period: DashboardPeriod) => void
+  dashboardId: string | undefined
+  onDashboardChange: (id: string | undefined) => void
 }) {
   const t = useT()
-  const today = useBusinessToday()
-  const dates = today ? presetDates(period, today) : null
-  const hours = useSalesSummary("sales_by_hour", dates)
-  const items = useSalesSummary("sales_by_item", dates)
-  const sections = useSalesSummary("sales_by_section", dates)
-  const channels = useSalesSummary("sales_by_channel", dates)
-  // Who sold what is the owner's and manager's to see.
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
-  const staff = useSalesSummary("sales_by_cashier", dates, books)
-
-  const hourRows = hours.data?.rows ?? []
-  const salesCount = hourRows.reduce(
-    (count, row) => count + (row.sales_count ?? 0),
-    0
+  const allowed = useCallback(
+    (kind: DashboardCardKind) => cardAllowed(kind, books),
+    [books]
   )
-  const netSales = hourRows.length
-    ? sumMoney(hourRows.map((row) => row.net_sales ?? zeroMoney()))
-    : zeroMoney()
-  const averageSale = divideMoney(netSales, salesCount)
-  const figure = (value: string) =>
-    hours.isPending ? "…" : hours.isError ? "—" : value
+  const scope = `${user?.current_business?.business_id ?? ""}:${user?.id ?? ""}`
+  const { dashboards, loading, loadFailed, saveState, update } = useDashboards(
+    scope,
+    allowed
+  )
+  const [editing, setEditing] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [announcement, setAnnouncement] = useState("")
 
-  const ranked = (rows: readonly OperationalReportRow[]) =>
-    rows.slice(0, RANKED_ROWS).map((row) => ({
-      id: row.id,
-      label: row.label ?? "",
-      value: netValue(row),
-      valueLabel: formatMoney(row.net_sales ?? zeroMoney()),
-    }))
-  const channelRows = channels.data?.rows ?? []
+  const active =
+    dashboards.find((dashboard) => dashboard.id === dashboardId) ??
+    dashboards[0]
+  const onPage = useMemo(
+    () => new Set(active?.cards.map((card) => card.kind) ?? []),
+    [active]
+  )
+
+  const open = (id: string) => {
+    setMenuOpen(false)
+    onDashboardChange(id === dashboards[0]?.id ? undefined : id)
+  }
+
+  const changeActive = (change: (dashboard: Dashboard) => Dashboard) => {
+    if (!active) return
+    update((all) =>
+      all.map((dashboard) =>
+        dashboard.id === active.id ? change(dashboard) : dashboard
+      )
+    )
+  }
+
+  const full = dashboards.length >= DASHBOARD_MAX_COUNT
+  const addDashboard = () => {
+    if (full) return
+    const id = newId("dashboard")
+    update((all) => [
+      ...all,
+      { id, name: t("dashboard.untitled"), layout: "dashboard", cards: [] },
+    ])
+    open(id)
+    setEditing(true)
+  }
+
+  const duplicateDashboard = () => {
+    if (!active || full) return
+    const id = newId("dashboard")
+    const copy: Dashboard = {
+      ...active,
+      id,
+      name: clipDashboardName(t("dashboard.copyName", { name: active.name })),
+      cards: active.cards.map((card) => ({ ...card, id: newId("card") })),
+    }
+    update((all) => {
+      const index = all.findIndex((dashboard) => dashboard.id === active.id)
+      const next = [...all]
+      next.splice(index + 1, 0, copy)
+      return next
+    })
+    open(id)
+  }
+
+  const deleteDashboard = () => {
+    if (!active || dashboards.length < 2) return
+    const removed = active
+    const index = dashboards.indexOf(removed)
+    const neighbour = dashboards[index + 1] ?? dashboards[index - 1]
+    update((all) => all.filter((dashboard) => dashboard.id !== removed.id))
+    if (neighbour) open(neighbour.id)
+    toast(t("dashboard.deleted", { name: removed.name }), {
+      action: {
+        label: t("dashboard.undo"),
+        onClick: () => {
+          update((all) => {
+            if (all.some((dashboard) => dashboard.id === removed.id)) return all
+            const next = [...all]
+            next.splice(Math.min(index, next.length), 0, removed)
+            return next
+          })
+          open(removed.id)
+        },
+      },
+    })
+  }
+
+  const rename = (name: string) => {
+    const clipped = clipDashboardName(name)
+    if (!clipped || !active || clipped === active.name) return
+    changeActive((dashboard) => ({ ...dashboard, name: clipped }))
+  }
+
+  const addFromSheet = (definition: CardDefinition) => {
+    changeActive((dashboard) =>
+      addCard(dashboard, definition.kind, definition.size)
+    )
+    setAnnouncement(t("dashboard.added", { title: t(definition.title) }))
+  }
+
+  const empty = Boolean(active && !active.cards.length)
+  const cardsFull = (active?.cards.length ?? 0) >= DASHBOARD_MAX_CARDS
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -118,210 +182,185 @@ export function DashboardPage({
         role="region"
         aria-label={t("dashboard.region")}
         title={t("nav.dashboard")}
-        titleIcon={DashboardCircleIcon}
+        titleIcon={DashboardSquare01Icon}
+        actions={
+          active && !empty ? (
+            <Button
+              variant="outline"
+              aria-pressed={editing}
+              onClick={() => setEditing((value) => !value)}
+            >
+              <HugeiconsIcon
+                icon={editing ? Tick02Icon : PencilEdit02Icon}
+                aria-hidden="true"
+              />
+              {editing ? t("dashboard.done") : t("dashboard.editCards")}
+            </Button>
+          ) : null
+        }
+        // One primary per screen: an empty dashboard offers Add card in its
+        // empty state instead.
+        primaryAction={
+          active && !empty
+            ? {
+                label: t("dashboard.addCard"),
+                onClick: () => setAdding(true),
+                disabled: cardsFull,
+              }
+            : null
+        }
       />
 
-      <ToggleGroup
-        aria-label={t("dashboard.period")}
-        variant="choice-chip"
-        size="choice-chip"
-        className="flex-wrap justify-start"
-        value={[period]}
-        onValueChange={(next: string[]) => {
-          // Pressing the chosen chip again keeps it.
-          const chosen = DASHBOARD_PERIODS.find((value) => value === next[0])
-          if (chosen) onPeriodChange(chosen)
-        }}
-      >
-        {DASHBOARD_PERIODS.map((value) => (
-          <ToggleGroupItem key={value} value={value}>
-            {t(PERIOD_LABELS[value])}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-
-      <section
-        aria-label={t("dashboard.figures")}
-        aria-busy={hours.isPlaceholderData || undefined}
-        className={`grid gap-3 transition-opacity motion-reduce:transition-none sm:grid-cols-3 ${
-          // A new period's figures are loading: the last ones stay, dimmed,
-          // as the charts do, so they never read as the new period's.
-          hours.isPlaceholderData ? "opacity-60" : ""
-        }`}
-      >
-        <Figure title={t("dashboard.netSales")}>
-          {figure(formatMoney(netSales))}
-        </Figure>
-        <Figure title={t("dashboard.salesCount")}>
-          {figure(countFormat.format(salesCount))}
-        </Figure>
-        <Figure title={t("dashboard.averageSale")}>
-          {figure(averageSale ? formatMoney(averageSale) : "—")}
-        </Figure>
-      </section>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card
-          title={t("dashboard.byHour")}
-          query={hours}
-          empty={!hourRows.length}
-          className="lg:col-span-2"
+      <div className="flex min-w-0 items-center gap-1">
+        <Tabs
+          value={active?.id ?? null}
+          onValueChange={(value: string) => open(value)}
+          className="min-w-0"
         >
-          <HourColumns
-            label={t("dashboard.byHour")}
-            columns={hourRows.map((row) => ({
-              hour: row.hour ?? 0,
-              value: netValue(row),
-              description: t("dashboard.hourValue", {
-                hour: row.label ?? hourLabel(row.hour ?? 0),
-                amount: formatMoney(row.net_sales ?? zeroMoney()),
-                count: countFormat.format(row.sales_count ?? 0),
-              }),
-            }))}
-          />
-        </Card>
-        <RankedCard
-          title={t("dashboard.topItems")}
-          query={items}
-          rows={items.data?.rows ?? []}
-          ranked={ranked}
-        />
-        <RankedCard
-          title={t("dashboard.bySection")}
-          query={sections}
-          rows={sections.data?.rows ?? []}
-          ranked={ranked}
-        />
-        {books ? (
-          <RankedCard
-            title={t("dashboard.byStaff")}
-            query={staff}
-            rows={staff.data?.rows ?? []}
-            ranked={ranked}
-          />
+          <TabsList variant="scroll" aria-label={t("dashboard.tabs")}>
+            {dashboards.map((dashboard) => (
+              <TabsTab key={dashboard.id} value={dashboard.id}>
+                <bdi className="max-w-40 truncate">{dashboard.name}</bdi>
+              </TabsTab>
+            ))}
+          </TabsList>
+        </Tabs>
+        {active ? (
+          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t("dashboard.tabMenu", { name: active.name })}
+                />
+              }
+            >
+              <HugeiconsIcon icon={ArrowDown01Icon} aria-hidden="true" />
+            </DropdownMenuTrigger>
+            {menuOpen ? (
+              <DropdownMenuContent align="start" width="auto" className="w-60">
+                <MenuNameField
+                  key={active.id}
+                  icon={DashboardSquare01Icon}
+                  defaultValue={active.name}
+                  label={t("dashboard.nameLabel")}
+                  maxLength={DASHBOARD_NAME_MAX_CHARS}
+                  onSave={rename}
+                  onDone={() => setMenuOpen(false)}
+                />
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                  <DropdownMenuItem
+                    disabled={full}
+                    onClick={duplicateDashboard}
+                  >
+                    <HugeiconsIcon icon={Copy01Icon} aria-hidden="true" />
+                    {t("dashboard.duplicate")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    variant="destructive"
+                    disabled={dashboards.length < 2}
+                    onClick={deleteDashboard}
+                  >
+                    <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
+                    {dashboards.length < 2
+                      ? t("dashboard.keepOne")
+                      : t("dashboard.delete")}
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            ) : null}
+          </DropdownMenu>
         ) : null}
-        {/* Channels matter once a sale came through a delivery partner. */}
-        {channelRows.some((row) => row.id !== "channel:") ? (
-          <RankedCard
-            title={t("dashboard.byChannel")}
-            query={channels}
-            rows={channelRows}
-            ranked={ranked}
-          />
-        ) : null}
-      </div>
-    </div>
-  )
-}
-
-/** A headline figure: its name over the amount, on the muted panel. */
-function Figure({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <RecordPanel
-      variant="muted"
-      padding="roomy"
-      spacing="xs"
-      className="flex flex-col"
-    >
-      <p className="text-sm text-muted-foreground">{title}</p>
-      <AmountFigure>{children}</AmountFigure>
-    </RecordPanel>
-  )
-}
-
-type SummaryQuery = ReturnType<typeof useSalesSummary>
-
-/**
- * A chart card: its title, then the chart, the empty line or a retry. While
- * a new period loads, the last chart stays, dimmed, so nothing jumps.
- */
-function Card({
-  title,
-  query,
-  empty,
-  className,
-  children,
-}: {
-  title: string
-  query: SummaryQuery
-  empty: boolean
-  className?: string
-  children: ReactNode
-}) {
-  const t = useT()
-  return (
-    <RecordPanel
-      render={<section aria-label={title} />}
-      variant="muted"
-      padding="roomy"
-      spacing="default"
-      className={`flex flex-col ${className ?? ""}`}
-    >
-      <SectionTitle level={2} size="sm">
-        {title}
-      </SectionTitle>
-      {query.isError ? (
-        <div className="flex flex-col items-start gap-2 text-sm text-muted-foreground">
-          <p>{t("dashboard.unavailable")}</p>
-          <Button
-            variant="link"
-            size="text-link"
-            onClick={() => void query.refetch()}
-          >
-            {t("dashboard.retry")}
-          </Button>
-        </div>
-      ) : query.isPending ? (
-        <p className="text-sm text-muted-foreground">…</p>
-      ) : empty ? (
-        <p className="text-sm text-muted-foreground">{t("dashboard.empty")}</p>
-      ) : (
-        <div
-          aria-busy={query.isPlaceholderData || undefined}
-          className={
-            query.isPlaceholderData
-              ? "opacity-60 transition-opacity motion-reduce:transition-none"
-              : "transition-opacity motion-reduce:transition-none"
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={full}
+          title={
+            full
+              ? t("dashboard.limitDashboards", {
+                  count: String(DASHBOARD_MAX_COUNT),
+                })
+              : undefined
           }
+          onClick={addDashboard}
         >
-          {children}
-        </div>
-      )}
-    </RecordPanel>
-  )
-}
+          <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
+          {t("dashboard.addDashboard")}
+        </Button>
+      </div>
 
-/** A card of ranked bars, its first rows, and a link to the rest in Reports. */
-function RankedCard({
-  title,
-  query,
-  rows,
-  ranked,
-}: {
-  title: string
-  query: SummaryQuery
-  rows: readonly OperationalReportRow[]
-  ranked: (
-    rows: readonly OperationalReportRow[]
-  ) => Parameters<typeof RankedBars>[0]["bars"]
-}) {
-  const t = useT()
-  const hidden = rows.length - RANKED_ROWS
-  return (
-    <Card title={title} query={query} empty={!rows.length}>
-      <RankedBars label={title} bars={ranked(rows)} />
-      {hidden > 0 ? (
-        <Link
-          to="/reports"
-          className={buttonVariants({
-            variant: "link",
-            size: "text-link",
-            className: "mt-3",
-          })}
-        >
-          {t("dashboard.more", { count: countFormat.format(hidden) })}
-        </Link>
+      {editing && !empty ? (
+        <Alert variant="info" role="note">
+          <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
+          <AlertDescription>
+            {t("dashboard.editHint")}{" "}
+            <span className="sr-only">{t("dashboard.editHintKeys")}</span>
+          </AlertDescription>
+        </Alert>
       ) : null}
-    </Card>
+
+      {saveState === "unsaved" ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          {t("dashboard.notSaved")}
+        </p>
+      ) : null}
+      {loadFailed ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          {t("dashboard.loadFailed")}
+        </p>
+      ) : null}
+
+      {loading ? (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4" aria-busy="true">
+          {Array.from({ length: 4 }, (_, index) => (
+            <Skeleton key={index} className="h-24" />
+          ))}
+          <Skeleton className="col-span-2 h-64 md:col-span-4" />
+        </div>
+      ) : active && empty ? (
+        <Empty kind="nothing-yet">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <HugeiconsIcon icon={DashboardSquare01Icon} aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>{t("dashboard.empty.title")}</EmptyTitle>
+            <EmptyDescription>
+              {t("dashboard.empty.description")}
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button onClick={() => setAdding(true)}>
+              <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
+              {t("dashboard.addCard")}
+            </Button>
+          </EmptyContent>
+        </Empty>
+      ) : active ? (
+        <DashboardGrid
+          dashboard={active}
+          editing={editing}
+          onChange={changeActive}
+          onAnnounce={setAnnouncement}
+        />
+      ) : null}
+
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+
+      {active ? (
+        <AddCardSheet
+          open={adding}
+          onOpenChange={setAdding}
+          dashboardName={active.name}
+          allowed={allowed}
+          onPage={onPage}
+          full={cardsFull}
+          onAdd={addFromSheet}
+        />
+      ) : null}
+    </div>
   )
 }
