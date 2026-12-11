@@ -172,6 +172,18 @@
           "estimated_seconds": 3.3
         },
         {
+          "name": "live_tests_agents::agents_are_shaped_by_their_manager_and_chats_stay_with_their_person",
+          "estimated_seconds": 4.5
+        },
+        {
+          "name": "live_tests_agents::job_defaults_apply_where_a_person_has_no_adjustment_of_their_own",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_agents::notification_choices_keep_the_existing_email_switches_in_step",
+          "estimated_seconds": 3.4
+        },
+        {
           "name": "live_tests_settings_data::activity_log_filters_pages_and_counts_days_and_lists_imports",
           "estimated_seconds": 3.4
         },

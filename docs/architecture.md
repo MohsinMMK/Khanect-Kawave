@@ -135,8 +135,8 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (124 files, latest `0135_hotel.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0025_housekeeping_job.sql`).
-- **Next free business number: 0136.** Next free control number: 0026.
+- `backend/migrations/` holds business migrations (125 files, latest `0137_agents_job_defaults_notifications.sql`; 0136 is reserved for the 12 Dec 2026 documents lane). `backend/control_migrations/` holds control-plane migrations (latest `0025_housekeeping_job.sql`).
+- **Next free business number: 0138.** Next free control number: 0026.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - A change that adds a business or control migration also adds a saved shop at the production release, so the [upgrade tests](development.md#upgrade-tests) prove the new migration on a shop with records. An edited applied migration fails those tests.
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
@@ -211,6 +211,7 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | 0133 | Small photos (11 Dec 2026): `product_images.small_bytes` and `small_mime` (both or neither, at most 64 KiB), the copy cards and lists show; photos saved before have none |
 | 0134 (control 0024) | Sealed two-factor secrets (11 Dec 2026): `user_two_factor.secret` and `identity_two_factor.secret` may also hold a sealed value (`v1:…`) |
 | 0135 (control 0025) | Hotel (11 Dec 2026): `shop_settings.capability_rooms` and the `hotel` type; the `housekeeping` job; `rooms`, `stays` and `stay_bills` (the held carts that bill a stay). Working state only: money posts when a bill's held cart becomes an ordinary sale |
+| 0137 | Agents, job defaults, notification choices (12 Dec 2026): `agents`, `agent_settings` (keep days, jobs that may chat), `agent_chats` and `agent_messages` (archived or cleared, never deleted; messages written once); `job_permission_defaults` with its `job_permission_settings` version, and the `staff_permission_adjustments` view sessions read (a person's own rows, then their job's); `user_notification_preferences` gains the per-event `channels`, presets, daily summary, quiet hours and `version`. Nothing financial or stock-related reads them |
 | Control 0010 | External sign-in: `kawave_control.identity_links` (Google subject per identity), `kawave_control.oidc_flows` (single-use sign-in flows, indexed by identity and session for the first-password proof) |
 | Control 0011 | Shop access approval: `kawave_control.businesses` gains `access_status` (existing shops `approved`), hashed access code and approve link, failure lockout and approval time and route |
 | Control 0012 | Account security: nullable `kawave_control.sessions.user_agent`; `kawave_control.identity_two_factor` (one authenticator factor per identity, covering every shop) |

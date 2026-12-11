@@ -6,10 +6,14 @@ export const permissionsAr: Record<keyof typeof permissionsEn, string> = {
   "permissions.group.stock": "المشتريات والمخزون",
   "permissions.group.contacts": "العملاء والموردون",
   "permissions.group.tables": "الجداول",
+  "permissions.group.agents": "المساعدون",
 
   "permissions.sales_document_issue.label": "إتمام المبيعات وتشغيل الصندوق",
   "permissions.sales_document_issue.description":
     "استلام ثمن البيع وإصدار الفواتير وفتح الصندوق وإغلاقه.",
+  "permissions.agents_manage.label": "إدارة المساعدين",
+  "permissions.agents_manage.description":
+    "إضافة المساعدين وتغييرهم وإيقافهم، واختيار من يمكنه التحدث معهم.",
   "permissions.rooms_update.label": "تحديث نظافة الغرف",
   "permissions.rooms_update.description":
     "تحديد الغرف كنظيفة أو غير نظيفة أو خارج الخدمة.",

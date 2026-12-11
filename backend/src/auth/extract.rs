@@ -185,9 +185,9 @@ pub async fn load_user_from_cookie(
         "SELECT s.id, s.csrf_token, u.id, u.username, u.role,
                 (s.last_seen_at <= now() - interval '1 minute') AS touch_due,
                 (s.user_agent IS NULL) AS device_unknown,
-                ARRAY(SELECT o.permission FROM staff_permission_overrides o
+                ARRAY(SELECT o.permission FROM staff_permission_adjustments o
                       WHERE o.user_id = u.id ORDER BY o.permission) AS override_keys,
-                ARRAY(SELECT o.allowed FROM staff_permission_overrides o
+                ARRAY(SELECT o.allowed FROM staff_permission_adjustments o
                       WHERE o.user_id = u.id ORDER BY o.permission) AS override_allowed,
                 business_currency(), business_money_scale(), u.job
          FROM sessions s

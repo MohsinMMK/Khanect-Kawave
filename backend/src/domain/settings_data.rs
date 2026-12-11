@@ -112,7 +112,9 @@ fn shop_date(value: Option<&str>) -> Result<Option<NaiveDate>, AppError> {
 
 /// A page cursor is `<microseconds since 1970>.<event id>` of the last event
 /// on the page before.
-fn parse_cursor(cursor: Option<&str>) -> Result<Option<(DateTime<Utc>, String)>, AppError> {
+pub(crate) fn parse_cursor(
+    cursor: Option<&str>,
+) -> Result<Option<(DateTime<Utc>, String)>, AppError> {
     let Some(cursor) = cursor.filter(|cursor| !cursor.is_empty()) else {
         return Ok(None);
     };
@@ -170,6 +172,7 @@ pub fn activity_summary(action: &str) -> String {
         "agent.archive" => Some("Moved an agent to the trash"),
         "agent.restore" => Some("Restored an agent"),
         "agent_settings.update" => Some("Changed agent settings"),
+        "agent_chats.clear" => Some("Cleared every saved agent chat"),
         _ => None,
     };
     if let Some(known) = known {
@@ -362,7 +365,7 @@ pub struct ImportHistory {
 /// The newest item, customer and supplier imports. A customer import that
 /// only added suppliers is listed as suppliers.
 pub async fn import_history(pool: &PgPool) -> Result<ImportHistory, AppError> {
-    let rows = sqlx::query(concat!(
+    let rows = sqlx::query(
         "SELECT * FROM (
             SELECT md5('catalog:' || c.actor_user_id || ':' || c.idempotency_key) AS id,
                    'items' AS kind, c.created_at AS at, c.actor_user_id,
@@ -387,8 +390,8 @@ pub async fn import_history(pool: &PgPool) -> Result<ImportHistory, AppError> {
             FROM party_import_commits c
          ) i
          ORDER BY i.at DESC, i.id
-         LIMIT $1"
-    ))
+         LIMIT $1",
+    )
     .bind(IMPORT_HISTORY_MAX)
     .fetch_all(pool)
     .await?;
@@ -460,6 +463,12 @@ pub async fn trash(pool: &PgPool) -> Result<Trash, AppError> {
              FROM custom_properties c
              WHERE c.archived_at IS NOT NULL
              ORDER BY c.archived_at DESC, c.id
+             LIMIT $1)
+            UNION ALL
+            (SELECT 'agent', g.id, g.name, g.archived_at, g.archived_by_user_id
+             FROM agents g
+             WHERE g.archived_at IS NOT NULL
+             ORDER BY g.archived_at DESC, g.id
              LIMIT $1)
          ) t
          ORDER BY t.archived_at DESC NULLS LAST, t.kind, t.id",
