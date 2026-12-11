@@ -187,6 +187,10 @@ export const settingsDeviceEn = {
   "settings.capabilities.shopTypeHelp":
     "Choosing a type sets its usual features. Saved changes stay.",
   "settings.capabilities.features": "Features",
+  "settings.capabilities.group.selling": "Selling",
+  "settings.capabilities.group.devices": "Phones and devices",
+  "settings.capabilities.lockedOn": "On for {type}",
+  "settings.capabilities.lockedOff": "Off for {type}",
   "settings.starter.title": "Ready to start",
   "settings.starter.help":
     "Added when setup finishes. Turn off what you don’t want.",

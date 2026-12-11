@@ -1,4 +1,5 @@
 import { useBusinessAction } from "@/lib/use-business-action"
+import { SquareLock02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useId, useRef, useState } from "react"
@@ -24,6 +25,8 @@ import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
 import type { RetailCapabilities, ShopSettings } from "@/lib/types"
 
+import type { MessageKey } from "@/lib/i18n/i18n"
+
 import { useReportSettingsDirty } from "./settings-dirty"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
 import { errorMessage } from "./settings-model"
@@ -36,6 +39,21 @@ import {
   withCapability,
   type ShopTypeChoice,
 } from "./shop-types"
+
+/** The feature switches in the groups of the picture: selling, then phones. */
+const FEATURE_GROUPS: ReadonlyArray<{
+  title: MessageKey
+  keys: ReadonlyArray<keyof RetailCapabilities>
+}> = [
+  {
+    title: "settings.capabilities.group.selling",
+    keys: ["immediate_services", "delivery", "table_service", "rooms"],
+  },
+  {
+    title: "settings.capabilities.group.devices",
+    keys: ["device_identity", "trade_ins", "warranties"],
+  },
+]
 
 /**
  * Settings › Features: the shop type (one choice card per type the server
@@ -216,45 +234,72 @@ export function CapabilitiesSection({
           )}
         </SettingsRow>
       </SettingsGroup>
-      <SettingsGroup
-        title={t("settings.capabilities.features")}
-        note={t("settings.capabilities.note")}
-      >
-        {CAPABILITY_ROWS.map((capability) => {
-          const disabled = frozen || capabilityLocked(chosen, capability.key)
-          const id = `capability-${capability.key}`
-          return (
-            <SettingsRow
-              key={capability.key}
-              label={t(capability.label)}
-              description={t(capability.description)}
-              htmlFor={id}
-              inline
-              disabled={disabled}
-              error={
-                capability.key === "device_identity"
-                  ? validationMessage
-                  : undefined
-              }
-            >
-              {(control) => (
-                <Switch
-                  {...control}
-                  checked={capabilities[capability.key]}
-                  disabled={disabled}
-                  onCheckedChange={(next) => {
-                    setCapabilities((current) =>
-                      withCapability(current, capability.key, next === true)
-                    )
-                    setRequestError(null)
-                    setSaved(false)
-                  }}
-                />
-              )}
-            </SettingsRow>
-          )
-        })}
-      </SettingsGroup>
+      {FEATURE_GROUPS.map((group, index) => (
+        <SettingsGroup
+          key={group.title}
+          title={t(group.title)}
+          note={
+            index === FEATURE_GROUPS.length - 1
+              ? t("settings.capabilities.note")
+              : undefined
+          }
+        >
+          {CAPABILITY_ROWS.filter((capability) =>
+            group.keys.includes(capability.key)
+          ).map((capability) => {
+            const locked = capabilityLocked(chosen, capability.key)
+            const disabled = frozen || locked
+            const id = `capability-${capability.key}`
+            return (
+              <SettingsRow
+                key={capability.key}
+                label={t(capability.label)}
+                description={t(capability.description)}
+                htmlFor={id}
+                inline
+                disabled={disabled}
+                error={
+                  capability.key === "device_identity"
+                    ? validationMessage
+                    : undefined
+                }
+              >
+                {(control) => (
+                  <div className="flex items-center gap-2">
+                    {locked && chosen ? (
+                      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <HugeiconsIcon
+                          icon={SquareLock02Icon}
+                          aria-hidden="true"
+                          className="size-3.5"
+                        />
+                        {t(
+                          capabilities[capability.key]
+                            ? "settings.capabilities.lockedOn"
+                            : "settings.capabilities.lockedOff",
+                          { type: t(chosen.label) }
+                        )}
+                      </span>
+                    ) : null}
+                    <Switch
+                      {...control}
+                      checked={capabilities[capability.key]}
+                      disabled={disabled}
+                      onCheckedChange={(next) => {
+                        setCapabilities((current) =>
+                          withCapability(current, capability.key, next === true)
+                        )
+                        setRequestError(null)
+                        setSaved(false)
+                      }}
+                    />
+                  </div>
+                )}
+              </SettingsRow>
+            )
+          })}
+        </SettingsGroup>
+      ))}
       {saved && !dirty ? (
         <p ref={receiptRef} role="status" tabIndex={-1} className="text-sm">
           {t("settings.capabilities.savedReceipt")}

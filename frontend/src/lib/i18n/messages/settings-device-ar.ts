@@ -180,6 +180,10 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
   "settings.capabilities.shopTypeHelp":
     "اختيار النوع يضبط ميزاته المعتادة، وتبقى التغييرات المحفوظة.",
   "settings.capabilities.features": "الميزات",
+  "settings.capabilities.group.selling": "البيع",
+  "settings.capabilities.group.devices": "الهواتف والأجهزة",
+  "settings.capabilities.lockedOn": "مفعّل لنوع {type}",
+  "settings.capabilities.lockedOff": "متوقف لنوع {type}",
   "settings.starter.title": "جاهز للبدء",
   "settings.starter.help": "تُضاف عند انتهاء الإعداد. أوقف ما لا تريده.",
   "settings.starter.sections": "الفئات",
