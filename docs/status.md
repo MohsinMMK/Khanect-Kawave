@@ -130,7 +130,7 @@ All seven phases are built and wait for one release.
 | ACC-1 | Signing up and then accepting an invite to the same email closes the pending signup, so that email can no longer start its own shop; decide whether a verified invited user may start a shop |
 | POS-1 | Multiple eligible tills: one open till per business is enforced by `cash_sessions_one_open`; decide whether multi-till is in scope |
 | OPS-2 | The automatic deployer's read-only GitHub token stopped working (401) on 15 Nov 2026, before its recorded 2027-10-12 expiry, and was replaced the same day with one GitHub reports no expiry for; if deploys stop with a 401 again, replace it (see [operations](operations.md#automatic-deploys), "Replace the token") |
-| OPS-6 | Before the release that raises the API to 40 connections, confirm production PostgreSQL's `max_connections` is well above that. Also: a missing `/assets/` file is answered with the page (200) instead of 404, and the cache keeps it |
+| OPS-6 | A missing `/assets/` file is answered with the page (200) instead of 404, and the cache keeps it |
 | REV-1 | Card refunds after the card batch was paid out are refused (staff refund as cash or bank). Full fix: signed or netted card payouts so a refund can reduce a later payout, and refunds before payout stop the refunded receipt from being paid out first. Needs a migration |
 | REV-3 | Transfer stock events are stored as `adjustment`, so the Stock history Corrections view still includes transfer legs. Needs a `transfer_id` link or a new event kind (migration plus owner approval) |
 | REV-4 | One purchase cannot hold two batches of the same item: purchase return and reversal match one original line per item. Needs line-level return keys first |
