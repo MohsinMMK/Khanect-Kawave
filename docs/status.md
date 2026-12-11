@@ -72,7 +72,6 @@ Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead s
 
 | Wave | Work |
 | --- | --- |
-| 4.1 | Migration 0132. Till tabs and one Alerts list; one shared register-query helper in place of the per-feature copies |
 | 4.2 | Opening and closing lists, handover note, sales by staff on the Dashboard |
 | 5.1 | Migration 0133. Sales and stock search (PERF-4), small photo versions, Sell item list (PERF-2), request time limit that skips the live stream |
 | 5.2 | Control 0024. Encrypted 2FA secrets with a password check (SEC-1), login limits per address (REV-6) |

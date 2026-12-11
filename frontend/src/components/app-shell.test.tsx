@@ -1799,7 +1799,7 @@ describe("AppShell Money mobile dock", () => {
       const dock = await screen.findByRole("navigation", {
         name: "Money pages",
       })
-      expect(within(dock).getAllByRole("link")).toHaveLength(3)
+      expect(within(dock).getAllByRole("link")).toHaveLength(4)
       expect(
         within(dock).getByRole("link", { name: "Reports" })
       ).toHaveAttribute("href", "/reports")
@@ -1838,7 +1838,7 @@ describe("AppShell Money mobile dock", () => {
       const dock = await screen.findByRole("navigation", {
         name: "Money pages",
       })
-      expect(within(dock).getAllByRole("link")).toHaveLength(2)
+      expect(within(dock).getAllByRole("link")).toHaveLength(3)
       expect(
         within(dock).queryByRole("link", { name: "Accounting" })
       ).toBeNull()

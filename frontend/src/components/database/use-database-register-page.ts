@@ -371,6 +371,20 @@ type DatabaseLoadError = {
   kept?: string
 }
 
+/**
+ * A register shown inside another page (the Till's tabs): that page's title
+ * and icon, and saved views of its own.
+ */
+export type DatabaseRegisterPlace = {
+  title: string
+  icon: IconSvgElement
+  views: { storageKey: string; defaults: readonly DatabaseView[] }
+  /** The page's tabs, inside its `Tabs` root. */
+  titleBand: { view?: ReactNode; actions?: ReactNode }
+  /** The URL fields that choose it, kept by a pinned view. */
+  pin: Record<string, string>
+}
+
 export type DatabaseRegisterDefinition<R, Q = unknown> = {
   /** The page title: "Suppliers" (a section's heading in `section` mode). */
   title: string

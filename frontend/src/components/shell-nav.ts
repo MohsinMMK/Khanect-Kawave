@@ -20,6 +20,7 @@ import {
   ShoppingCart01Icon,
   SmartPhone01Icon,
   Tag01Icon,
+  Wallet01Icon,
   Task01Icon,
   UserGroupIcon,
   UserIcon,
@@ -57,6 +58,7 @@ type AppPath =
   | "/customers"
   | "/suppliers"
   | "/money"
+  | "/till"
   | "/reports"
   | "/warranties"
   | "/accounting"
@@ -290,6 +292,12 @@ export const NAV_PANELS: NavPanel[] = [
     label: "nav.money",
     icon: Money01Icon,
     items: [
+      {
+        to: "/till",
+        label: "nav.till",
+        icon: Wallet01Icon,
+        roles: ALL_ROLES,
+      },
       {
         to: "/money",
         label: "nav.cashPayments",

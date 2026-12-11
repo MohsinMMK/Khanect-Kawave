@@ -6,7 +6,10 @@ import { Calendar03Icon, Invoice01Icon } from "@hugeicons/core-free-icons"
 import { customLanes } from "@/components/database/database-custom-properties"
 import type { DatabaseRowDetail } from "@/components/database/database-model"
 import { DatabaseRegisterPage } from "@/components/database/database-register-page"
-import type { DatabaseRecordSlot } from "@/components/database/use-database-register-page"
+import type {
+  DatabaseRecordSlot,
+  DatabaseRegisterPlace,
+} from "@/components/database/use-database-register-page"
 import { useRegisterRow } from "@/features/sales-documents/use-register-row"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
@@ -109,10 +112,13 @@ function legacyFiltersOf(search: InvoicesSearch) {
 export function InvoicesPage({
   search,
   onSearchChange,
+  place,
 }: {
   search: InvoicesSearch
   /** Writes changed register state to the URL, replacing history. */
   onSearchChange: (patch: Partial<InvoicesSearch>) => void
+  /** Shown as one of another page's tabs (the Till). */
+  place?: DatabaseRegisterPlace
 }) {
   const { user } = useAuth()
   // A `returnFor` link opens the return only for people who may take returns.
@@ -139,6 +145,7 @@ export function InvoicesPage({
           search={search}
           onSearchChange={onSearchChange}
           onStartReturn={startReturn}
+          place={place}
         />
       )}
       <SaleReturnSheet
@@ -157,10 +164,12 @@ function InvoiceRegister({
   search,
   onSearchChange,
   onStartReturn,
+  place,
 }: {
   search: InvoicesSearch
   onSearchChange: (patch: Partial<InvoicesSearch>) => void
   onStartReturn: StartReturn | null
+  place?: DatabaseRegisterPlace
 }) {
   const { user } = useAuth()
   const navigate = useNavigate()
@@ -197,14 +206,17 @@ function InvoiceRegister({
   const nextSteps = {
     openSale: more.openSale,
     // An old `view=grouped` link opens All invoices (see `legacy` below).
-    browseInvoices: () => onSearchChange({ view: "grouped" }),
+    browseInvoices: () =>
+      place
+        ? void navigate({ to: "/invoices" })
+        : onSearchChange({ view: "grouped" }),
   }
 
   return (
     <DatabaseRegisterPage
       definition={{
-        title: "Invoices",
-        icon: Invoice01Icon,
+        title: place?.title ?? "Invoices",
+        icon: place?.icon ?? Invoice01Icon,
         moreLabel: "More invoice actions",
         ...scopes.invoices,
         byView: (shown) =>
@@ -221,6 +233,7 @@ function InvoiceRegister({
         views: {
           storageKey: INVOICE_VIEWS_STORAGE_KEY,
           defaults: DEFAULT_INVOICE_VIEWS,
+          ...place?.views,
           firstGroup: "payment",
         },
         filters,
@@ -264,7 +277,8 @@ function InvoiceRegister({
             shown.filters.type ? { type: shown.filters.type } : {},
         },
       }}
-      url={{ search, onChange: onSearchChange }}
+      url={{ search, onChange: onSearchChange, pin: place?.pin }}
+      titleBand={place?.titleBand}
       legacy={[
         {
           // Views, payment, date, sort and page now live in the views: an

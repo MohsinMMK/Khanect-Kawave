@@ -45,6 +45,7 @@ import { Route as AppSellRouteImport } from './routes/_app/sell'
 import { Route as AppStockMovementsRouteImport } from './routes/_app/stock-movements'
 import { Route as AppStocktakesRouteImport } from './routes/_app/stocktakes'
 import { Route as AppTablesRouteImport } from './routes/_app/tables'
+import { Route as AppTillRouteImport } from './routes/_app/till'
 import { Route as AppTradeInsRouteImport } from './routes/_app/trade-ins'
 import { Route as AppTransfersRouteImport } from './routes/_app/transfers'
 import { Route as AppWarrantiesRouteImport } from './routes/_app/warranties'
@@ -263,6 +264,11 @@ const AppStocktakesRoute = AppStocktakesRouteImport.update({
 const AppTablesRoute = AppTablesRouteImport.update({
   id: '/tables',
   path: '/tables',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTillRoute = AppTillRouteImport.update({
+  id: '/till',
+  path: '/till',
   getParentRoute: () => AppRoute,
 } as any)
 const AppTradeInsRoute = AppTradeInsRouteImport.update({
@@ -503,6 +509,7 @@ export interface FileRoutesByFullPath {
   '/stock-movements': typeof AppStockMovementsRoute
   '/stocktakes': typeof AppStocktakesRoute
   '/tables': typeof AppTablesRoute
+  '/till': typeof AppTillRoute
   '/trade-ins': typeof AppTradeInsRoute
   '/transfers': typeof AppTransfersRoute
   '/warranties': typeof AppWarrantiesRoute
@@ -579,6 +586,7 @@ export interface FileRoutesByTo {
   '/stock-movements': typeof AppStockMovementsRoute
   '/stocktakes': typeof AppStocktakesRoute
   '/tables': typeof AppTablesRoute
+  '/till': typeof AppTillRoute
   '/trade-ins': typeof AppTradeInsRoute
   '/transfers': typeof AppTransfersRoute
   '/warranties': typeof AppWarrantiesRoute
@@ -658,6 +666,7 @@ export interface FileRoutesById {
   '/_app/stock-movements': typeof AppStockMovementsRoute
   '/_app/stocktakes': typeof AppStocktakesRoute
   '/_app/tables': typeof AppTablesRoute
+  '/_app/till': typeof AppTillRoute
   '/_app/trade-ins': typeof AppTradeInsRoute
   '/_app/transfers': typeof AppTransfersRoute
   '/_app/warranties': typeof AppWarrantiesRoute
@@ -737,6 +746,7 @@ export interface FileRouteTypes {
     | '/stock-movements'
     | '/stocktakes'
     | '/tables'
+    | '/till'
     | '/trade-ins'
     | '/transfers'
     | '/warranties'
@@ -813,6 +823,7 @@ export interface FileRouteTypes {
     | '/stock-movements'
     | '/stocktakes'
     | '/tables'
+    | '/till'
     | '/trade-ins'
     | '/transfers'
     | '/warranties'
@@ -891,6 +902,7 @@ export interface FileRouteTypes {
     | '/_app/stock-movements'
     | '/_app/stocktakes'
     | '/_app/tables'
+    | '/_app/till'
     | '/_app/trade-ins'
     | '/_app/transfers'
     | '/_app/warranties'
@@ -1214,6 +1226,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTablesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/till': {
+      id: '/_app/till'
+      path: '/till'
+      fullPath: '/till'
+      preLoaderRoute: typeof AppTillRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/trade-ins': {
       id: '/_app/trade-ins'
       path: '/trade-ins'
@@ -1516,6 +1535,7 @@ interface AppRouteChildren {
   AppStockMovementsRoute: typeof AppStockMovementsRoute
   AppStocktakesRoute: typeof AppStocktakesRoute
   AppTablesRoute: typeof AppTablesRoute
+  AppTillRoute: typeof AppTillRoute
   AppTradeInsRoute: typeof AppTradeInsRoute
   AppTransfersRoute: typeof AppTransfersRoute
   AppWarrantiesRoute: typeof AppWarrantiesRoute
@@ -1557,6 +1577,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppStockMovementsRoute: AppStockMovementsRoute,
   AppStocktakesRoute: AppStocktakesRoute,
   AppTablesRoute: AppTablesRoute,
+  AppTillRoute: AppTillRoute,
   AppTradeInsRoute: AppTradeInsRoute,
   AppTransfersRoute: AppTransfersRoute,
   AppWarrantiesRoute: AppWarrantiesRoute,

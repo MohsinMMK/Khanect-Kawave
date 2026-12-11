@@ -14,6 +14,7 @@ import {
 import type {
   DatabaseLegacyLink,
   DatabaseRegisterDefinition,
+  DatabaseRegisterPlace,
 } from "@/components/database/use-database-register-page"
 import type {
   WorkspaceToolbarMoreAction,
@@ -357,17 +358,19 @@ export function PaymentsRegister({
 }
 
 function expenseDefinition(
-  categoryOptions: readonly DatabaseOption[]
+  categoryOptions: readonly DatabaseOption[],
+  place: DatabaseRegisterPlace | undefined
 ): DatabaseRegisterDefinition<ExpenseRegisterRow, ExpenseQuery> {
   return {
-    title: "Cash & payments",
-    icon: Money01Icon,
+    title: place?.title ?? "Cash & payments",
+    icon: place?.icon ?? Money01Icon,
     moreLabel: "More money actions",
     noun: ["expense", "expenses"],
     label: () => "Expenses",
     views: {
       storageKey: EXPENSE_VIEWS_STORAGE_KEY,
       defaults: DEFAULT_EXPENSE_VIEWS,
+      ...place?.views,
       firstGroup: "status",
     },
     columns: expenseColumns(),
@@ -421,7 +424,11 @@ export function ExpensesRegister({
   titleBand,
   primaryAction,
   moreActions,
-}: RegisterProps) {
+  place,
+}: RegisterProps & {
+  /** Shown as one of another page's tabs (the Till). */
+  place?: DatabaseRegisterPlace
+}) {
   const categories = useQuery({
     queryKey: keys.expenseCategories,
     queryFn: () => fetchExpenseCategories(true),
@@ -434,8 +441,8 @@ export function ExpensesRegister({
     [categories.data]
   )
   const definition = useMemo(
-    () => expenseDefinition(categoryOptions),
-    [categoryOptions]
+    () => expenseDefinition(categoryOptions, place),
+    [categoryOptions, place]
   )
   return (
     <DatabaseRegisterPage
@@ -444,7 +451,7 @@ export function ExpensesRegister({
         search,
         onChange: onSearchChange,
         onPush: onSearchPush,
-        pin: { view: "expenses" },
+        pin: place?.pin ?? { view: "expenses" },
       }}
       legacy={EXPENSE_LEGACY}
       titleBand={titleBand}

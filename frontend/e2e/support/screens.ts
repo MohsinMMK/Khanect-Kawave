@@ -15,6 +15,7 @@ export const screens: ReadonlyArray<readonly [path: string, title: string]> = [
   ["/adjustments", "Stock corrections"],
   ["/transfers", "Transfers"],
   ["/stock-movements", "Stock history"],
+  ["/till", "Till"],
   ["/money", "Cash & payments"],
   ["/accounting", "Accounting"],
   ["/reports", "Reports"],
