@@ -260,7 +260,7 @@ export function LineCardActionRow({
       data-slot="line-card-row"
       className={cn(
         rowClassName,
-        "rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-64",
+        "outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-64",
         className
       )}
       {...props}

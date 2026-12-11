@@ -139,7 +139,7 @@ export function SellCartPane({
   // The order and customer choices live in the title's popover (owner
   // direction, 11 Dec 2026); the popover stays shut while the sale saves.
   const options = (
-    <>
+    <div className="flex min-w-0 flex-col gap-4">
       {tableService ? (
         <SellTableService
           disabled={tablesLocked}
@@ -180,7 +180,7 @@ export function SellCartPane({
           </Button>
         ) : null}
       </div>
-    </>
+    </div>
   )
   return (
     <div className="flex min-w-0 flex-col gap-4">
