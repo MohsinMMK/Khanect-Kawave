@@ -6,10 +6,10 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | release built from `f35af3a`, with the application last changed in `5f6dcc1` (10 December 2026; migration-free, installed by the [automatic deployer](operations.md#automatic-deploys)), built by GitHub Actions "Verify and package main" on GitHub-hosted runners. The last [manual release](operations.md#manual-release) was `d85b811` (3 December 2026) with the [production upgrade](operations.md#production-upgrade) of both ready shops to migration 0126 |
+| Source | release built from `4dc0d57` (11 December 2026), built by GitHub Actions "Verify and package main" on GitHub-hosted runners (run 48734061220). Installed as a [manual release](operations.md#manual-release) in `20261211-main-4dc0d57`, with the [production upgrade](operations.md#production-upgrade) of both ready shops to migration 0135 |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within a few minutes of CI finishing |
 | URL | <https://kawave.khanect.com> |
-| Latest business migration | `0126_cafe_review_fixes` (control plane at `0022_no_country_default`) |
+| Latest business migration | `0135_hotel` (control plane at `0025_housekeeping_job`) |
 | Registration, email, outbound document delivery | Sign-up with email and with Google is open (`KHANECT_REGISTRATION_ENABLED=true`); lifecycle email goes through Resend from `no-reply@khanect.com` (khanect.com verified in Resend, Tokyo region); outbound document delivery is closed. New shops wait for approval: each one emails the approver, and the Console is on |
 | Google sign-in, shop access approver | Google sign-in is on and the Google app is published (In production, basic sign-in scopes only). `KHANECT_CONSOLE_TOTP_KEY` and `KHANECT_ACCESS_APPROVER_EMAIL` are set in `/etc/khanect/kawave.env`, so the Console is on with its own accounts and each new shop emails the approver; the owner's Console account is active with an authenticator; `khanect-shop-access approve BUSINESS_ID` on the VPS stays the backup ([operations](operations.md)) |
 | Production data | No real shop data yet; authenticated production workflows not exercised |
@@ -70,7 +70,7 @@ Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead s
 - **After each phase:** full verify; whole journey in the browser at desktop and phone size; security review and a full read against production; with a migration, the saved-shop upgrade test; then stop for the owner to decide on a push.
 - **Always:** lists on `DatabaseRegisterPage`, shared record sheet and page, coss controls; money and stock actions wait for the server; new facts go in new tables; each new route has a test that one shop cannot read another's.
 
-All seven phases are built and wait for one release.
+All seven phases are built and released.
 
 ### Needs an owner decision
 
@@ -212,6 +212,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
+| 2026-12-11 | `4dc0d57` | 0127–0135 (control 0023–0025) | The app fits the kind of business: types with starter setup (café, clothing and hotel are new), Your shops, staff jobs, shared orders with the Tables page and live kitchen, product options and exchanges, Till tabs and daily lists, hotel rooms, stays and guest bills, faster search, small photos, sealed two-factor secrets and tighter sign-in limits. Production PostgreSQL now allows 100 connections. Manual release after an upgrade rehearsal on a copy; artifact SHA-256 `17616b69…219d1d12`; pre- and post-release backups both restored identical. |
 | 2026-12-10 | `f35af3a` | none | Same application source as `5f6dcc1`. CI runs the database tests on four runners and the frontend tests on three, side by side, with every test and gate kept: 8 min 24 s in CI and about 10 min 20 s from push to live, limited by the optimized release build (7 min 42 s). The connection footprint test no longer counts its own connections. Installed by automatic deploy. |
 | 2026-12-10 | `5f6dcc1` | none | The Sell page's code split into smaller files with nothing changed on screen (entry forms, scan fields, checkout sections, dialogs, table service and the drafts' hooks), and Payment shows Checking total… with no split, payment or Complete sale until the price preview matches the changed cart, so a fast split no longer uses the old total (SELL-3). Installed by automatic deploy. |
 | 2026-12-09 | `ff7ac20` | none | Deployer refinements (OPS-5): the automatic deployer checks every minute with a silent idle check and error backoff, holds a 30-second stability window before a switch counts as deployed, under a hard readiness deadline, writes its records atomically and logs `key=value` facts with journal priorities. Scripts and docs only, but CI rebuilt the four Rust binaries with different bytes, so the previous deployer installed it as release `20261209-main-ff7ac20` (API restart, ready and public checks healthy); the new deployer was then reinstalled on the VPS. |
