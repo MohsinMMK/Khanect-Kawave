@@ -130,12 +130,8 @@ export function DocumentCanvasPage({
             {canvas}
           </TabsContent>
           {phoneTabs.map((tab) => (
-            <TabsContent
-              key={tab.value}
-              value={tab.value}
-              className="mt-0 px-4 py-4"
-            >
-              {tab.content}
+            <TabsContent key={tab.value} value={tab.value} className="mt-0">
+              <div className="px-4 py-4">{tab.content}</div>
             </TabsContent>
           ))}
         </Tabs>
