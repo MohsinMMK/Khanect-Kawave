@@ -539,10 +539,16 @@ function CartLineCard({
 
   // A saved change (here, a price confirmation or a new customer's price)
   // shows in the fields unless a change of the seller's is still on its way.
-  const [seen, setSeen] = useState(saved)
-  if (seen.quantity !== saved.quantity || seen.price !== saved.price) {
-    setSeen(saved)
-    if (!changePending) setDraftState(saved)
+  // Another size shows its own at once: what was typed was for the old one.
+  const item = line.kind === "accessory" ? line.variant_id : ""
+  const [seen, setSeen] = useState({ ...saved, item })
+  if (
+    seen.quantity !== saved.quantity ||
+    seen.price !== saved.price ||
+    seen.item !== item
+  ) {
+    setSeen({ ...saved, item })
+    if (!changePending || seen.item !== item) setDraftState(saved)
   }
   // Handlers set the ref at once through setDraft; this catches the reset above.
   useLayoutEffect(() => {
@@ -771,6 +777,8 @@ function CartLineCard({
               readOnly={changing}
               onChange={(variantId) => {
                 if (!onChangeItem || variantId === choice.value) return
+                // Anything still waiting to save was typed for this size.
+                restore()
                 setChanging(true)
                 setChangeError(null)
                 void onChangeItem(line.key, variantId)

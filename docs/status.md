@@ -183,6 +183,7 @@ All seven phases are built and released.
 | MON-3 | Split `MoneyWorkspace` (about 2,360 lines) into one component per task |
 | CAT-5 | Split `catalog-workspace.tsx` per register (filters, columns, download) behind one URL model |
 | SELL-1 | The New sale device finder needs partial IMEI/serial search: `/api/devices/page` matches `imei` and `serial` exactly (see BE-13, FU-03) |
+| SELL-2 | A line added to a sent order, then saved by a Complete sale that failed, reads In the kitchen after a reload: `kitchenSent` is the order as last saved, not as last ticketed |
 | EDT-1 | One shared document editor shell for New invoice and quote editing (header, More details latch, draft handoff, conflict dialog, autosave flush), from the two copies in `invoice-editor-page.tsx` and `quote-editor-page.tsx` |
 | FE-1 | Frontend shared pieces: workspaces repeat the `?create=true` request guard (a `useDeferredRequest(ready, run)` hook once each area accepts the rerun change); ⌘K handlers repeat per page; `useBusinessToday` does not read the business date again after midnight while a screen stays open; report presets are fetched twice when a report opens |
 | DEV-1 | Opening-balance device intake still creates a new device for a phone the shop had before; purchases already reuse it ([policy](policies.md#devices-and-warranties)). Give opening balances the same matching |

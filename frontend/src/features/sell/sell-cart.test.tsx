@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 
@@ -574,6 +574,86 @@ describe("SellCart line card", () => {
     await user.click(await screen.findByRole("option", { name: "Large" }))
     await waitFor(() => expect(change).toHaveBeenCalledWith("line-1", "v-2"))
     expect(await screen.findByText("That size is sold out")).toBeVisible()
+  })
+
+  it("drops an amount on its way for the old size when the size changes", async () => {
+    let finishSave: (message: string | null) => void = () => {}
+    let finishChange: () => void = () => {}
+    const save = vi.fn(
+      () => new Promise<string | null>((resolve) => (finishSave = resolve))
+    )
+    function SizeHarness() {
+      const [line, setLine] = useState(accessoryLine())
+      return (
+        <SellCart
+          lines={[line]}
+          lineAmount={amount}
+          onRemove={() => {}}
+          onConfirm={() => {}}
+          onSaveAccessory={save}
+          onSaveService={async () => null}
+          onSaveDevice={async () => null}
+          facts={
+            new Map<string, CartLineFacts>([
+              [
+                "line-1",
+                {
+                  choices: [
+                    {
+                      name: "Size",
+                      value:
+                        line.kind === "accessory" ? line.variant_id : "v-1",
+                      options: [
+                        { value: "v-1", label: "Small" },
+                        { value: "v-2", label: "Large" },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            ])
+          }
+          onChangeItem={(_key, variantId) =>
+            new Promise((resolve) => {
+              finishChange = () => {
+                setLine(
+                  accessoryLine({ variant_id: variantId, unit_price: "30.00" })
+                )
+                resolve(null)
+              }
+            })
+          }
+        />
+      )
+    }
+    render(<SizeHarness />)
+    const user = userEvent.setup()
+    await openLine(user, "CASE Case")
+    const quantity = screen.getByLabelText("Quantity for CASE Case")
+    const price = screen.getByLabelText("Unit price for CASE Case")
+    await user.clear(quantity)
+    await user.type(quantity, "2{Enter}")
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    // One more, waiting behind the first.
+    await user.clear(quantity)
+    await user.type(quantity, "3{Enter}")
+
+    await user.click(
+      screen.getByRole("combobox", { name: "Size of CASE Case" })
+    )
+    await user.click(await screen.findByRole("option", { name: "Large" }))
+    await waitFor(() => expect(quantity).toBeDisabled())
+    expect(price).toBeDisabled()
+
+    await act(async () => finishChange())
+    expect(price).toHaveValue("30.00")
+    expect(quantity).toHaveValue("1")
+    await act(async () => finishSave("The item changed."))
+    // Nothing typed for Small is saved on Large, now or on the next blur.
+    await user.click(price)
+    await user.tab()
+    expect(price).toHaveValue("30.00")
+    expect(save).toHaveBeenCalledTimes(1)
   })
 
   it("shows the warranty row on devices only, with a hint for several devices", async () => {
