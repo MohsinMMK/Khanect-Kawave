@@ -55,6 +55,7 @@ import {
   type InvoiceTab,
 } from "./invoice-register-tabs"
 import { InvoiceLinesDetail } from "./invoice-row-details"
+import { NewInvoiceDialog } from "./new-invoice-dialog"
 import { invoicePaymentFilters, type InvoicesSearch } from "./invoice-search"
 import type { StartReturn } from "./invoice-actions"
 import { SaleReturnSheet } from "./sale-return-sheet"
@@ -140,6 +141,10 @@ export function InvoicesPage({
   const drafts = search.view === "drafts"
   const tab: InvoiceTab = drafts ? "drafts" : (search.status ?? "all")
   const counts = useInvoiceTabCounts(search.q ?? "", !place)
+  // On its own page New opens the three-step New invoice; a Till tab
+  // goes straight to the editor.
+  const [newOpen, setNewOpen] = useState(false)
+  const onNew = place ? undefined : () => setNewOpen(true)
   const summary = place
     ? undefined
     : {
@@ -168,7 +173,7 @@ export function InvoicesPage({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {drafts ? (
-        <InvoiceDraftsList summary={summary} />
+        <InvoiceDraftsList summary={summary} onNew={onNew} />
       ) : (
         <InvoiceRegister
           search={search}
@@ -176,7 +181,11 @@ export function InvoicesPage({
           onStartReturn={startReturn}
           place={place}
           summary={summary}
+          onNew={onNew}
         />
+      )}
+      {place ? null : (
+        <NewInvoiceDialog open={newOpen} onOpenChange={setNewOpen} />
       )}
       <SaleReturnSheet
         originalId={canReturn ? search.returnFor : undefined}
@@ -196,12 +205,15 @@ function InvoiceRegister({
   onStartReturn,
   place,
   summary,
+  onNew,
 }: {
   search: InvoicesSearch
   onSearchChange: (patch: Partial<InvoicesSearch>) => void
   onStartReturn: StartReturn | null
   place?: DatabaseRegisterPlace
   summary?: InvoiceRegisterSummary
+  /** New invoice, when the page opens its own (New invoice dialog). */
+  onNew?: () => void
 }) {
   const { user } = useAuth()
   const navigate = useNavigate()
@@ -368,7 +380,7 @@ function InvoiceRegister({
       newRecord={{
         allowed: true,
         label: "New invoice",
-        start: () => void navigate(newInvoiceLink()),
+        start: onNew ?? (() => void navigate(newInvoiceLink())),
         inLanes: false,
         saved: "Invoice saved.",
       }}

@@ -153,6 +153,16 @@ const SALES_SUMMARY = {
   paid: { count: 1, amount: "100.00" },
 }
 
+const CUSTOMERS = [
+  {
+    id: "cust1",
+    display_name: "Maya Stores",
+    is_customer: true,
+    is_supplier: false,
+    is_active: true,
+  },
+]
+
 const weekly = (amounts: string[]) =>
   amounts.map((amount, index) => ({
     period_end: `2026-10-0${index + 1}`,
@@ -205,6 +215,7 @@ function stubRegister({
   salesSummary = () => json(SALES_SUMMARY),
   holdPage,
   summary = false,
+  sources,
 }: {
   sales?: DocumentSummary[]
   returns?: DocumentSummary[]
@@ -213,6 +224,8 @@ function stubRegister({
   holdPage?: (sort: string | null) => Promise<void> | undefined
   /** The server has the figures, counts and totals (else they are 404). */
   summary?: boolean
+  /** The customer's invoice sources; without them the server answers 404. */
+  sources?: unknown
 } = {}) {
   const pageRequests: PageRequest[] = []
   const summaryRequests: URL[] = []
@@ -293,7 +306,9 @@ function stubRegister({
           balances: [],
           allocation_detail_availability: "available",
         })
-      if (url.endsWith("/api/parties")) return json([])
+      if (url.endsWith("/api/parties")) return json(CUSTOMERS)
+      if (url.endsWith("/invoice-sources"))
+        return sources ? json(sources) : missing()
       if (url.includes("/api/invoice-drafts/page"))
         return json({
           items: [
@@ -403,12 +418,25 @@ function renderInvoices(path = "/invoices") {
     path: "/customers",
     component: () => <p>Party page</p>,
   })
+  const customerRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/customers/$customerId",
+    component: () => <p>Customer page</p>,
+  })
+  const newInvoiceRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/invoices/new",
+    validateSearch: (search: Record<string, unknown>) => search,
+    component: () => <p>Invoice editor</p>,
+  })
   const router = createRouter({
     routeTree: rootRoute.addChildren([
       invoicesRoute,
       documentRoute,
       draftRoute,
       partyRoute,
+      customerRoute,
+      newInvoiceRoute,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   })
@@ -822,6 +850,89 @@ describe("InvoicesPage", () => {
     ).toBeInTheDocument()
     await user.click(screen.getByRole("tab", { name: "All 238" }))
     await waitFor(() => expect(router.state.location.search).toEqual({}))
+  })
+
+  it("starts a blank invoice from a few words through the three New invoice steps", async () => {
+    stubRegister()
+    const user = userEvent.setup()
+    const { router } = renderInvoices()
+    await screen.findByRole("button", { name: "Open SI-4, QA Customer" })
+    await user.click(screen.getByRole("button", { name: "New invoice" }))
+    const dialog = await screen.findByRole("dialog", {
+      name: "What's this invoice for?",
+    })
+    expect(within(dialog).getByRole("progressbar")).toHaveAttribute(
+      "aria-valuetext",
+      "Step 1 of 3"
+    )
+    const next = within(dialog).getByRole("button", { name: "Next" })
+    expect(next).toBeDisabled()
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Describe it" }),
+      "Shop fit-out"
+    )
+    await user.click(next)
+    expect(
+      await screen.findByRole("dialog", { name: "Who is it for?" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Next" }))
+    const last = await screen.findByRole("dialog", {
+      name: "How should it start?",
+    })
+    // No customer: only a blank invoice.
+    expect(within(last).getAllByRole("radio")).toHaveLength(1)
+    expect(
+      within(last).getByRole("radio", { name: /Blank invoice/ })
+    ).toBeChecked()
+    await user.click(within(last).getByRole("button", { name: "Open invoice" }))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/invoices/new")
+    )
+    expect(router.state.location.search).toEqual({ memo: "Shop fit-out" })
+  })
+
+  it("offers the customer's approved quotes and their sales on account, or only a blank invoice without the server", async () => {
+    stubRegister({
+      sources: {
+        approved_quotes: [
+          {
+            work_item_id: "quote-9",
+            number: "QT-000009",
+            revision_number: 2,
+            total: "4200.00",
+            approved_at: null,
+          },
+        ],
+        unpaid_counter_sales: { count: 2, total: "300.00" },
+      },
+    })
+    const user = userEvent.setup()
+    renderInvoices()
+    await screen.findByRole("button", { name: "Open SI-4, QA Customer" })
+    await user.click(screen.getByRole("button", { name: "New invoice" }))
+    const dialog = await screen.findByRole("dialog", {
+      name: "What's this invoice for?",
+    })
+    await user.type(
+      within(dialog).getByRole("combobox", { name: "Customer" }),
+      "Maya"
+    )
+    await user.click(await screen.findByRole("option", { name: /Maya Stores/ }))
+    await user.click(within(dialog).getByRole("button", { name: "Next" }))
+    // With a customer and no words, the customer step is skipped.
+    const last = await screen.findByRole("dialog", {
+      name: "How should it start?",
+    })
+    expect(
+      await within(last).findByRole("radio", {
+        name: /From quote QT-000009 v2/,
+      })
+    ).toBeInTheDocument()
+    expect(last).toHaveTextContent("2 sales are on the account (QAR 300.00).")
+    expect(
+      within(last).getByRole("link", { name: "See them on the customer" })
+    ).toHaveAttribute("href", "/customers/cust1")
+    expect(within(last).queryByRole("radio", { name: /Repairs/ })).toBeNull()
   })
 
   it("shows a board lane per payment state and takes payment when an owed card moves to Paid", async () => {

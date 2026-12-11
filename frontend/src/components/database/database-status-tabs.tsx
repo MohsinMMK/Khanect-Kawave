@@ -48,7 +48,7 @@ export function StatusTabs({
         role="tablist"
         aria-label={label}
         data-slot="database-status-tabs"
-        className="items-center gap-0.5"
+        className="items-center"
       >
         {tabs.map((tab) => {
           const active = tab.value === value
