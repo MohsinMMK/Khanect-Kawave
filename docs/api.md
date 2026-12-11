@@ -999,7 +999,7 @@ Tables and kitchen (café step P3, migration 0121):
 | GET | `/api/housekeeping` | Rooms with `housekeeping`, `occupied`, `leaving_today` and `arriving_today`; no guest or amount |
 | PUT | `/api/housekeeping/{id}` | `rooms_update`; `{status: clean\|dirty\|out_of_use}` |
 | GET | `/api/stays?from=&to=` | `{today, stays}`: stays touching those dates, guests in house, and departed guests with an open bill |
-| POST | `/api/stays` | `{id?, room_id, party_id, arrives_on, departs_on, nightly_rate, guests, nationality?, note?}` → 204; a room taken on those nights → `409`. `id` makes a retry safe |
+| POST | `/api/stays` | `{id, room_id, party_id, arrives_on, departs_on, nightly_rate, guests, nationality?, note?}` → 204; a room taken on those nights → `409`. `id` is the caller's own new UUID, so a retry never books twice |
 | PUT | `/api/stays/{id}` | Same body with `expected_version` → 204 |
 | POST | `/api/stays/{id}/move` | `{expected_version, to: check_in\|check_out\|cancel\|no_show, charge?: stayed\|booked}` → `{held_cart_id}`, the bill to complete in Sell |
 | POST | `/api/stays/{id}/bill` | `{through: today\|departure}` → `{held_cart_id}`: puts the unbilled nights on the guest's one open held cart |

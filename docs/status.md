@@ -6,7 +6,7 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | release built from `4dc0d57` (11 December 2026), built by GitHub Actions "Verify and package main" on GitHub-hosted runners (run 48734061220). Installed as a [manual release](operations.md#manual-release) in `20261211-main-4dc0d57`, with the [production upgrade](operations.md#production-upgrade) of both ready shops to migration 0135 |
+| Source | release built from `e8e1694` (11 December 2026), built by GitHub Actions "Verify and package main" on GitHub-hosted runners (run 48756703257). Installed by [automatic deploy](operations.md#automatic-deploys) in `20261211-main-e8e1694` |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within a few minutes of CI finishing |
 | URL | <https://kawave.khanect.com> |
 | Latest business migration | `0135_hotel` (control plane at `0025_housekeeping_job`) |
@@ -212,6 +212,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
+| 2026-12-11 | `e8e1694` | none | An email link can be opened again at once and says what to do after a reload, hotel setup asks for an optional price per night, and an empty customer list says to type a name. Installed by automatic deploy. |
 | 2026-12-11 | `4dc0d57` | 0127–0135 (control 0023–0025) | The app fits the kind of business: types with starter setup (café, clothing and hotel are new), Your shops, staff jobs, shared orders with the Tables page and live kitchen, product options and exchanges, Till tabs and daily lists, hotel rooms, stays and guest bills, faster search, small photos, sealed two-factor secrets and tighter sign-in limits. Production PostgreSQL now allows 100 connections. Manual release after an upgrade rehearsal on a copy; artifact SHA-256 `17616b69…219d1d12`; pre- and post-release backups both restored identical. |
 | 2026-12-10 | `f35af3a` | none | Same application source as `5f6dcc1`. CI runs the database tests on four runners and the frontend tests on three, side by side, with every test and gate kept: 8 min 24 s in CI and about 10 min 20 s from push to live, limited by the optimized release build (7 min 42 s). The connection footprint test no longer counts its own connections. Installed by automatic deploy. |
 | 2026-12-10 | `5f6dcc1` | none | The Sell page's code split into smaller files with nothing changed on screen (entry forms, scan fields, checkout sections, dialogs, table service and the drafts' hooks), and Payment shows Checking total… with no split, payment or Complete sale until the price preview matches the changed cart, so a fast split no longer uses the old total (SELL-3). Installed by automatic deploy. |
