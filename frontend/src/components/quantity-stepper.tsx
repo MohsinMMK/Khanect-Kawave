@@ -47,8 +47,14 @@ export function QuantityStepper({
   disabled,
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
+  size = "default",
 }: {
   id: string
+  /**
+   * `compact`: a small raised pill (about 104px wide, 32px tall, 36px on a
+   * phone) for a row inside an open cart line (owner direction, 11 Dec 2026).
+   */
+  size?: "default" | "compact"
   /** The item's name, for the field's and buttons' accessible names. */
   label: string
   value: string
@@ -72,7 +78,7 @@ export function QuantityStepper({
     onStep?.(next)
   }
 
-  return (
+  const group = (
     <InputGroup data-disabled={disabled || undefined}>
       <InputGroupAddon align="inline-start">
         <InputGroupButton
@@ -121,6 +127,13 @@ export function QuantityStepper({
         </InputGroupButton>
       </InputGroupAddon>
     </InputGroup>
+  )
+  if (size !== "compact") return group
+  // The raised pill is drawn by this wrapper; the group inside goes flat.
+  return (
+    <div className="inline-flex h-9 w-26 rounded-lg bg-foreground/8 md:h-8 [&_[data-slot=input-group]]:h-full [&_[data-slot=input-group]]:border-transparent [&_[data-slot=input-group]]:bg-transparent! [&_[data-slot=input-group]]:shadow-none [&_[data-slot=input-group]]:before:hidden">
+      {group}
+    </div>
   )
 }
 

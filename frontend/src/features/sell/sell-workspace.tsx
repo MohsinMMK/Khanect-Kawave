@@ -134,6 +134,7 @@ import { SellReviewStep } from "./sell-review-step"
 import { SellCartPane } from "./sell-cart-pane"
 import { SellItemForms } from "./sell-item-forms"
 import { SellItemsPane } from "./sell-items-pane"
+import { useCartLineFacts } from "./use-cart-line-facts"
 import { useSaleLineEdits } from "./use-sale-line-edits"
 import { useSaleItemEntry } from "./use-sale-item-entry"
 import { useQuickKeys } from "./use-quick-keys"
@@ -329,11 +330,6 @@ export function SellWorkspace({
         console.error("Could not refresh tills for sale payment", error)
       })
   }, [open, checkoutStep, queryClient])
-  const warranties = useQuery({
-    queryKey: keys.warranties,
-    queryFn: fetchWarrantyPolicies,
-    enabled: open && checkoutStep >= 1 && features.warranties,
-  })
   const settings = useQuery(settingsQueryOptions())
   const isPhone = useIsMobile()
 
@@ -405,6 +401,15 @@ export function SellWorkspace({
   const { serviceAddPending, clearServiceDraft } = serviceDraft
   const [lines, setLines] = useState<CartLine[]>([])
   const cartFilled = lines.length > 0
+  const warranties = useQuery({
+    queryKey: keys.warranties,
+    queryFn: fetchWarrantyPolicies,
+    // Review, and the cart's device lines.
+    enabled:
+      open &&
+      features.warranties &&
+      (checkoutStep >= 1 || lines.some((line) => line.kind === "device")),
+  })
   useEffect(() => onCartChange?.(cartFilled), [cartFilled, onCartChange])
   const cards = useSellCards({
     variants,
@@ -701,7 +706,37 @@ export function SellWorkspace({
     invalidNotes,
     partyId,
     canOverridePrice,
+    committedLines,
+    customerChangeSequence,
+    itemsById: cards.itemsById,
+    itemTitles,
   })
+  const activeOrderId = held.active?.id ?? null
+  // The open orders refresh on their own, so the kitchen's word is current.
+  const activeOrder = useMemo(
+    () =>
+      heldPages.data?.pages
+        .flatMap((page) => page.items ?? [])
+        .find((order) => order.id === activeOrderId),
+    [heldPages.data, activeOrderId]
+  )
+  const { facts, staySummary } = useCartLineFacts({
+    lines,
+    itemsById: cards.itemsById,
+    variants: variants.data,
+    kitchenSent: saleOrder.kitchenSent,
+    kitchenStatus: activeOrder?.kitchen_status ?? null,
+    rooms: features.rooms,
+    orderId: activeOrderId,
+  })
+  const warrantyOptions = useMemo(
+    () =>
+      (warranties.data ?? []).map((policy) => ({
+        value: policy.id,
+        label: policy.name,
+      })),
+    [warranties.data]
+  )
   const applyOrderRequest = useEffectEvent((link: SellOrderLink) => {
     setHeldListOpen(false)
     if ("order" in link) {
@@ -1148,6 +1183,9 @@ export function SellWorkspace({
     : checkoutStep === 1
       ? "Review sale"
       : "New sale"
+  // A narrow screen's open cart gets its own band: Items, then "Cart"
+  // (owner direction, 11 Dec 2026).
+  const cartBand = !wide && cartShown && checkoutStep === 0 && !postedSale
   const checkoutIcon = postedSale
     ? CheckmarkCircle02Icon
     : checkoutStep === 1
@@ -1496,7 +1534,9 @@ export function SellWorkspace({
       {resumeConfirmation}
       <SellPageSurface
         open={open}
-        title={checkoutTitle}
+        title={cartBand ? "Cart" : checkoutTitle}
+        label={checkoutTitle}
+        onItems={cartBand ? () => setCartOpen(false) : undefined}
         description={postedSale?.doc_number}
         icon={checkoutIcon}
         moreActions={
@@ -1662,7 +1702,11 @@ export function SellWorkspace({
                   : undefined
               }
               pendingPartyId={pendingPartyId}
-              onRemoveCustomer={() => void changeCustomer("")}
+              onChangeCustomer={(next) => void changeCustomer(next)}
+              parties={parties.data ?? []}
+              canAddCustomer={can(user, "party_write")}
+              orderNumber={held.active?.order_number ?? null}
+              onDiscard={() => setDiscardOpen(true)}
               checkoutPending={checkoutPending}
               cartEditPending={cartEditPending}
               onCartEditPending={handleCartEditPending}
@@ -1671,7 +1715,17 @@ export function SellWorkspace({
               lines={lines}
               promotionReviewRequired={promotionReviewRequired}
               lineEdits={lineEdits}
-              devicesShown={features.device_identity}
+              subtitle={staySummary}
+              facts={facts}
+              warranty={
+                warrantyOptions.length
+                  ? {
+                      value: warrantyId,
+                      options: warrantyOptions,
+                      onChange: setWarrantyId,
+                    }
+                  : undefined
+              }
               variantImages={variantImages}
               addonItems={addonItems}
               addons={addons}
@@ -1750,7 +1804,6 @@ export function SellWorkspace({
               reviewBlockedReason={reviewBlockedReason}
               postedSale={postedSale}
               onHold={() => void holdSale()}
-              onDiscard={() => setDiscardOpen(true)}
               onStep={setCheckoutStep}
               onComplete={() => void completeSale()}
               onStartAnother={onStartAnother}

@@ -18,6 +18,7 @@ import {
   deferred,
   json,
   openMoreDetails,
+  openCartLine,
   pickAccessory,
   registerSellWorkspaceTestHooks,
   removePaymentIfApplied,
@@ -177,7 +178,7 @@ describe("sale outcome recovery", () => {
         screen.getByRole("region", { name: "Review sale" })
       ).toBeInTheDocument()
       expect(
-        screen.queryByRole("button", { name: "Discard" })
+        screen.queryByRole("button", { name: "Cart actions" })
       ).not.toBeInTheDocument()
       expect(
         screen.queryByRole("heading", { name: "Sale complete" })
@@ -297,6 +298,7 @@ describe("sale outcome recovery", () => {
     ).toBeEnabled()
     expect(reviewBack()).toBeEnabled()
     await user.click(reviewBack())
+    await openCartLine(user, "Case")
     const price = screen.getByLabelText("Unit price for Case")
     expect(price).toBeEnabled()
     await user.clear(price)
@@ -304,7 +306,7 @@ describe("sale outcome recovery", () => {
     await waitFor(() => expect(price).toHaveValue("49.00"))
     // Discard comes back once the sale hears the save has finished.
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Discard" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Cart actions" })).toBeEnabled()
     )
     expect(commands).toHaveLength(1)
 

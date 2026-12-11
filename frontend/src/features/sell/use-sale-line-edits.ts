@@ -1,3 +1,6 @@
+import { resolvePrice } from "@/lib/api"
+import { addMoney } from "@/lib/money"
+import type { SellVariant } from "@/lib/types"
 import type {
   AccessoryCartLine,
   DeviceCartLine,
@@ -5,7 +8,17 @@ import type {
 } from "./sale-lines"
 import { useCallback } from "react"
 import type { CartLine } from "./sell-cart"
-import { editAccessoryLine, editPricedLine } from "./sale-item-lookup"
+import {
+  editAccessoryLine,
+  editPricedLine,
+  planAccessoryRepeat,
+  SOLD_OUT_ITEM_MESSAGE,
+} from "./sale-item-lookup"
+import {
+  lineOptionsKey,
+  optionsTotal,
+  resolvedWithOptions,
+} from "./item-options"
 import { clearResolvedRepeats } from "./sale-lines"
 import type { Dispatch, RefObject, SetStateAction } from "react"
 import type { SaleOrder } from "./use-sale-order"
@@ -18,6 +31,10 @@ export function useSaleLineEdits({
   invalidNotes,
   partyId,
   canOverridePrice,
+  committedLines,
+  customerChangeSequence,
+  itemsById,
+  itemTitles,
 }: {
   lines: CartLine[]
   setLines: Dispatch<SetStateAction<CartLine[]>>
@@ -25,6 +42,12 @@ export function useSaleLineEdits({
   invalidNotes: SaleOrder["invalidNotes"]
   partyId: string
   canOverridePrice: boolean
+  /** The committed cart, read after an await. */
+  committedLines: RefObject<CartLine[]>
+  /** Counts customer changes, so a price for the one before is dropped. */
+  customerChangeSequence: RefObject<number>
+  itemsById: ReadonlyMap<string, SellVariant>
+  itemTitles: ReadonlyMap<string, string>
 }) {
   const removeLine = useCallback(
     (key: string) => {
@@ -154,7 +177,96 @@ export function useSaleLineEdits({
     [lines, partyId, canOverridePrice, setLines]
   )
 
+  /**
+   * Swaps a line's item for another size of it (owner direction, 11 Dec
+   * 2026): the line keeps its quantity, add-ons and note and takes the new
+   * size's saved price, or joins the line that already sells it.
+   */
+  const changeLineItem = useCallback(
+    async (key: string, variantId: string): Promise<string | null> => {
+      const found = () =>
+        committedLines.current.find(
+          (item): item is AccessoryCartLine =>
+            item.key === key && item.kind === "accessory"
+        )
+      const before = found()
+      const item = itemsById.get(variantId)
+      if (!before || !item) return "Line is no longer in the cart"
+      if (before.variant_id === variantId) return null
+      if (item.sold_out) return SOLD_OUT_ITEM_MESSAGE
+      const title = itemTitles.get(variantId) ?? item.product_name
+      const another = `Remove this line and add ${title} instead.`
+      if (
+        before.pack_version_id ||
+        before.discount_amount ||
+        before.discount_percent ||
+        before.attention ||
+        item.base_unit_symbol !== before.base_unit_symbol
+      )
+        return another
+      const sequence = customerChangeSequence.current
+      let saved
+      try {
+        saved = await resolvePrice("variant", variantId, partyId || undefined)
+      } catch {
+        return "Could not read the price. Try again."
+      }
+      const line = found()
+      if (!line || customerChangeSequence.current !== sequence)
+        return "The sale changed. Choose again."
+      if (!saved.price) return `No saved price. ${another}`
+      const price = addMoney(saved.price, optionsTotal(line.options ?? []))
+      const repeat = planAccessoryRepeat({
+        lines: committedLines.current.filter((other) => other.key !== key),
+        variantId,
+        packVersionId: undefined,
+        quantity: line.quantity,
+        unitPrice: price,
+        title,
+        optionsKey: lineOptionsKey(line),
+      })
+      if (repeat.kind === "refused") return repeat.message
+      // Joining would drop this line's own note.
+      if (repeat.kind === "merge" && line.note)
+        return `${title} is already in the cart. Change that line, or remove this line's note first.`
+      setLines((current) =>
+        repeat.kind === "merge"
+          ? current
+              .filter((other) => other.key !== key)
+              .map((other) =>
+                other.key === repeat.line.key && other.kind === "accessory"
+                  ? { ...other, quantity: repeat.quantity }
+                  : other
+              )
+          : current.map((other) =>
+              other.key === key && other.kind === "accessory"
+                ? {
+                    ...other,
+                    variant_id: variantId,
+                    label: title,
+                    item_code: item.sku,
+                    unit_price: price,
+                    price_source: resolvedWithOptions(saved, other.options),
+                    price_overridden: false,
+                    price_needs_confirmation: false,
+                  }
+                : other
+            )
+      )
+      return null
+    },
+    [
+      committedLines,
+      customerChangeSequence,
+      itemsById,
+      itemTitles,
+      partyId,
+      setLines,
+    ]
+  )
+
   return {
+    changeLineItem,
     removeLine,
     markNoteInvalid,
     saveLineNote,

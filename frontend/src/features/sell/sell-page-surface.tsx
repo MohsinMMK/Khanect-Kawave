@@ -1,6 +1,9 @@
 import type { ReactNode } from "react"
 import { createPortal } from "react-dom"
-import type { IconSvgElement } from "@hugeicons/react"
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
+import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
+
+import { Button } from "@/components/ui/button"
 
 import {
   WorkspaceToolbar,
@@ -28,10 +31,19 @@ export function SellPageSurface({
   moreActions,
   body = "scroll",
   pending = false,
+  label,
+  onItems,
   children,
 }: {
   open: boolean
   title: string
+  /** The page's region name when it differs from the band's title. */
+  label?: string
+  /**
+   * The narrow cart's band (owner direction, 11 Dec 2026): "‹ Items" at the
+   * start, the title centred, and no other actions. Pressing Items runs this.
+   */
+  onItems?: () => void
   description?: ReactNode
   icon: IconSvgElement
   actions?: ReactNode
@@ -44,7 +56,7 @@ export function SellPageSurface({
   if (!open || slot === null) return null
   const page = (
     <section
-      aria-label={title}
+      aria-label={label ?? title}
       aria-busy={pending || undefined}
       data-slot="sell-page"
       className="flex min-h-0 min-w-0 flex-1 flex-col gap-4"
@@ -52,12 +64,40 @@ export function SellPageSurface({
       <WorkspaceToolbar
         titleBand
         title={title}
-        titleIcon={icon}
+        titleIcon={onItems ? undefined : icon}
         // A step change (Review, Sale complete) moves focus to the title.
-        titleProps={{ tabIndex: -1, className: "outline-none" }}
+        titleProps={{
+          tabIndex: -1,
+          className: onItems
+            ? // Centred on the band, over the space the Items button leaves.
+              "pointer-events-none absolute inset-x-0 text-center outline-none"
+            : "outline-none",
+        }}
         description={description}
-        actions={actions}
-        moreActions={moreActions}
+        actions={onItems ? undefined : actions}
+        moreActions={onItems ? [] : moreActions}
+        leading={
+          onItems ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="header-action"
+              className="z-10 -ms-2"
+              aria-label="Items"
+              onClick={() => onItems()}
+            >
+              <HugeiconsIcon
+                icon={ArrowLeft01Icon}
+                aria-hidden="true"
+                className="rtl:-scale-x-100"
+              />
+              Items
+            </Button>
+          ) : undefined
+        }
+        // Holds the centred title; the page frame's own offset is for a stuck
+        // header, so it stays off here.
+        className={onItems ? "md:relative md:top-auto!" : undefined}
         moreLabel="More sale actions"
       />
       <div

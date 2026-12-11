@@ -183,23 +183,70 @@ export function renderSellWorkspace(requiredRole?: "cashier" | "owner") {
 // Opens the cart with the header's Cart toggle, whatever it holds; on a
 // phone's width the cart then takes the items' place.
 export async function showCart(user: User) {
+  // A narrow screen's open cart has Items in the band, not the toggle.
+  if (screen.queryByRole("button", { name: "Items" })) return
   const toggle = await screen.findByRole("button", { name: /^Cart \d/ })
   if (toggle.getAttribute("aria-pressed") !== "true") await user.click(toggle)
 }
 
-// Closes the cart; on a phone's width the items come back.
+// Closes the cart; on a phone's width the items come back. There the cart's
+// own band has Items in place of the Cart toggle.
 export async function showItems(user: User) {
-  const toggle = await screen.findByRole("button", { name: /^Cart \d/ })
+  const toggle = screen.queryByRole("button", { name: /^Cart \d/ })
+  if (!toggle) {
+    const items = screen.queryByRole("button", { name: "Items" })
+    if (items) await user.click(items)
+    return
+  }
   if (toggle.getAttribute("aria-pressed") === "true") await user.click(toggle)
+}
+
+/** Discards the sale draft from the cart header's menu, up to its confirm dialog. */
+export async function discardSale(user: User) {
+  await user.click(await screen.findByRole("button", { name: "Cart actions" }))
+  await user.click(await screen.findByRole("menuitem", { name: "Discard" }))
+}
+
+/** Opens the cart header's popover: the order, the table and the customer. */
+export async function openSaleOptions(user: User) {
+  // The page settles while its settings load, which can close a popover
+  // opened too early: press again until it is there.
+  await screen
+    .findByRole("button", { name: /^(Orders|Held) \(/ })
+    .catch(() => null)
+  await waitFor(async () => {
+    const title = screen.getByRole("button", { name: /^Change / })
+    if (title.getAttribute("aria-expanded") !== "true") await user.click(title)
+    expect(
+      screen.getByRole("dialog", { name: "Order and customer" })
+    ).toBeInTheDocument()
+  })
 }
 
 // Opens the cart with the header's Cart toggle; an open cart stays open.
 export async function openCart(user: User, itemCount: number) {
+  if (screen.queryByRole("button", { name: "Items" })) return
   const itemLabel = itemCount === 1 ? "item" : "items"
   const toggle = await screen.findByRole("button", {
     name: `Cart ${itemCount} ${itemLabel}`,
   })
   if (toggle.getAttribute("aria-pressed") !== "true") await user.click(toggle)
+}
+
+/**
+ * Opens one of the cart's lines, where its fields are; an open one stays
+ * open. `name` starts the line's name; `index` picks between alike lines.
+ */
+export async function openCartLine(user: User, name: string, index = 0) {
+  const line = within(
+    screen.getByRole("list", { name: "Cart items" })
+  ).getAllByRole("button", {
+    name: (spoken, element) =>
+      element.hasAttribute("aria-expanded") &&
+      !spoken.startsWith("Add-ons for") &&
+      spoken.startsWith(name),
+  })[index]
+  if (line.getAttribute("aria-expanded") !== "true") await user.click(line)
 }
 
 /** The open cart, beside the items or in their place. */

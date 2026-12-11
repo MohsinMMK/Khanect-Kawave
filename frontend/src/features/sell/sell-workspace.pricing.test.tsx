@@ -34,6 +34,7 @@ import {
   findEntryOffered,
   openEntry,
   reviewBack,
+  cartPane,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -431,8 +432,8 @@ describe("sequential sale", () => {
     expect(screen.queryByText("Amount due")).not.toBeInTheDocument()
     await openCart(user, 1)
     expect(
-      screen.getByRole("heading", { name: "Your cart" })
-    ).toBeInTheDocument()
+      within(cartPane()).getByRole("heading", { level: 2 })
+    ).toHaveTextContent("Walk-in customer")
     await continueToPayment(user)
     expect(screen.getByLabelText("Terminal reference")).toHaveValue(
       "TERMINAL-1"

@@ -42,6 +42,13 @@ const QUIET_SCROLL =
   "no-scrollbar scroll-fade-y min-h-0 overflow-y-auto overscroll-contain"
 
 /**
+ * The cart's scroll box, 8px roomier on the top and both sides (and pulled
+ * back by the same amount), so a quantity badge standing 6px out of the first
+ * line's tile is not cut off by the box or its fade mask.
+ */
+const CART_SCROLL = `${QUIET_SCROLL} -mx-2 -mt-2 px-2 pt-2`
+
+/**
  * The items' own controls, held at the top of the items pane while the items
  * scroll under them (owner direction, 4 Dec 2026). `head` (the search-or-scan
  * row and its status line) is held too from tablet width up; on phones it
@@ -191,14 +198,16 @@ export function SellSalePanes({
     <section
       aria-label="Cart"
       data-slot="sell-cart-pane"
-      className="flex h-full min-h-0 min-w-0 flex-col"
+      // The cart's 20px top (owner direction, 11 Dec 2026): the 16px above
+      // the panes plus 4px here.
+      className="flex h-full min-h-0 min-w-0 flex-col pt-1"
     >
       <div
         className={
           cartBar
             ? // The bar's fade covers the pane's foot: no mask fade of its own.
-              `${QUIET_SCROLL} flex-1 pb-6 [--scroll-fade-b-size:0px]`
-            : `${QUIET_SCROLL} flex-1 pb-4`
+              `${CART_SCROLL} flex-1 pb-6 [--scroll-fade-b-size:0px]`
+            : `${CART_SCROLL} flex-1 pb-4`
         }
       >
         {cart}
@@ -206,7 +215,7 @@ export function SellSalePanes({
       {cartBar ? (
         <div
           data-slot="sell-cart-bar"
-          className="fade-bar shrink-0 bg-background py-3"
+          className="fade-bar shrink-0 bg-background py-4"
         >
           {cartBar}
         </div>
@@ -229,17 +238,19 @@ export function SellSalePanes({
             orientation="horizontal"
             defaultLayout={layout.defaultLayout}
             onLayoutChanged={layout.onLayoutChanged}
-            className="min-h-0 min-w-0 flex-1"
+            // Up to the title band, so the line between the panes meets it;
+            // each pane keeps the space above it.
+            className="-mt-4 min-h-0 min-w-0 flex-1"
           >
             <ResizablePanel id="items" minSize="22rem">
-              {itemsPane}
+              <div className="h-full pt-4">{itemsPane}</div>
             </ResizablePanel>
             {split ? (
               <>
                 <ResizableHandle
                   withHandle
                   aria-label="Resize the cart"
-                  className="mx-3"
+                  className="ms-3 me-4"
                 />
                 <ResizablePanel
                   id="cart"
@@ -247,7 +258,7 @@ export function SellSalePanes({
                   minSize="18rem"
                   maxSize="60%"
                 >
-                  {cartPane}
+                  <div className="h-full pt-4">{cartPane}</div>
                 </ResizablePanel>
               </>
             ) : null}

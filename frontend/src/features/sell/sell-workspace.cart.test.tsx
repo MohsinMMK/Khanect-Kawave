@@ -12,6 +12,7 @@ import {
   json,
   openCart,
   openMoreDetails,
+  openCartLine,
   pickAccessory,
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
@@ -166,6 +167,7 @@ async function editLine(
   field: "Quantity" | "Unit price",
   value: string
 ) {
+  await openCartLine(user, line)
   const input = cartField(`${field} for ${line}`)
   await user.clear(input)
   await user.type(input, `${value}{Enter}`)
@@ -209,6 +211,7 @@ describe("sale cart", () => {
 
     await chooseCase(user)
     await openCart(user, 1)
+    await openCartLine(user, "Case")
     const quantity = cartField("Quantity for Case")
     expect(quantity).toHaveValue("2")
     // Save a new quantity in the cart while its price check is slow.
@@ -426,7 +429,11 @@ describe("sale cart", () => {
     expect(
       screen.getByRole("button", { name: "Continue to payment" })
     ).toBeDisabled()
-    expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Cart actions" }))
+    expect(
+      await screen.findByRole("menuitem", { name: "Discard" })
+    ).toHaveAttribute("aria-disabled", "true")
+    await user.keyboard("{Escape}")
     expect(
       screen.queryByRole("button", { name: "Complete sale" })
     ).not.toBeInTheDocument()
@@ -563,7 +570,11 @@ describe("sale cart", () => {
     await user.keyboard("{Tab}")
     await screen.findByRole("button", { name: "Cart 1 item" })
     await openCart(user, 1)
-    expect(screen.getByText("IMEI / serial: 001234")).toBeInTheDocument()
+    expect(
+      within(screen.getByRole("list", { name: "Cart items" })).getAllByText(
+        "001234"
+      ).length
+    ).toBeGreaterThan(0)
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/devices?imei=001234",
       expect.any(Object)

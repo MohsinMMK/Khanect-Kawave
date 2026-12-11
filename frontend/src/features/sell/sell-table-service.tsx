@@ -9,7 +9,6 @@ import {
 import { AppSelect } from "@/components/app-select"
 import { CountStepper } from "@/components/quantity-stepper"
 import { SegmentedChoice } from "@/components/segmented-choice"
-import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import type { OrderType, SalesChannel } from "@/lib/types"
 
@@ -26,7 +25,8 @@ const ORDER_TYPE_ICONS: Readonly<Record<OrderType, IconSvgElement>> = {
 
 /**
  * Table service fields above the cart: order type, delivery app, table,
- * guests and a kitchen ticket reprint. The Sell workspace owns every value.
+ * and guests. The Reprint ticket action moved to the cart header's menu
+ * (owner direction, 11 Dec 2026). The Sell workspace owns every value.
  */
 export function SellTableService({
   disabled,
@@ -42,8 +42,6 @@ export function SellTableService({
   onTablesOpen,
   guests,
   setGuests,
-  canReprint,
-  onReprint,
 }: {
   /** A held order is saving or resuming. */
   disabled: boolean
@@ -61,9 +59,6 @@ export function SellTableService({
   /** Dine-in guests as typed; blank leaves it off the receipt. */
   guests: string
   setGuests: Dispatch<SetStateAction<string>>
-  /** The order already went to the kitchen. */
-  canReprint: boolean
-  onReprint: () => void
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -144,17 +139,6 @@ export function SellTableService({
             </Field>
           ) : null}
         </div>
-      ) : null}
-      {canReprint ? (
-        <Button
-          type="button"
-          variant="ghost"
-          className="self-start"
-          disabled={disabled}
-          onClick={onReprint}
-        >
-          Reprint ticket
-        </Button>
       ) : null}
     </div>
   )

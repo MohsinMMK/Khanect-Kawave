@@ -41,6 +41,14 @@ export const buttonVariants = cva(
         sm: "h-8 gap-1.5 px-[calc(--spacing(2.5)-1px)] md:h-7",
         xl: "h-11 px-[calc(--spacing(4)-1px)] text-base md:h-10 [&_svg:not([class*='size-'])]:size-4.5",
         xs: `h-7 gap-1 rounded-md px-[calc(--spacing(2)-1px)] text-xs before:rounded-[calc(var(--radius-md)-1px)] md:h-6 ${touchTarget} [&_svg:not([class*='size-'])]:size-3.5`,
+        // The cart's bottom row (owner direction, 11 Dec 2026): two equal 48px
+        // buttons with 12px corners, at every width.
+        bar: "h-12 rounded-xl px-[calc(--spacing(4)-1px)] before:rounded-[calc(var(--radius-xl)-1px)]",
+        // The cart's 18px title, a button that opens its choices.
+        "cart-title":
+          "-ms-2 h-auto min-h-8 max-w-full gap-1.5 px-2 py-1 text-lg max-md:min-h-9",
+        // A 36px icon button at every width (the cart header's ⋯).
+        "icon-header": "size-9",
         // The app's named sizes, each paired with the variant of the same name.
         "receipt-code": "size-20 p-2",
         "receipt-code-responsive":

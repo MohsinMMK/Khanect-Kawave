@@ -32,6 +32,8 @@ import {
   layOutSale,
   restoreSaleLayout,
   reviewBack,
+  openSaleOptions,
+  discardSale,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -337,7 +339,7 @@ describe("global sale workspace", () => {
       await screen.findByRole("button", { name: "Sell to Maya" })
     )
     expect(
-      await screen.findByText("Maya Stores", { selector: "bdi" })
+      await screen.findByRole("button", { name: "Change Maya Stores" })
     ).toBeInTheDocument()
     expect(history.location.pathname).toBe("/sell")
     await user.click(screen.getByRole("button", { name: "Other page" }))
@@ -348,14 +350,18 @@ describe("global sale workspace", () => {
     await user.click(screen.getByRole("button", { name: "Launch sale" }))
     const reopened = await screen.findByRole("region", { name: "New sale" })
     expect(
-      await within(reopened).findByText("Maya Stores", { selector: "bdi" })
+      await within(reopened).findByRole("button", {
+        name: "Change Maya Stores",
+      })
     ).toBeInTheDocument()
+    await openSaleOptions(user)
     await user.click(
-      within(reopened).getByRole("button", { name: "Remove customer" })
+      await screen.findByRole("button", { name: "Remove customer" })
     )
+    await user.keyboard("{Escape}")
     await waitFor(() =>
       expect(
-        within(reopened).queryByText("Maya Stores", { selector: "bdi" })
+        within(reopened).queryByRole("button", { name: "Change Maya Stores" })
       ).not.toBeInTheDocument()
     )
   })
@@ -380,7 +386,7 @@ describe("global sale workspace", () => {
     )
     const { history } = renderWorkspace("/sell?customer=maya")
     expect(
-      await screen.findByText("Maya Stores", { selector: "bdi" })
+      await screen.findByRole("button", { name: "Change Maya Stores" })
     ).toBeInTheDocument()
     await waitFor(() => expect(history.location.search).toBe(""))
     expect(history.location.pathname).toBe("/sell")
@@ -441,12 +447,12 @@ describe("global sale workspace", () => {
       await screen.findByLabelText("IMEI or serial"),
       "123456789012345"
     )
-    await user.click(screen.getByRole("button", { name: "Discard" }))
+    await discardSale(user)
     await user.click(screen.getByRole("button", { name: "Keep editing" }))
     expect(screen.getByLabelText("IMEI or serial")).toHaveValue(
       "123456789012345"
     )
-    await user.click(screen.getByRole("button", { name: "Discard" }))
+    await discardSale(user)
     await user.click(screen.getByRole("button", { name: "Discard draft" }))
     expect(await screen.findByLabelText("IMEI or serial")).toHaveValue("")
     expect(

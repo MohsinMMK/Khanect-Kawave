@@ -9,25 +9,43 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import {
-  ArrowDown01Icon,
-  Delete02Icon,
+  AddCircleIcon,
+  BarCode01Icon,
+  Calendar03Icon,
+  HashtagIcon,
+  Note01Icon,
   Package01Icon,
   ServiceIcon,
+  Shield01Icon,
   SmartPhone01Icon,
+  Tag01Icon,
+  Tag02Icon,
 } from "@hugeicons/core-free-icons"
 
-import { IconTile } from "@/components/icon-tile"
-import { MoneyText } from "@/components/money-text"
+import { AppSelect } from "@/components/app-select"
+import {
+  LineCard,
+  LineCardActionBar,
+  LineCardActionRow,
+  LineCardAside,
+  LineCardList,
+  LineCardNotes,
+  LineCardPanel,
+  LineCardRow,
+  LineCardTile,
+  LineCardTop,
+} from "@/components/line-card"
+import { lineCardAmount } from "@/components/line-card-amount"
 import { QuantityStepper } from "@/components/quantity-stepper"
 import { Badge } from "@/components/ui/badge"
-import { RecordPanel } from "@/components/ui/record-panel"
 import { Button } from "@/components/ui/button"
-import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { variantThumbnailUrl } from "@/lib/api"
 import {
+  displayQuantity,
+  formatMoney,
   isQuantityString,
   isWholeQuantity,
   moneyDecimalsRule,
@@ -36,6 +54,7 @@ import {
 import { shopCurrency } from "@/lib/shop-location"
 import type { ResolvedPrice } from "@/lib/types"
 
+import type { CartLineFacts } from "./cart-line-facts"
 import { optionsSummary, type CartLineOption } from "./item-options"
 import { hasCardNumberRun, MAX_KITCHEN_NOTE_LENGTH } from "./kitchen-note"
 
@@ -118,7 +137,6 @@ export const SellCart = memo(function SellCart({
   onSaveDevice,
   locked = false,
   onEditPendingChange,
-  devicesShown = true,
   onSaveNote,
   onNoteInvalid,
   images,
@@ -126,6 +144,9 @@ export const SellCart = memo(function SellCart({
   addonsOpenKey = null,
   addonPanel = null,
   onAddons,
+  facts,
+  onChangeItem,
+  warranty,
 }: {
   lines: CartLine[]
   lineAmount: (line: CartLine) => string | null
@@ -140,8 +161,6 @@ export const SellCart = memo(function SellCart({
   onSaveDevice: (key: string, unitPrice: string) => Promise<string | null>
   locked?: boolean
   onEditPendingChange?: (pending: boolean) => void
-  /** With device tracking off, stock lines read "Item", not "Accessory". */
-  devicesShown?: boolean
   /** Table service: each line can carry a note for the kitchen. */
   onSaveNote?: (key: string, note: string) => void
   /** A line's note field holds a refused note (true) or no longer does. */
@@ -154,6 +173,16 @@ export const SellCart = memo(function SellCart({
   addonsOpenKey?: string | null
   addonPanel?: ReactNode
   onAddons?: (key: string) => void
+  /** What the shop knows about each line (size, status, stay), by line key. */
+  facts?: ReadonlyMap<string, CartLineFacts>
+  /** A line's size or colour is another item: change it, get a message or null. */
+  onChangeItem?: (key: string, variantId: string) => Promise<string | null>
+  /** The sale's warranty terms, one choice for every device in it. */
+  warranty?: {
+    value: string
+    options: readonly { value: string; label: string }[]
+    onChange: (id: string) => void
+  }
 }) {
   // Lines save on their own; checkout stays locked while any of them is
   // saving, and the cart's own lock does not take their fields away.
@@ -170,201 +199,115 @@ export const SellCart = memo(function SellCart({
   )
   const fieldsLocked = locked && savingCount === 0
 
+  // One line is open at a time (owner direction, 11 Dec 2026). A removed
+  // line takes its open state with it; nothing else opens in its place.
+  const [openKey, setOpenKey] = useState<string | null>(null)
+  if (openKey !== null && !lines.some((line) => line.key === openKey))
+    setOpenKey(null)
+
   if (lines.length === 0) return null
+
+  const deviceCount = lines.filter((line) => line.kind === "device").length
 
   return (
     <section aria-label="Cart contents" className="min-w-0">
-      <ul aria-label="Cart items" className="flex flex-col gap-2">
+      <LineCardList label="Cart items">
         {lines.map((line) => (
-          <RecordPanel
+          <CartLineCard
             key={line.key}
-            variant="muted"
-            padding="sm"
-            spacing="cartLine"
-            render={<li />}
-            className="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-center"
-          >
-            <CartLineThumbnail
-              line={line}
-              imageId={
-                line.kind === "service"
-                  ? undefined
-                  : images?.get(line.variant_id)
-              }
-            />
-            <div className="min-w-0">
-              <p className="text-sm font-medium break-words">{line.label}</p>
-              {line.kind === "accessory" && line.options?.length ? (
-                <p className="text-sm break-words text-foreground/80">
-                  {optionsSummary(line.options)}
-                </p>
-              ) : null}
-              {line.attention ? (
-                <p role="alert" className="text-sm text-destructive">
-                  {line.attention}
-                </p>
-              ) : null}
-              {line.kind === "device" ? (
-                <p
-                  className="mt-1 text-xs break-all text-foreground/70"
-                  dir="auto"
-                >
-                  IMEI / serial: {line.identifier}
-                </p>
-              ) : (
-                <p className="mt-1 text-xs text-foreground/70">
-                  {line.kind === "accessory"
-                    ? devicesShown
-                      ? "Accessory"
-                      : "Item"
-                    : "Service"}
-                  {line.kind === "accessory" && line.item_code
-                    ? ` · Item code ${line.item_code}`
-                    : ""}
-                </p>
-              )}
-              <p className="mt-1 text-xs text-foreground/65">
-                {line.price_source.source_label}
-                {line.price_overridden ? " · price changed" : ""}
-              </p>
-              {line.kind === "accessory" && line.conversion ? (
-                <p className="mt-1 text-xs text-foreground/65">
-                  {line.conversion.transaction_quantity}{" "}
-                  {line.transaction_unit_symbol} →{" "}
-                  {line.conversion.stock_quantity}{" "}
-                  {line.base_unit_symbol ?? "stock"}
-                </p>
-              ) : null}
-              {line.price_needs_confirmation ? (
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">Price needs confirmation</Badge>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={locked}
-                    onClick={() => onConfirm(line.key)}
-                  >
-                    Confirm {shopCurrency()} {line.unit_price}
-                  </Button>
-                </div>
-              ) : null}
-              {onSaveNote ? (
-                <CartLineNote
-                  line={line}
-                  locked={fieldsLocked}
-                  onSave={(note) => onSaveNote(line.key, note)}
-                  onInvalidChange={(invalid) =>
-                    onNoteInvalid?.(line.key, invalid)
-                  }
-                />
-              ) : null}
-            </div>
-            <div className="flex items-start justify-end gap-1 self-start">
-              {line.kind === "accessory" &&
+            line={line}
+            facts={facts?.get(line.key)}
+            amount={lineAmount(line)}
+            imageId={
+              line.kind === "service" ? undefined : images?.get(line.variant_id)
+            }
+            requestedOpen={openKey === line.key || addonsOpenKey === line.key}
+            onSetOpen={(next) =>
+              setOpenKey((current) =>
+                next ? line.key : current === line.key ? null : current
+              )
+            }
+            locked={locked}
+            fieldsLocked={fieldsLocked}
+            onRemove={() => onRemove(line.key)}
+            onConfirm={() => onConfirm(line.key)}
+            onSave={(quantity, unitPrice) =>
+              line.kind === "accessory"
+                ? onSaveAccessory(line.key, quantity, unitPrice)
+                : line.kind === "service"
+                  ? onSaveService(line.key, unitPrice)
+                  : onSaveDevice(line.key, unitPrice)
+            }
+            onSavingChange={(saving) => setLineSaving(line.key, saving)}
+            onSaveNote={
+              onSaveNote ? (note) => onSaveNote(line.key, note) : undefined
+            }
+            onNoteInvalid={(invalid) => onNoteInvalid?.(line.key, invalid)}
+            addons={
+              line.kind === "accessory" &&
               onAddons &&
-              addonItems?.has(line.variant_id) ? (
-                <Button
-                  type="button"
-                  size="icon-lg"
-                  variant={addonsOpenKey === line.key ? "secondary" : "ghost"}
-                  id={`sell-line-addons-toggle-${line.key}`}
-                  aria-label={`Add-ons for ${line.label}`}
-                  aria-expanded={addonsOpenKey === line.key}
-                  aria-controls={
-                    addonsOpenKey === line.key
-                      ? `sell-line-addons-${line.key}`
-                      : undefined
+              addonItems?.has(line.variant_id)
+                ? {
+                    open: addonsOpenKey === line.key,
+                    panel: addonPanel,
+                    onToggle: () => onAddons(line.key),
                   }
-                  disabled={locked}
-                  onClick={() => onAddons(line.key)}
-                >
-                  <HugeiconsIcon
-                    icon={ArrowDown01Icon}
-                    aria-hidden="true"
-                    className={
-                      addonsOpenKey === line.key ? "rotate-180" : undefined
-                    }
-                  />
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                size="icon-lg"
-                variant="ghost"
-                aria-label={`Remove ${line.label}`}
-                disabled={locked}
-                onClick={() => onRemove(line.key)}
-              >
-                <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
-              </Button>
-            </div>
-            <CartLineFields
-              line={line}
-              amount={lineAmount(line)}
-              locked={fieldsLocked}
-              onSave={(quantity, unitPrice) =>
-                line.kind === "accessory"
-                  ? onSaveAccessory(line.key, quantity, unitPrice)
-                  : line.kind === "service"
-                    ? onSaveService(line.key, unitPrice)
-                    : onSaveDevice(line.key, unitPrice)
-              }
-              onSavingChange={(saving) => setLineSaving(line.key, saving)}
-            />
-            {addonsOpenKey === line.key && addonPanel ? (
-              <div className="col-span-full">{addonPanel}</div>
-            ) : null}
-          </RecordPanel>
+                : undefined
+            }
+            onChangeItem={onChangeItem}
+            warranty={line.kind === "device" ? warranty : undefined}
+            warrantyShared={deviceCount > 1}
+          />
         ))}
-      </ul>
+      </LineCardList>
     </section>
   )
 })
 
 /**
- * A line's 48px thumbnail (owner decision, 4 Dec 2026): the item's photo,
- * cropped to fill, else the icon of its kind.
+ * A line's 44px picture (owner decision, 4 Dec 2026; size 11 Dec 2026): the
+ * item's photo, cropped to fill, else the icon of its kind.
  */
 function CartLineThumbnail({
   line,
+  icon,
   imageId,
 }: {
   line: CartLine
+  /** The item's own icon, its section's on the cards. */
+  icon: IconSvgElement | undefined
   imageId: string | undefined
 }) {
-  return (
-    <IconTile size="lg" className="text-foreground">
-      {imageId && line.kind !== "service" ? (
-        <img
-          src={variantThumbnailUrl(line.variant_id, imageId)}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          className="size-full object-cover"
-        />
-      ) : (
-        <HugeiconsIcon
-          icon={
-            line.kind === "device"
-              ? SmartPhone01Icon
-              : line.kind === "accessory"
-                ? Package01Icon
-                : ServiceIcon
-          }
-          size={26}
-          strokeWidth={1.6}
-          aria-hidden="true"
-        />
-      )}
-    </IconTile>
+  return imageId && line.kind !== "service" ? (
+    <img
+      src={variantThumbnailUrl(line.variant_id, imageId)}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      className="size-full object-cover"
+    />
+  ) : (
+    <HugeiconsIcon
+      icon={
+        icon ??
+        (line.kind === "device"
+          ? SmartPhone01Icon
+          : line.kind === "accessory"
+            ? Package01Icon
+            : ServiceIcon)
+      }
+      size={20}
+      strokeWidth={1.6}
+      aria-hidden="true"
+    />
   )
 }
 
 /**
  * A line's kitchen note ("No onions"), an open field like every record
- * field: hidden behind "Add note" until wanted, saved on leave or Enter,
- * Escape puts the saved note back. It stays with the held order and the
- * kitchen ticket and never reaches the posted sale.
+ * field: always there as "Add a note", saved on leave or Enter, Escape puts
+ * the saved note back. It stays with the held order and the kitchen ticket
+ * and never reaches the posted sale.
  */
 function CartLineNote({
   line,
@@ -379,13 +322,8 @@ function CartLineNote({
 }) {
   const id = useId()
   const saved = line.note ?? ""
-  const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState(saved)
   const [error, setError] = useState<string | null>(null)
-  // "Add note" moves focus into the field it reveals.
-  const focusOnOpen = useRef(false)
-  // A note restored with a held order shows its field straight away.
-  const shown = open || saved !== ""
   const [lastSaved, setLastSaved] = useState(saved)
   if (lastSaved !== saved) {
     setLastSaved(saved)
@@ -402,71 +340,48 @@ function CartLineNote({
     setError(null)
     onInvalidChange?.(false)
     if (next !== saved) onSave(next)
-    if (!next) setOpen(false)
   }
 
-  if (!shown)
-    return (
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="-ms-2 mt-1"
-        disabled={locked}
-        onClick={() => {
-          focusOnOpen.current = true
-          setOpen(true)
-        }}
-      >
-        Add note
-      </Button>
-    )
   return (
-    <Field className="mt-2" data-invalid={error ? true : undefined}>
-      <FieldLabel htmlFor={`${id}-note`} className="sr-only">
-        Kitchen note for {line.label}
-      </FieldLabel>
-      <Input
-        ref={(node) => {
-          if (node && focusOnOpen.current) {
-            focusOnOpen.current = false
-            node.focus()
-          }
-        }}
-        id={`${id}-note`}
-        value={draft}
-        placeholder="Note for the kitchen"
-        maxLength={MAX_KITCHEN_NOTE_LENGTH}
-        autoComplete="off"
-        disabled={locked}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-note-error` : undefined}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault()
-            commit()
-          } else if (event.key === "Escape") {
-            event.preventDefault()
-            event.stopPropagation()
-            setDraft(saved)
-            setError(null)
-            onInvalidChange?.(false)
-            if (!saved) setOpen(false)
-          }
-        }}
-      />
+    <>
+      <LineCardRow icon={Note01Icon} label="Note" field>
+        <Input
+          id={`${id}-note`}
+          aria-label={`Kitchen note for ${line.label}`}
+          className="w-full text-end"
+          value={draft}
+          placeholder="Add a note"
+          maxLength={MAX_KITCHEN_NOTE_LENGTH}
+          autoComplete="off"
+          disabled={locked}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-note-error` : undefined}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault()
+              commit()
+            } else if (event.key === "Escape") {
+              event.preventDefault()
+              event.stopPropagation()
+              setDraft(saved)
+              setError(null)
+              onInvalidChange?.(false)
+            }
+          }}
+        />
+      </LineCardRow>
       {error ? (
         <p
           id={`${id}-note-error`}
           role="alert"
-          className="text-sm text-destructive"
+          className="pb-2 text-sm text-destructive"
         >
           {error}
         </p>
       ) : null}
-    </Field>
+    </>
   )
 }
 
@@ -516,25 +431,64 @@ function draftProblem(line: CartLine, draft: LineDraft): string | null {
 }
 
 /**
- * A cart line's quantity (accessories, with decrease and increase buttons)
- * and unit price as open fields, the same in the cart as everywhere a
- * record is edited: leaving a field or Enter saves it, a quantity step
- * saves a moment after the last step, and Escape puts the saved value
- * back. Errors show under the fields and keep the typed value to fix.
- * Devices and services sell one at a time, so they show only the price.
+ * One cart line as a card that opens in place (owner direction, 11 Dec 2026).
+ * Its quantity and unit price are open fields, the same in the cart as
+ * everywhere a record is edited: leaving a field or Enter saves it, a
+ * quantity step saves a moment after the last step, and Escape puts the
+ * saved value back (and does not close the card). Errors show under the
+ * line and keep the typed value to fix. Devices and services sell one at a
+ * time, so they show only the price.
+ *
+ * The fields stay mounted while the card is closed (the rows are only
+ * hidden), so closing it right after a step never drops the pending save.
+ * A line with an error, a refused note or a failed change opens by itself
+ * so the message is seen.
  */
-function CartLineFields({
+function CartLineCard({
   line,
+  facts,
   amount,
+  imageId,
+  requestedOpen,
+  onSetOpen,
   locked,
+  fieldsLocked,
+  onRemove,
+  onConfirm,
   onSave,
   onSavingChange,
+  onSaveNote,
+  onNoteInvalid,
+  addons,
+  onChangeItem,
+  warranty,
+  warrantyShared,
 }: {
   line: CartLine
+  facts: CartLineFacts | undefined
   amount: string | null
+  imageId: string | undefined
+  /** Opened by the person (or by its add-ons panel). */
+  requestedOpen: boolean
+  onSetOpen: (open: boolean) => void
+  /** The cart's own lock: Remove, Add-ons, Stay, Confirm. */
   locked: boolean
+  /** The lock for the fields, which a line's own save does not take away. */
+  fieldsLocked: boolean
+  onRemove: () => void
+  onConfirm: () => void
   onSave: (quantity: string, unitPrice: string) => Promise<string | null>
   onSavingChange: (saving: boolean) => void
+  onSaveNote?: (note: string) => void
+  onNoteInvalid: (invalid: boolean) => void
+  addons?: { open: boolean; panel: ReactNode; onToggle: () => void }
+  onChangeItem?: (key: string, variantId: string) => Promise<string | null>
+  warranty?: {
+    value: string
+    options: readonly { value: string; label: string }[]
+    onChange: (id: string) => void
+  }
+  warrantyShared: boolean
 }) {
   const id = useId()
   const errorId = `${id}-error`
@@ -563,11 +517,14 @@ function CartLineFields({
 
   // The sale waits (Continue, Hold, changing customer) while a change of the
   // seller's is on its way, including a quantity step still in its delay.
+  // Changing the line's item (its size) waits for that item's price the same.
+  const [changing, setChanging] = useState(false)
+  const busy = changePending || changing
   useEffect(() => {
-    if (!changePending) return
+    if (!busy) return
     latest.current.onSavingChange(true)
     return () => latest.current.onSavingChange(false)
-  }, [changePending])
+  }, [busy])
 
   function setDraft(next: LineDraft) {
     draftRef.current = next
@@ -645,18 +602,124 @@ function CartLineFields({
 
   const unit =
     line.kind === "accessory"
-      ? (line.transaction_unit_symbol ?? line.base_unit_symbol)
+      ? // Whole pieces need no unit; a pack or a weight does.
+        (line.transaction_unit_symbol ??
+        (line.stock_precision_class === "whole" ? null : line.base_unit_symbol))
       : null
 
+  const [noteInvalid, setNoteInvalid] = useState(false)
+  const [changeError, setChangeError] = useState<string | null>(null)
+  const toggleRef = useRef<HTMLButtonElement>(null)
+  const panelId = `${id}-panel`
+  const stay = facts?.stay
+  const open =
+    requestedOpen || Boolean(error) || noteInvalid || Boolean(changeError)
+  const setOpen = (next: boolean) => {
+    // Closing the line closes its add-ons panel with it.
+    if (!next && addons?.open) addons.onToggle()
+    if (!next) setChangeError(null)
+    onSetOpen(next)
+  }
+
+  const quantityBadge =
+    line.kind === "accessory" && !stay && Number(line.quantity) > 1
+      ? displayQuantity(line.quantity)
+      : null
+  const optionsText =
+    line.kind === "accessory" ? optionsSummary(line.options) : ""
+  const detailParts = [
+    ...(facts?.details ?? []),
+    ...(optionsText ? [optionsText] : []),
+    ...(line.note ? [line.note] : []),
+  ]
+  if (detailParts.length === 0 && !facts?.details?.length) {
+    if (line.kind === "device") detailParts.push(line.identifier)
+    else if (line.kind === "service") detailParts.push("Service")
+  }
+  if (line.price_overridden) detailParts.push("Price changed")
+  const details = detailParts.join(" · ")
+  const amountText = amount ? lineCardAmount(amount) : "Invalid amount"
+  const spokenName = [
+    line.label,
+    ...(quantityBadge ? [quantityBadge] : []),
+    amount ? formatMoney(amount) : "Invalid amount",
+    ...(facts?.status ? [facts.status.text] : []),
+    ...(details ? [details] : []),
+  ].join(", ")
+
+  const quantityLabel = stay ? "Nights" : `Quantity${unit ? ` (${unit})` : ""}`
+  const priceLabel = stay
+    ? "Price a night"
+    : line.kind === "accessory"
+      ? "Price each"
+      : "Price"
+  const addonNames =
+    line.kind === "accessory" ? (line.options ?? []).map((o) => o.name) : []
+
   return (
-    <div className="col-span-full flex min-w-0 flex-col gap-2 sm:col-start-2">
-      <div className="flex min-w-0 flex-wrap items-end gap-x-3 gap-y-2">
+    <LineCard open={open}>
+      <LineCardTop
+        ref={toggleRef}
+        tile={
+          <LineCardTile badge={quantityBadge}>
+            <CartLineThumbnail
+              line={line}
+              icon={facts?.icon}
+              imageId={imageId}
+            />
+          </LineCardTile>
+        }
+        name={facts?.title ?? line.label}
+        amount={amountText}
+        status={facts?.status}
+        details={details}
+        open={open}
+        controls={panelId}
+        spokenName={spokenName}
+        onToggle={() => setOpen(!open)}
+      />
+      <LineCardAside>
+        <p role="status" className="text-xs text-muted-foreground">
+          {savingShown || changing ? "Saving…" : null}
+        </p>
+        {line.attention ? (
+          <p role="alert" className="mt-1 text-sm text-destructive">
+            {line.attention}
+          </p>
+        ) : null}
+        {line.price_needs_confirmation ? (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Badge variant="outline">Price needs confirmation</Badge>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={locked}
+              onClick={onConfirm}
+            >
+              Confirm {shopCurrency()} {line.unit_price}
+            </Button>
+          </div>
+        ) : null}
+        {error ? (
+          <p
+            id={errorId}
+            role="alert"
+            className="mt-1 text-sm text-destructive"
+          >
+            {error}
+          </p>
+        ) : null}
+        {changeError ? (
+          <p role="alert" className="mt-1 text-sm text-destructive">
+            {changeError}
+          </p>
+        ) : null}
+      </LineCardAside>
+      <LineCardPanel id={panelId} hidden={!open}>
         {line.kind === "accessory" ? (
-          <Field className="w-36 shrink-0">
-            <FieldLabel htmlFor={`${id}-qty`}>
-              Quantity in cart{unit ? ` (${unit})` : ""}
-            </FieldLabel>
+          <LineCardRow icon={HashtagIcon} label={quantityLabel}>
             <QuantityStepper
+              size="compact"
               id={`${id}-qty`}
               label={line.label}
               value={draft.quantity}
@@ -673,54 +736,164 @@ function CartLineFields({
               }}
               onBlur={() => void commit(draftRef.current)}
               onKeyDown={onFieldKey}
-              disabled={locked}
+              disabled={fieldsLocked}
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? errorId : undefined}
             />
-          </Field>
+          </LineCardRow>
         ) : null}
-        <Field className="w-32 shrink-0">
-          <FieldLabel htmlFor={`${id}-price`}>
-            Price each ({shopCurrency()})
-          </FieldLabel>
+        {facts?.choices?.map((choice) => (
+          <LineCardRow
+            key={choice.name}
+            icon={Tag02Icon}
+            label={choice.name}
+            field
+          >
+            <AppSelect
+              id={`${id}-choice-${choice.name}`}
+              aria-label={`${choice.name} of ${line.label}`}
+              value={choice.value}
+              placeholder={choice.name}
+              options={[...choice.options]}
+              width="fit"
+              disabled={locked || !onChangeItem}
+              readOnly={changing}
+              onChange={(variantId) => {
+                if (!onChangeItem || variantId === choice.value) return
+                setChanging(true)
+                setChangeError(null)
+                void onChangeItem(line.key, variantId)
+                  .then(setChangeError)
+                  .finally(() => setChanging(false))
+              }}
+            />
+          </LineCardRow>
+        ))}
+        {line.kind === "device" ? (
+          <LineCardRow icon={BarCode01Icon} label="IMEI / serial">
+            <span className="min-w-0 text-end break-all" dir="auto">
+              {line.identifier}
+            </span>
+          </LineCardRow>
+        ) : null}
+        {stay ? (
+          <LineCardActionRow
+            icon={Calendar03Icon}
+            label="Stay"
+            value={stay.text}
+            disabled={locked}
+            onClick={stay.onOpen}
+          />
+        ) : null}
+        <LineCardRow icon={Tag01Icon} label={priceLabel} field>
           <Input
             id={`${id}-price`}
             aria-label={`Unit price for ${line.label}`}
+            className="w-32 text-end"
             value={draft.price}
             onChange={(event) =>
               setDraft({ ...draftRef.current, price: event.target.value })
             }
             onBlur={() => void commit(draftRef.current)}
             onKeyDown={onFieldKey}
-            disabled={locked}
+            disabled={fieldsLocked}
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? errorId : undefined}
             inputMode="decimal"
             autoComplete="off"
             placeholder="0.00"
           />
-        </Field>
-        <span className="ms-auto flex flex-col items-end pb-2 text-sm font-medium">
-          {amount ? <MoneyText value={amount} /> : "Invalid amount"}
-          <span
-            role="status"
-            className="text-xs font-normal text-foreground/65"
+        </LineCardRow>
+        {addons ? (
+          <>
+            <LineCardActionRow
+              icon={AddCircleIcon}
+              label="Add-ons"
+              id={`sell-line-addons-toggle-${line.key}`}
+              aria-label={`Add-ons for ${line.label}`}
+              aria-expanded={addons.open}
+              aria-controls={
+                addons.open ? `sell-line-addons-${line.key}` : undefined
+              }
+              disabled={locked}
+              onClick={addons.onToggle}
+              value={
+                addonNames.length === 0 ? (
+                  <span className="font-normal text-muted-foreground">
+                    None
+                  </span>
+                ) : addonNames.length === 1 ? (
+                  addonNames[0]
+                ) : (
+                  `${addonNames.length} chosen`
+                )
+              }
+            />
+            {addons.open && addons.panel ? (
+              <div className="pb-2">{addons.panel}</div>
+            ) : null}
+          </>
+        ) : null}
+        {warranty ? (
+          <LineCardRow
+            icon={Shield01Icon}
+            label="Warranty"
+            hint={warrantyShared ? "For every device in this sale" : undefined}
+            field
           >
-            {savingShown ? "Saving…" : null}
-          </span>
-        </span>
-      </div>
-      {line.kind === "accessory" && line.pack_version_id ? (
-        <p className="text-xs text-foreground/65">
-          The unit stays {line.transaction_unit_symbol ?? "pack"}; the stock
-          quantity is checked again before saving.
-        </p>
-      ) : null}
-      {error ? (
-        <p id={errorId} role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
-    </div>
+            <AppSelect
+              id={`${id}-warranty`}
+              aria-label={`Warranty for ${line.label}`}
+              value={warranty.value}
+              placeholder="Default terms"
+              options={[...warranty.options]}
+              width="fit"
+              disabled={locked}
+              onChange={warranty.onChange}
+            />
+          </LineCardRow>
+        ) : null}
+        {onSaveNote ? (
+          <CartLineNote
+            line={line}
+            locked={fieldsLocked}
+            onSave={onSaveNote}
+            onInvalidChange={(invalid) => {
+              setNoteInvalid(invalid)
+              onNoteInvalid(invalid)
+            }}
+          />
+        ) : null}
+        {(line.kind === "accessory" && line.conversion) ||
+        (line.kind === "accessory" && line.pack_version_id) ? (
+          <LineCardNotes>
+            {line.kind === "accessory" && line.conversion ? (
+              <p>
+                {line.conversion.transaction_quantity}{" "}
+                {line.transaction_unit_symbol} →{" "}
+                {line.conversion.stock_quantity}{" "}
+                {line.base_unit_symbol ?? "stock"}
+              </p>
+            ) : null}
+            {line.kind === "accessory" && line.pack_version_id ? (
+              <p>
+                The unit stays {line.transaction_unit_symbol ?? "pack"}; the
+                stock quantity is checked again before saving.
+              </p>
+            ) : null}
+          </LineCardNotes>
+        ) : null}
+        <LineCardActionBar
+          removeLabel={`Remove ${line.label}`}
+          closeLabel={`Close ${line.label}`}
+          disabled={locked}
+          onRemove={onRemove}
+          onClose={() => {
+            setOpen(false)
+            toggleRef.current?.focus()
+          }}
+        />
+      </LineCardPanel>
+    </LineCard>
   )
 }

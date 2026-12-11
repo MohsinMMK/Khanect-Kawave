@@ -1,5 +1,4 @@
 import { cn } from "@/lib/utils"
-import { RecordPanel } from "@/components/ui/record-panel"
 import { Link } from "@tanstack/react-router"
 import { RecordAddFooter } from "@/components/record-add-sheet"
 import { AmountFigure, MoneyText } from "@/components/money-text"
@@ -30,7 +29,6 @@ export function SellCartBar({
   reviewBlockedReason,
   postedSale,
   onHold,
-  onDiscard,
   onStep,
   onComplete,
   onStartAnother,
@@ -50,7 +48,6 @@ export function SellCartBar({
   reviewBlockedReason: string | null
   postedSale: DocumentView | null
   onHold: () => void
-  onDiscard: () => void
   onStep: (step: number) => void
   onComplete: () => void
   onStartAnother: () => void
@@ -59,7 +56,8 @@ export function SellCartBar({
   const holdAction = lines.length ? (
     <Button
       type="button"
-      variant="outline"
+      variant={checkoutStep === 0 ? "secondary" : "outline"}
+      size={checkoutStep === 0 ? "bar" : "default"}
       disabled={
         held.pending ||
         resumePending ||
@@ -104,48 +102,34 @@ export function SellCartBar({
       </RecordAddFooter>
     )
   return checkoutStep === 0 ? (
-    // The cart's bar (owner direction, 4 and 5 Dec 2026): the subtotal,
-    // Hold, then Discard and Continue in one row.
-    <div className="flex w-full flex-col gap-2">
-      <RecordPanel
-        variant="muted"
-        padding="sm"
-        spacing="tight"
-        className="flex items-center justify-between"
-        aria-live="polite"
-      >
-        <div className="min-w-0">
-          <p className="text-sm font-medium">Subtotal</p>
-          <p className="text-xs text-muted-foreground">
-            {cartReady
-              ? `${lines.length} ${lines.length === 1 ? "item" : "items"} in cart`
-              : "Add at least one valid item to continue"}
-          </p>
+    // The cart's bar (owner direction, 11 Dec 2026): the subtotal with no
+    // box, then Hold (or Send to kitchen) and Continue as two equal buttons.
+    // Discard moved to the cart header's menu.
+    <div className="flex w-full flex-col gap-3">
+      <div aria-live="polite" className="flex flex-col gap-1">
+        <div className="flex items-baseline justify-between gap-3 px-1">
+          <span className="text-sm text-muted-foreground">Subtotal</span>
+          <AmountFigure className="shrink-0 font-semibold">
+            {draftGross ? <MoneyText value={draftGross} /> : "—"}
+          </AmountFigure>
         </div>
-        <strong className="shrink-0 text-lg font-medium tabular-nums">
-          {draftGross ? <MoneyText value={draftGross} /> : "—"}
-        </strong>
-      </RecordPanel>
-      {/* Hold (or Send to kitchen) across the cart, then Discard and
-            Continue in one row (owner direction, 5 Dec 2026). */}
-      {holdAction ? <div className="grid">{holdAction}</div> : null}
-      <div className="flex items-center gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={checkoutPending}
-          onClick={() => onDiscard()}
-        >
-          Discard
-        </Button>
+        {!cartReady ? (
+          <p className="px-1 text-xs text-muted-foreground">
+            Add at least one valid item to continue
+          </p>
+        ) : null}
+      </div>
+      <div className="flex items-center gap-2 *:min-w-0 *:flex-1">
+        {holdAction}
         {canComplete ? (
           <Button
             type="button"
-            className="grow"
+            size="bar"
+            aria-label="Continue to payment"
             disabled={!cartReady || checkoutPending}
             onClick={() => onStep(1)}
           >
-            Continue to payment
+            Continue
           </Button>
         ) : null}
       </div>

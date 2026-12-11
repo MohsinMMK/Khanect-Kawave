@@ -1,12 +1,19 @@
 import type { useSellAddonPanels } from "./use-sell-addon-panels"
 import type { useSaleLineEdits } from "./use-sale-line-edits"
 import { type ReactNode } from "react"
-import { SectionTitle } from "@/components/workspace-heading"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Button } from "@/components/ui/button"
-import type { DocumentView, SalesChannel } from "@/lib/types"
+import type {
+  DocumentView,
+  Party,
+  SalesChannel,
+  SellCustomer,
+} from "@/lib/types"
+import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { SellCart, type CartLine } from "./sell-cart"
 import { SellTableService } from "./sell-table-service"
+import { SellCartHeader } from "./sell-cart-header"
+import { cartHeaderSubtitle, cartHeaderTitle } from "./sell-cart-title"
 import type { useAddonsPanel } from "./use-addons-panel"
 import { lineAmount } from "./sale-lines"
 import { kitchenTicketChanges, printKitchenTicket } from "./kitchen-ticket"
@@ -26,7 +33,12 @@ export function SellCartPane({
   partyId,
   customerName,
   pendingPartyId,
-  onRemoveCustomer,
+  onChangeCustomer,
+  parties,
+  canAddCustomer,
+  orderNumber,
+  subtitle,
+  onDiscard,
   checkoutPending,
   cartEditPending,
   onCartEditPending,
@@ -34,7 +46,8 @@ export function SellCartPane({
   changeDue,
   lines,
   promotionReviewRequired,
-  devicesShown,
+  facts,
+  warranty,
   variantImages,
   addonItems,
   addons,
@@ -53,7 +66,16 @@ export function SellCartPane({
   partyId: string
   customerName: string | undefined
   pendingPartyId: string | null
-  onRemoveCustomer: () => void
+  /** Chooses a customer; "" leaves the sale without one. */
+  onChangeCustomer: (partyId: string) => void
+  parties: readonly (SellCustomer | Party)[]
+  /** Whether this person may add a customer from the picker. */
+  canAddCustomer: boolean
+  /** The open order's number, once the order was saved. */
+  orderNumber: number | null
+  /** Replaces the header's line under the title (a hotel stay's room and dates). */
+  subtitle?: string
+  onDiscard: () => void
   checkoutPending: boolean
   cartEditPending: boolean
   onCartEditPending: (pending: boolean) => void
@@ -61,7 +83,8 @@ export function SellCartPane({
   changeDue: string
   lines: CartLine[]
   promotionReviewRequired: boolean
-  devicesShown: boolean
+  facts: Parameters<typeof SellCart>[0]["facts"]
+  warranty: Parameters<typeof SellCart>[0]["warranty"]
   variantImages: Parameters<typeof SellCart>[0]["images"]
   addonItems: Parameters<typeof SellCart>[0]["addonItems"]
   addons: ReturnType<typeof useAddonsPanel>["addons"]
@@ -78,6 +101,7 @@ export function SellCartPane({
     saveDeviceEdit,
     saveLineNote,
     markNoteInvalid,
+    changeLineItem,
   } = lineEdits
   const {
     tableService,
@@ -90,9 +114,33 @@ export function SellCartPane({
     setGuests,
     kitchenSent,
   } = saleOrder
-  return (
-    <div className="flex min-w-0 flex-col gap-4">
-      {checkoutStep === 0 && tableService ? (
+  const channelName = saleChannel?.name
+  const title = cartHeaderTitle({
+    tableService,
+    orderType,
+    tableLabel,
+    channelName,
+    customerName,
+  })
+  const titleIsCustomer = !tableService
+  const headerSubtitle =
+    subtitle ??
+    cartHeaderSubtitle({
+      tableService,
+      orderType,
+      tableLabel,
+      channelName,
+      guests,
+      orderNumber,
+      itemCount: lines.length,
+      customerName,
+      titleIsCustomer,
+    })
+  // The order and customer choices live in the title's popover (owner
+  // direction, 11 Dec 2026); the popover stays shut while the sale saves.
+  const options = (
+    <>
+      {tableService ? (
         <SellTableService
           disabled={tablesLocked}
           orderType={orderType}
@@ -107,37 +155,35 @@ export function SellCartPane({
           onTablesOpen={() => onTablesOpen()}
           guests={guests}
           setGuests={setGuests}
-          canReprint={kitchenSent.length > 0}
-          onReprint={() =>
-            void printKitchenTicket({
-              changes: kitchenTicketChanges([], kitchenSent),
-              tableLabel,
-              orderType,
-              title: "Kitchen · reprint",
-              customerName,
-            })
-          }
         />
       ) : null}
-      {checkoutStep === 0 && partyId ? (
-        <div className="flex min-w-0 items-center justify-between gap-3">
-          <p className="min-w-0 truncate text-sm">
-            <span className="text-muted-foreground">Selling to </span>
-            <bdi className="font-medium">
-              {customerName ?? "the chosen customer"}
-            </bdi>
-          </p>
+      <div className="flex min-w-0 flex-col gap-2">
+        <CustomerCombobox
+          id="sell-cart-customer"
+          value={pendingPartyId ?? (partyId || null)}
+          onChange={(next) => onChangeCustomer(next ?? "")}
+          placeholder="Walk-in customer"
+          parties={parties}
+          disabled={checkoutPending || pendingPartyId !== null}
+          canAdd={canAddCustomer}
+        />
+        {partyId ? (
           <Button
             type="button"
             variant="ghost"
             size="sm"
+            className="self-start"
             disabled={checkoutPending || pendingPartyId !== null}
-            onClick={() => onRemoveCustomer()}
+            onClick={() => onChangeCustomer("")}
           >
             Remove customer
           </Button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
+    </>
+  )
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
       <fieldset
         // A cart line saving on its own keeps its fields, and the
         // seller's focus; everything else waits on checkoutPending.
@@ -151,9 +197,26 @@ export function SellCartPane({
             aria-labelledby="sale-cart-heading"
             className="flex min-w-0 flex-col gap-4"
           >
-            <div className="flex items-center gap-2">
-              <SectionTitle id="sale-cart-heading">Your cart</SectionTitle>
-            </div>
+            <SellCartHeader
+              title={title}
+              subtitle={headerSubtitle}
+              options={options}
+              optionsDisabled={
+                checkoutPending || (tableService && tablesLocked)
+              }
+              canReprint={kitchenSent.length > 0}
+              onReprint={() =>
+                void printKitchenTicket({
+                  changes: kitchenTicketChanges([], kitchenSent),
+                  tableLabel,
+                  orderType,
+                  title: "Kitchen · reprint",
+                  customerName,
+                })
+              }
+              onDiscard={onDiscard}
+              discardDisabled={checkoutPending}
+            />
             {lines.length === 0 ? (
               <Empty variant="compact">
                 <EmptyHeader>
@@ -171,7 +234,9 @@ export function SellCartPane({
                 onSaveDevice={saveDeviceEdit}
                 locked={checkoutPending || promotionReviewRequired}
                 onEditPendingChange={onCartEditPending}
-                devicesShown={devicesShown}
+                facts={facts}
+                onChangeItem={changeLineItem}
+                warranty={warranty}
                 onSaveNote={tableService ? saveLineNote : undefined}
                 onNoteInvalid={tableService ? markNoteInvalid : undefined}
                 images={variantImages}

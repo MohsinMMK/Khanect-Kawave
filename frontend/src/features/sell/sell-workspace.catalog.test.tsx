@@ -13,6 +13,7 @@ import {
   cartPane,
   showCart,
   showItems,
+  discardSale,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -262,14 +263,12 @@ describe("sell photo cards", () => {
     await findPageScan()
     // A phone opens on the items, the cart closed, its bar nowhere.
     expect(screen.queryByRole("region", { name: "Cart" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Discard" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Cart actions" })).toBeNull()
 
     await showCart(user)
     expect(cartPane()).toBeInTheDocument()
     expect(screen.queryByRole("textbox", { name: "Scan" })).toBeNull()
-    await user.click(
-      within(cartPane()).getByRole("button", { name: "Discard" })
-    )
+    await discardSale(user)
     expect(
       await screen.findByRole("alertdialog", { name: /discard/i })
     ).toBeInTheDocument()

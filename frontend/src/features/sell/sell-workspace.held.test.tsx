@@ -12,6 +12,8 @@ import {
   renderSellWorkspace,
   chooseService,
   entryOffered,
+  openCartLine,
+  openSaleOptions,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -341,7 +343,7 @@ describe("persisted held sales", () => {
     expect(
       screen.getByRole("button", { name: "Cart 1 item" })
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Cart actions" })).toBeDisabled()
     act(() => response.reject(new TypeError("Lost response")))
     await user.click(await screen.findByRole("button", { name: "Try again" }))
     await waitFor(() =>
@@ -392,10 +394,13 @@ describe("persisted held sales", () => {
 
   it("leaves the Service tab out when the shop's Services switch is off", async () => {
     heldFixture({ tableService: true, services: false })
+    const user = userEvent.setup()
     renderSellWorkspace("owner")
+    await openSaleOptions(user)
     expect(
       await screen.findByRole("button", { name: "Dine in" })
     ).toHaveAttribute("aria-pressed", "true")
+    await user.keyboard("{Escape}")
     expect(await entryOffered("service")).toBe(false)
   })
 
@@ -404,6 +409,7 @@ describe("persisted held sales", () => {
     const print = vi.spyOn(window, "print").mockImplementation(() => {})
     const user = userEvent.setup()
     renderSellWorkspace("owner")
+    await openSaleOptions(user)
     expect(
       await screen.findByRole("button", { name: "Dine in" })
     ).toHaveAttribute("aria-pressed", "true")
@@ -415,12 +421,14 @@ describe("persisted held sales", () => {
       "true"
     )
     await user.type(screen.getByLabelText("Table"), "4")
+    await user.keyboard("{Escape}")
     await chooseService(user, "Setup")
     await waitFor(() =>
       expect(screen.getByLabelText("Fee (QAR)")).toHaveValue("50.00")
     )
     await user.click(screen.getByRole("button", { name: "Add service" }))
-    await user.click(await screen.findByRole("button", { name: "Add note" }))
+    await screen.findByRole("list", { name: "Cart items" })
+    await openCartLine(user, "Setup")
     const note = screen.getByRole("textbox", { name: "Kitchen note for Setup" })
     await user.type(note, "4111 1111 1111 1111{Enter}")
     expect(
@@ -447,8 +455,13 @@ describe("persisted held sales", () => {
     expect(await screen.findByText("Table 4")).toBeInTheDocument()
     await user.click(await screen.findByRole("button", { name: "Resume" }))
     await screen.findByRole("button", { name: "Cart 1 item" })
+    await openSaleOptions(user)
     expect(screen.getByLabelText("Table")).toHaveValue("4")
-    await user.click(screen.getByRole("button", { name: "Reprint ticket" }))
+    await user.keyboard("{Escape}")
+    await user.click(screen.getByRole("button", { name: "Cart actions" }))
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Reprint ticket" })
+    )
     await waitFor(() => expect(print).toHaveBeenCalledTimes(2))
     expect(document.querySelector(".kitchen-ticket-root")?.textContent).toMatch(
       /Kitchen · reprint.*Table 4 · Dine in.*1 ×Setup.*No ice/
@@ -476,6 +489,7 @@ describe("persisted held sales", () => {
     vi.spyOn(window, "print").mockImplementation(() => {})
     const user = userEvent.setup()
     renderSellWorkspace("owner")
+    await openSaleOptions(user)
     const pickTable = await screen.findByRole("button", { name: /^Table/ })
     expect(pickTable).toHaveTextContent("Choose")
     await user.click(pickTable)
@@ -591,6 +605,7 @@ describe("persisted held sales", () => {
     }))
     const user = userEvent.setup()
     renderSellWorkspace("owner")
+    await openSaleOptions(user)
     await user.click(await screen.findByRole("button", { name: /^Table/ }))
     expect(
       await screen.findByRole("button", { name: "T1, 4 seats, order 12" })

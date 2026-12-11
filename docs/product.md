@@ -141,6 +141,7 @@ Settled; do not re-ask. New decisions are added here.
 | 10 Dec 2026 | Screens may follow Resto POS patterns, never its look; DESIGN.md wins. Outside review tools (Impeccable) only report; the Taste skill is not used on product screens |
 | 10 Dec 2026 | Still out of scope: offline mode, AI forecasts, payroll, customer reservations and loyalty |
 | 11 Dec 2026 | Hotel design approved (waves 6.1–6.3), with four choices: room income is recorded when the guest is **billed**, with Bill nights so far for long stays; **no room tax**; **no passport details** (name, phone and nationality only); and online booking sites, seasonal prices and group bookings are **left out** |
+| 11 Dec 2026 | One calmer cart for every kind of business (owner approved design "A, cleaner"). A cart line is flat: photo, name, amount and one quiet line of details, with its quantity as a badge on the photo. **Tapping a line opens it in place** with only the rows its business needs (quantity, size, IMEI, stay, price, add-ons, warranty, note, Remove); one line is open at a time. The cart's title says who or what is being sold to and opens those choices. **Hold (or Send to kitchen) and Continue share one row, and Discard moves to the cart's ⋯ menu**, replacing the button rows of 5 Dec 2026. On phones the cart fills the screen under an Items back button |
 
 Anything that changes a financial or stock invariant, a migration contract or a DESIGN.md rule not listed here needs an owner decision first.
 

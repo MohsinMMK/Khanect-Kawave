@@ -8,6 +8,7 @@ import {
   renderSellWorkspace,
   sellVariantList,
   openCart,
+  openCartLine,
   openEntry,
   reviewBack,
 } from "./sell-workspace.test-support"
@@ -325,13 +326,12 @@ describe("sell add-on panel", () => {
     }
     await openCart(user, 2)
     const cart = screen.getByRole("list", { name: "Cart items" })
-    const chevrons = within(cart).getAllByRole("button", {
-      name: /Add-ons for Americano/,
-    })
-    expect(chevrons).toHaveLength(2)
+    const addonRow = () =>
+      within(cart).getByRole("button", { name: /Add-ons for Americano/ })
 
     // The oat line takes an extra shot as well: 12.00 + 2.00 + 3.00.
-    await user.click(chevrons[1])
+    await openCartLine(user, "Americano", 1)
+    await user.click(addonRow())
     let panel = await within(cart).findByRole("region", {
       name: /Add-ons for Americano/,
     })
@@ -342,12 +342,12 @@ describe("sell add-on panel", () => {
     ).toHaveTextContent("17.00")
     await user.click(within(panel).getByRole("button", { name: /Save/ }))
     await waitFor(() => expect(within(cart).queryByRole("region")).toBeNull())
-    expect(within(cart).getByText("Oat, Extra shot")).toBeInTheDocument()
-    await waitFor(() => expect(chevrons[1]).toHaveFocus())
+    expect(within(cart).getByText(/Oat, Extra shot$/)).toBeInTheDocument()
+    await waitFor(() => expect(addonRow()).toHaveFocus())
 
     // Back to whole milk alone: it is now the first line's twin, so the two
     // become one line of two.
-    await user.click(chevrons[1])
+    await user.click(addonRow())
     panel = await within(cart).findByRole("region", {
       name: /Add-ons for Americano/,
     })
@@ -355,11 +355,9 @@ describe("sell add-on panel", () => {
     await user.click(within(panel).getByRole("button", { name: /Extra shot/ }))
     await user.click(within(panel).getByRole("button", { name: /Save/ }))
     await waitFor(() =>
-      expect(
-        within(cart).getAllByRole("button", { name: /Add-ons for Americano/ })
-      ).toHaveLength(1)
+      expect(within(cart).getAllByRole("listitem")).toHaveLength(1)
     )
-    expect(within(cart).getByText("Whole")).toBeInTheDocument()
+    expect(within(cart).getByText(/· Whole$/)).toBeInTheDocument()
     expect(within(cart).getByLabelText(/Quantity for/)).toHaveValue("2")
   })
 
@@ -385,20 +383,18 @@ describe("sell add-on panel", () => {
     await openCart(user, 2)
     const cart = screen.getByRole("list", { name: "Cart items" })
     // The oat line carries a note for the kitchen.
-    await user.click(
-      within(cart).getAllByRole("button", { name: "Add note" })[1]
-    )
+    await openCartLine(user, "Americano", 1)
     await user.type(
-      within(cart).getAllByRole("textbox", {
+      within(cart).getByRole("textbox", {
         name: /Kitchen note for Americano/,
-      })[0],
+      }),
       "Extra hot{Enter}"
     )
 
     // Turned into the whole-milk line's twin, it would lose the note: the
     // panel says so and keeps both lines.
     await user.click(
-      within(cart).getAllByRole("button", { name: /Add-ons for Americano/ })[1]
+      within(cart).getByRole("button", { name: /Add-ons for Americano/ })
     )
     const panel = await within(cart).findByRole("region", {
       name: /Add-ons for Americano/,
@@ -410,9 +406,7 @@ describe("sell add-on panel", () => {
         /is already in the cart with these add-ons/
       )
     ).toBeInTheDocument()
-    expect(
-      within(cart).getAllByRole("button", { name: /Add-ons for Americano/ })
-    ).toHaveLength(2)
+    expect(within(cart).getAllByRole("listitem")).toHaveLength(2)
     expect(within(cart).getByDisplayValue("Extra hot")).toBeInTheDocument()
   })
 
@@ -483,6 +477,7 @@ describe("sell payment total", () => {
 
     // Nothing waits between the change and Payment, so the preview still
     // belongs to the old cart.
+    await openCartLine(user, "Flat white")
     fireEvent.click(screen.getByRole("button", { name: "Remove Flat white" }))
     fireEvent.click(next())
     expect(due()).toHaveTextContent("Checking total…")
