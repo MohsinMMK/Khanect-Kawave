@@ -1,8 +1,14 @@
 //! The kitchen screen: tickets split by station, moved new -> ready -> done.
 //! Staff who read sales or work in the kitchen see the board; `kitchen_update`
 //! moves tickets. Capabilities alone gate these: Kitchen holds no other.
+use std::convert::Infallible;
+
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use axum::http::header::CACHE_CONTROL;
+use axum::response::IntoResponse;
+use axum::response::sse::{Event, KeepAlive, Sse};
+use futures_util::stream::{self, StreamExt};
 use serde::Deserialize;
 
 use crate::AppState;
@@ -14,7 +20,7 @@ use crate::domain::kitchen::{
 };
 use crate::error::AppError;
 
-pub(super) fn reads_tickets(user: &AuthUser) -> Result<(), AppError> {
+fn reads_tickets(user: &AuthUser) -> Result<(), AppError> {
     if user.can(Capability::KitchenUpdate) {
         Ok(())
     } else {
@@ -69,4 +75,33 @@ pub async fn move_ticket(
     let ticket = move_kitchen_ticket(&pool, &user.id, &id, body).await?;
     state.live.orders_changed(&user);
     Ok(Json(ticket))
+}
+
+/// `GET /api/live/orders`: server-sent events for open orders and tickets.
+/// Reads nothing from the database.
+pub async fn live_orders(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<impl IntoResponse, AppError> {
+    reads_tickets(&user)?;
+    let live = state.live.listen(&user).ok_or_else(|| {
+        AppError::new(
+            axum::http::StatusCode::TOO_MANY_REQUESTS,
+            "live_streams_full",
+            "Too many screens are open. This one refreshes by itself.",
+        )
+    })?;
+    // The first event opens the stream through the proxy at once.
+    let opened =
+        stream::once(async { Ok::<_, Infallible>(Event::default().event("ready").data("1")) });
+    let changes = stream::unfold(live, |mut live| async move {
+        live.next()
+            .await
+            .map(|()| (Ok(Event::default().event("changed").data("1")), live))
+    });
+    Ok((
+        // `no-transform`: a proxy that compresses would hold messages back.
+        [(CACHE_CONTROL, "no-cache, no-transform")],
+        Sse::new(opened.chain(changes)).keep_alive(KeepAlive::default()),
+    ))
 }
