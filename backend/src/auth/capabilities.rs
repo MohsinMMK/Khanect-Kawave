@@ -45,6 +45,9 @@ pub enum Capability {
     KitchenUpdate,
     /// Mark rooms clean, dirty or out of use.
     RoomsUpdate,
+    /// Add, change and switch off agents and their chat settings (owner
+    /// default; manager and accountant adjustable, 12 Dec 2026).
+    AgentsManage,
 }
 
 /// One stored per-person adjustment, already parsed. Rows with unknown keys
@@ -53,7 +56,7 @@ pub enum Capability {
 pub type PermissionOverride = (Capability, bool);
 
 impl Capability {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::SalesDocumentRead,
         Self::SalesDocumentWrite,
         Self::SalesDocumentIssue,
@@ -77,11 +80,12 @@ impl Capability {
         Self::SchemaManage,
         Self::KitchenUpdate,
         Self::RoomsUpdate,
+        Self::AgentsManage,
     ];
 
     /// Per-person permissions in the order the owner sees them. Every other
     /// capability is fixed by role.
-    pub const PERSONAL: [Self; 16] = [
+    pub const PERSONAL: [Self; 17] = [
         Self::SalesDocumentIssue,
         Self::PriceOverride,
         Self::Backdate,
@@ -98,6 +102,7 @@ impl Capability {
         Self::SchemaManage,
         Self::KitchenUpdate,
         Self::RoomsUpdate,
+        Self::AgentsManage,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -125,6 +130,7 @@ impl Capability {
             Self::SchemaManage => "schema_manage",
             Self::KitchenUpdate => "kitchen_update",
             Self::RoomsUpdate => "rooms_update",
+            Self::AgentsManage => "agents_manage",
         }
     }
 
@@ -156,7 +162,8 @@ impl Capability {
             | Self::PurchaseRecord
             | Self::CatalogWrite
             | Self::StockManage
-            | Self::SchemaManage => role != Role::Cashier,
+            | Self::SchemaManage
+            | Self::AgentsManage => role != Role::Cashier,
             Self::MemberManage | Self::BusinessConfigure | Self::CreditOverride => {
                 role == Role::Owner
             }
@@ -168,6 +175,8 @@ impl Capability {
     pub fn allowed(self, job: Job) -> bool {
         self.role_allows(job.role())
             && match job {
+                // Agents are the owner's until the owner hands them on.
+                _ if self == Self::AgentsManage => job == Job::Owner,
                 Job::Owner | Job::Manager | Job::Accountant | Job::Cashier => true,
                 // Orders and the kitchen, but no money.
                 Job::Waiter => !matches!(
@@ -237,12 +246,22 @@ pub struct PermissionView {
 }
 
 pub fn permission_views(job: Job, overrides: &[PermissionOverride]) -> Vec<PermissionView> {
+    permission_views_with(job, &[], overrides)
+}
+
+/// Views where `grants` are the shop's own job defaults (migration 0137)
+/// and `overrides` the person's whole set, personal rows before grants.
+pub fn permission_views_with(
+    job: Job,
+    grants: &[PermissionOverride],
+    overrides: &[PermissionOverride],
+) -> Vec<PermissionView> {
     Capability::PERSONAL
         .into_iter()
         .map(|key| PermissionView {
             key,
             allowed: key.effective(job, overrides),
-            default: key.allowed(job),
+            default: key.effective(job, grants),
             adjustable: key.adjustable(job),
         })
         .collect()
@@ -280,6 +299,7 @@ mod tests {
             (Capability::SalesDocumentIssue, true, true, true),
             (Capability::KitchenUpdate, true, true, true),
             (Capability::RoomsUpdate, true, true, true),
+            (Capability::AgentsManage, true, false, false),
         ];
         assert_eq!(table.len(), Capability::PERSONAL.len());
         for (key, owner, accountant, cashier) in table {
@@ -396,7 +416,7 @@ mod tests {
     #[test]
     fn permission_views_report_effective_default_and_adjustable() {
         let views = permission_views(Job::Cashier, &[(Capability::PriceOverride, true)]);
-        assert_eq!(views.len(), 16);
+        assert_eq!(views.len(), 17);
         assert_eq!(
             views[1],
             PermissionView {

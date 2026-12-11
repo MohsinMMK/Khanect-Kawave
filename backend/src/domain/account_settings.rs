@@ -176,13 +176,15 @@ pub async fn set_notification_preferences(
     let mut tx = pool.begin().await?;
     sqlx::query(
         "INSERT INTO user_notification_preferences
-            (user_id, payment_received, invoice_overdue, quote_decided, weekly_summary)
-         VALUES ($1, $2, $3, $4, $5)
+            (user_id, payment_received, invoice_overdue, quote_decided, weekly_summary, version)
+         VALUES ($1, $2, $3, $4, $5, 2)
          ON CONFLICT (user_id) DO UPDATE
          SET payment_received = EXCLUDED.payment_received,
              invoice_overdue = EXCLUDED.invoice_overdue,
              quote_decided = EXCLUDED.quote_decided,
              weekly_summary = EXCLUDED.weekly_summary,
+             -- The whole grid (migration 0137) shares this version.
+             version = user_notification_preferences.version + 1,
              updated_at = now()",
     )
     .bind(user_id)

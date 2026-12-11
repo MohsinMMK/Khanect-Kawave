@@ -28,6 +28,7 @@ export const PERMISSION_KEYS = [
   "schema_manage",
   "kitchen_update",
   "rooms_update",
+  "agents_manage",
 ] as const
 
 export type PermissionKey = (typeof PERMISSION_KEYS)[number]
@@ -38,6 +39,7 @@ export type PermissionGroup =
   | "stock"
   | "contacts"
   | "tables"
+  | "agents"
 
 export type PermissionDefinition = {
   key: PermissionKey
@@ -57,6 +59,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
   "stock",
   "contacts",
   "tables",
+  "agents",
 ]
 
 export const PERMISSION_GROUP_LABELS: Readonly<
@@ -67,6 +70,7 @@ export const PERMISSION_GROUP_LABELS: Readonly<
   stock: "permissions.group.stock",
   contacts: "permissions.group.contacts",
   tables: "permissions.group.tables",
+  agents: "permissions.group.agents",
 }
 
 /** The one thing each of these jobs does. */
@@ -145,6 +149,12 @@ export const PERMISSIONS: readonly PermissionDefinition[] = [
   permission("stock_manage", "stock", false, false),
   permission("party_write", "contacts", true, true),
   permission("schema_manage", "tables", false, false),
+  // Agents are the owner's; a manager or accountant may be given them
+  // (12 Dec 2026). Nobody else.
+  {
+    ...permission("agents_manage", "agents", false, false),
+    defaults: perJob((job) => job === "owner"),
+  },
 ]
 
 const BY_KEY: ReadonlyMap<PermissionKey, PermissionDefinition> = new Map(

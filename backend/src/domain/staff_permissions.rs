@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
 
 use crate::auth::capabilities::{
-    Capability, PermissionOverride, PermissionView, parse_overrides, permission_views,
+    Capability, PermissionOverride, PermissionView, parse_overrides, permission_views_with,
 };
 use crate::auth::extract::{AuthUser, Role};
 use crate::auth::job::Job;
@@ -60,9 +60,9 @@ pub async fn load_access(
     type AccessRow = (String, Option<String>, Vec<String>, Vec<bool>);
     let row: Option<AccessRow> = sqlx::query_as(
         "SELECT u.role, u.job,
-                ARRAY(SELECT o.permission FROM staff_permission_overrides o
+                ARRAY(SELECT o.permission FROM staff_permission_adjustments o
                       WHERE o.user_id = u.id ORDER BY o.permission),
-                ARRAY(SELECT o.allowed FROM staff_permission_overrides o
+                ARRAY(SELECT o.allowed FROM staff_permission_adjustments o
                       WHERE o.user_id = u.id ORDER BY o.permission)
          FROM users u WHERE u.id = $1",
     )
@@ -76,8 +76,67 @@ pub async fn load_access(
     ))
 }
 
-/// (user id, role, job, permissions version, override keys, override allowed).
-type PersonRow = (String, String, Option<String>, i32, Vec<String>, Vec<bool>);
+/// A person's own stored adjustments, without their job's defaults.
+async fn personal_overrides(
+    executor: impl sqlx::PgExecutor<'_>,
+    user_id: &str,
+) -> Result<Vec<PermissionOverride>, AppError> {
+    let rows: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT permission, allowed FROM staff_permission_overrides
+         WHERE user_id = $1 ORDER BY permission",
+    )
+    .bind(user_id)
+    .fetch_all(executor)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(key, allowed)| Capability::parse(&key).map(|key| (key, allowed)))
+        .collect())
+}
+
+/// One job's defaults from `{"job/permission": allowed}`.
+fn grants_for(job: Job, all: &BTreeMap<String, bool>) -> Vec<PermissionOverride> {
+    all.iter()
+        .filter_map(|(name, allowed)| {
+            let (stored_job, key) = name.split_once('/')?;
+            let key = Capability::parse(key)?;
+            (stored_job == job.as_str() && key.adjustable(job)).then_some((key, *allowed))
+        })
+        .collect()
+}
+
+/// The shop's own job defaults (migration 0137), per job; unknown keys and
+/// rows a job cannot adjust are dropped.
+pub async fn all_job_grants(
+    executor: impl sqlx::PgExecutor<'_>,
+) -> Result<BTreeMap<Job, Vec<PermissionOverride>>, AppError> {
+    let rows: Vec<(String, String, bool)> = sqlx::query_as(
+        "SELECT job, permission, allowed FROM job_permission_defaults ORDER BY job, permission",
+    )
+    .fetch_all(executor)
+    .await?;
+    let mut grants: BTreeMap<Job, Vec<PermissionOverride>> = BTreeMap::new();
+    for (job, key, allowed) in rows {
+        if let (Some(job), Some(key)) = (Job::parse(&job), Capability::parse(&key))
+            && key.adjustable(job)
+        {
+            grants.entry(job).or_default().push((key, allowed));
+        }
+    }
+    Ok(grants)
+}
+
+/// (user id, role, job, permissions version, override keys, override allowed,
+/// the shop's job defaults as `{"job/permission": allowed}`).
+type PersonRow = (
+    String,
+    String,
+    Option<String>,
+    i32,
+    Vec<String>,
+    Vec<bool>,
+    sqlx::types::Json<BTreeMap<String, bool>>,
+);
 
 /// Permission blocks for many people of one business (team / user lists).
 /// Roles come from the local `users` projection that enforcement reads.
@@ -90,20 +149,25 @@ pub async fn load_people(
                 ARRAY(SELECT o.permission FROM staff_permission_overrides o
                       WHERE o.user_id = u.id ORDER BY o.permission),
                 ARRAY(SELECT o.allowed FROM staff_permission_overrides o
-                      WHERE o.user_id = u.id ORDER BY o.permission)
+                      WHERE o.user_id = u.id ORDER BY o.permission),
+                (SELECT COALESCE(jsonb_object_agg(d.job || '/' || d.permission, d.allowed), '{}')
+                 FROM job_permission_defaults d)
          FROM users u WHERE u.id = ANY($1)",
     )
     .bind(user_ids)
     .fetch_all(executor)
     .await?;
     rows.into_iter()
-        .map(|(id, role, job, version, keys, allowed)| {
+        .map(|(id, role, job, version, keys, allowed, grants)| {
             let job = Job::stored(Role::parse(&role)?, job.as_deref());
+            let job_grants = grants_for(job, &grants.0);
+            let mut overrides = parse_overrides(keys, allowed);
+            overrides.extend(job_grants.iter().copied());
             Ok((
                 id,
                 PersonPermissions {
                     job,
-                    permissions: permission_views(job, &parse_overrides(keys, allowed)),
+                    permissions: permission_views_with(job, &job_grants, &overrides),
                     permissions_version: version,
                 },
             ))
@@ -189,12 +253,13 @@ fn parse_request(overrides: &BTreeMap<String, bool>) -> Result<Vec<PermissionOve
 /// adjusted for the job is accepted only when it repeats the default.
 fn normalize_for_job(
     job: Job,
+    grants: &[PermissionOverride],
     requested: &[PermissionOverride],
 ) -> Result<Vec<PermissionOverride>, AppError> {
     let mut rejected = BTreeMap::new();
     let mut kept = Vec::new();
     for (key, allowed) in requested {
-        if *allowed == key.allowed(job) {
+        if *allowed == key.effective(job, grants) {
             continue;
         }
         if key.adjustable(job) {
@@ -213,11 +278,15 @@ fn normalize_for_job(
     Ok(kept)
 }
 
-fn normalized_stored(job: Job, stored: &[PermissionOverride]) -> Vec<PermissionOverride> {
+fn normalized_stored(
+    job: Job,
+    grants: &[PermissionOverride],
+    stored: &[PermissionOverride],
+) -> Vec<PermissionOverride> {
     let mut kept: Vec<_> = stored
         .iter()
         .copied()
-        .filter(|(key, allowed)| key.adjustable(job) && *allowed != key.allowed(job))
+        .filter(|(key, allowed)| key.adjustable(job) && *allowed != key.effective(job, grants))
         .collect();
     kept.sort();
     kept
@@ -252,14 +321,23 @@ async fn replace_locked(
         ));
     }
     let job = Job::stored(role, job.as_deref());
-    let wanted = normalize_for_job(job, requested)?;
-    let stored = normalized_stored(job, &load_access(&mut **tx, target).await?.1);
+    let grants = all_job_grants(&mut **tx)
+        .await?
+        .remove(&job)
+        .unwrap_or_default();
+    let with_grants = |personal: &[PermissionOverride]| {
+        let mut all = personal.to_vec();
+        all.extend(grants.iter().copied());
+        permission_views_with(job, &grants, &all)
+    };
+    let wanted = normalize_for_job(job, &grants, requested)?;
+    let stored = normalized_stored(job, &grants, &personal_overrides(&mut **tx, target).await?);
     if wanted == stored {
         // Content-idempotent: a retry of a saved change, or a save that
         // changes nothing, returns the current state without a new version.
         return Ok(StaffPermissionsView {
             user_id: target.to_string(),
-            permissions: permission_views(job, &stored),
+            permissions: with_grants(&stored),
             permissions_version: version,
         });
     }
@@ -296,7 +374,11 @@ async fn replace_locked(
         .collect();
     let changed: Vec<&str> = Capability::PERSONAL
         .into_iter()
-        .filter(|key| key.effective(job, &stored) != key.effective(job, &wanted))
+        .filter(|key| {
+            let before: Vec<_> = stored.iter().chain(&grants).copied().collect();
+            let after: Vec<_> = wanted.iter().chain(&grants).copied().collect();
+            key.effective(job, &before) != key.effective(job, &after)
+        })
         .map(Capability::as_str)
         .collect();
     sqlx::query(
@@ -332,7 +414,7 @@ async fn replace_locked(
     .await?;
     Ok(StaffPermissionsView {
         user_id: target.to_string(),
-        permissions: permission_views(job, &wanted),
+        permissions: with_grants(&wanted),
         permissions_version: next,
     })
 }
@@ -515,20 +597,22 @@ mod tests {
             (Capability::PartyWrite, false),
         ];
         assert_eq!(
-            normalize_for_job(Job::Cashier, &requested).unwrap(),
+            normalize_for_job(Job::Cashier, &[], &requested).unwrap(),
             vec![
                 (Capability::PriceOverride, true),
                 (Capability::PartyWrite, false)
             ]
         );
-        let error =
-            normalize_for_job(Job::Cashier, &[(Capability::CorrectionIssue, true)]).unwrap_err();
+        let error = normalize_for_job(Job::Cashier, &[], &[(Capability::CorrectionIssue, true)])
+            .unwrap_err();
         assert_eq!(
             error.details.unwrap()["fields"]["correction_issue"],
             serde_json::json!("not_adjustable")
         );
-        assert!(normalize_for_job(Job::Accountant, &[(Capability::PriceOverride, false)]).is_ok());
-        assert!(normalize_for_job(Job::Owner, &[(Capability::PriceOverride, false)]).is_err());
+        assert!(
+            normalize_for_job(Job::Accountant, &[], &[(Capability::PriceOverride, false)]).is_ok()
+        );
+        assert!(normalize_for_job(Job::Owner, &[], &[(Capability::PriceOverride, false)]).is_err());
     }
 
     #[test]
@@ -541,7 +625,7 @@ mod tests {
             (Capability::Backdate, true),
         ];
         assert_eq!(
-            normalized_stored(Job::Cashier, &stored),
+            normalized_stored(Job::Cashier, &[], &stored),
             vec![(Capability::Backdate, true)]
         );
     }

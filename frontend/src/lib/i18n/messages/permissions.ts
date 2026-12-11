@@ -5,6 +5,7 @@ export const permissionsEn = {
   "permissions.group.stock": "Purchases and stock",
   "permissions.group.contacts": "Customers and suppliers",
   "permissions.group.tables": "Tables",
+  "permissions.group.agents": "Agents",
 
   "permissions.sales_document_issue.label": "Complete sales and run the till",
   "permissions.sales_document_issue.description":
@@ -12,6 +13,9 @@ export const permissionsEn = {
   "permissions.kitchen_update.label": "Update kitchen tickets",
   "permissions.kitchen_update.description":
     "Mark kitchen tickets ready and served.",
+  "permissions.agents_manage.label": "Manage agents",
+  "permissions.agents_manage.description":
+    "Add, change and switch off agents, and choose who may chat with them.",
   "permissions.rooms_update.label": "Update room cleaning",
   "permissions.rooms_update.description":
     "Mark rooms clean, dirty or out of use.",

@@ -1575,9 +1575,9 @@ pub async fn verify_managed_session(
     // returns the display name and per-person permission adjustments.
     let actor: Option<ActorProjection> = sqlx::query_as(
         "SELECT u.role, u.is_active, u.id, u.username,
-                ARRAY(SELECT o.permission FROM staff_permission_overrides o
+                ARRAY(SELECT o.permission FROM staff_permission_adjustments o
                       WHERE o.user_id = u.id ORDER BY o.permission),
-                ARRAY(SELECT o.allowed FROM staff_permission_overrides o
+                ARRAY(SELECT o.allowed FROM staff_permission_adjustments o
                       WHERE o.user_id = u.id ORDER BY o.permission),
                 business_currency(), business_money_scale(), u.job
          FROM users u WHERE u.id = $1",

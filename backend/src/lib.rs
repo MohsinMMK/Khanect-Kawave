@@ -23,6 +23,8 @@ pub mod tenancy;
 #[cfg(test)]
 mod live_tests;
 #[cfg(test)]
+mod live_tests_agents;
+#[cfg(test)]
 mod live_tests_business;
 #[cfg(test)]
 mod live_tests_business_access;
@@ -136,6 +138,8 @@ mod live_tests_sales_channels;
 mod live_tests_sales_work;
 #[cfg(test)]
 mod live_tests_sales_work_paging;
+#[cfg(test)]
+mod live_tests_settings_data;
 #[cfg(test)]
 mod live_tests_staff_permissions;
 #[cfg(test)]

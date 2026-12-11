@@ -24,8 +24,8 @@ const CASHIER_DEFAULTS: PermissionKey[] = [
 ]
 
 describe("permissions", () => {
-  it("lists the sixteen permissions once each", () => {
-    expect(PERMISSION_KEYS).toHaveLength(16)
+  it("lists the seventeen permissions once each", () => {
+    expect(PERMISSION_KEYS).toHaveLength(17)
     expect(PERMISSIONS.map((definition) => definition.key).sort()).toEqual(
       [...PERMISSION_KEYS].sort()
     )
@@ -34,7 +34,7 @@ describe("permissions", () => {
   it("gives owners and accountants everything and cashiers the counter basics, and lets the owner adjust accountants, and cashiers only where listed", () => {
     for (const key of PERMISSION_KEYS) {
       expect(jobDefault("owner", key)).toBe(true)
-      expect(jobDefault("accountant", key)).toBe(true)
+      expect(jobDefault("accountant", key)).toBe(key !== "agents_manage")
       expect(jobDefault("cashier", key)).toBe(CASHIER_DEFAULTS.includes(key))
     }
     for (const key of PERMISSION_KEYS) {

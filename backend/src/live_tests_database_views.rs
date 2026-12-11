@@ -610,3 +610,72 @@ async fn shared_purchasing_views_are_not_listed_to_a_cashier() {
     .await;
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
 }
+
+const DASHBOARDS: &str = "kawave.dashboards.v1";
+
+/// A first save of the dashboards set; returns the status.
+async fn save_dashboards(
+    router: axum::Router,
+    scope: &str,
+    views: Value,
+    cookies: &SessionCookies,
+) -> StatusCode {
+    send(
+        router,
+        json_request(
+            Method::PUT,
+            "/api/database-views",
+            json!({"register": DASHBOARDS, "scope": scope, "views": views, "expected_version": null}),
+            Some(cookies),
+            true,
+        ),
+    )
+    .await
+    .status()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn dashboards_keep_their_cards_and_refuse_a_card_off_the_grid() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    let (owner, cashier) = bootstrap_with_cashier(&router, &pool, "dash_owner", "dash_till").await;
+    let overview = json!([{
+        "id": "overview", "name": "Overview", "layout": "dashboard",
+        "cards": [
+            {"id": "owed", "kind": "owed_figure", "w": 3, "h": 2, "x": 0, "y": 0},
+            {"id": "collected", "kind": "sales_vs_collected", "w": 8, "h": 4, "x": 0, "y": 2, "period": "12m"}
+        ]
+    }]);
+    assert_eq!(
+        save_dashboards(router.clone(), "personal", overview.clone(), &cashier).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        sets(router.clone(), &cashier).await["personal"][DASHBOARDS]["views"],
+        overview
+    );
+
+    // A card past the twelfth column is refused and nothing is kept.
+    let off_grid = json!([{
+        "id": "money", "name": "Money", "layout": "dashboard",
+        "cards": [{"id": "a", "kind": "payment_mix", "w": 6, "h": 4, "x": 8, "y": 0}]
+    }]);
+    assert_eq!(
+        save_dashboards(router.clone(), "personal", off_grid, &owner).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(sets(router.clone(), &owner).await["personal"], json!({}));
+
+    // Sharing a dashboard with the shop needs schema_manage, as views do.
+    assert_eq!(
+        save_dashboards(router.clone(), "shared", overview.clone(), &cashier).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        save_dashboards(router.clone(), "shared", overview, &owner).await,
+        StatusCode::OK
+    );
+}
