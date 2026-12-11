@@ -102,6 +102,15 @@ afterEach(() => {
 })
 
 beforeEach(() => {
+  // Segmented controls measure their chosen segment; jsdom has no observer.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  )
   authState.role = "owner"
   authState.managed = false
   authState.runtime = false
@@ -636,13 +645,26 @@ describe("Settings page sections", () => {
       JSON.parse(window.localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}")
     ).toMatchObject({ theme: "dark", language: "en" })
 
-    const compact = screen.getByRole("switch", { name: /compact/i })
+    const compact = screen.getByRole("radio", { name: "Compact" })
     expect(compact).not.toBeChecked()
     await user.click(compact)
     expect(compact).toBeChecked()
+    expect(document.documentElement.dataset.density).toBe("compact")
     expect(
       JSON.parse(window.localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}")
     ).toMatchObject({ density: "compact" })
+
+    // An accent swaps the primary family through the root's data-accent.
+    expect(screen.getByRole("radio", { name: "Cyan" })).toBeChecked()
+    await user.click(screen.getByRole("radio", { name: "Violet" }))
+    expect(document.documentElement.dataset.accent).toBe("violet")
+    expect(
+      JSON.parse(window.localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}")
+    ).toMatchObject({ accent: "violet" })
+
+    // Text size has two steps: the 10px floor leaves no room for Small.
+    await user.click(screen.getByRole("button", { name: "Large" }))
+    expect(document.documentElement.dataset.textSize).toBe("larger")
 
     // Reset puts the page choices back but keeps the language.
     await user.click(screen.getByRole("button", { name: "Reset defaults" }))
@@ -651,9 +673,16 @@ describe("Settings page sections", () => {
       "true"
     )
     expect(compact).not.toBeChecked()
+    expect(document.documentElement.dataset.accent).toBe("cyan")
     expect(
       JSON.parse(window.localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}")
-    ).toMatchObject({ theme: "system", density: "comfortable", language: "en" })
+    ).toMatchObject({
+      theme: "system",
+      accent: "cyan",
+      density: "comfortable",
+      textSize: "default",
+      language: "en",
+    })
 
     // Arrow keys move between theme choices.
     await user.click(screen.getByRole("radio", { name: /^Light/i }))
@@ -664,7 +693,7 @@ describe("Settings page sections", () => {
     expect(screen.getByRole("radio", { name: /System/i })).toBeChecked()
   })
 
-  it("resets the sidebar's hidden rows from Appearance and keeps pins", async () => {
+  it("resets the sidebar's hidden rows from Sidebar and keeps pins", async () => {
     mockSettingsApi()
     const memoryKey = "kawave.nav-memory:u-owner:default"
     window.localStorage.setItem(
@@ -678,7 +707,7 @@ describe("Settings page sections", () => {
       })
     )
     const user = userEvent.setup()
-    renderSettings({ path: "/settings/appearance" })
+    renderSettings({ path: "/settings/sidebar" })
 
     await user.click(
       await screen.findByRole("button", { name: "Reset sidebar" })
@@ -695,10 +724,6 @@ describe("Settings page sections", () => {
     expect(saved.hiddenSell).toEqual([])
     expect(saved.closedGroups).toEqual([])
     expect(saved.pinned).toHaveLength(1)
-    // Reset defaults is a separate, untouched control.
-    expect(
-      screen.getByRole("button", { name: "Reset defaults" })
-    ).toBeDisabled()
   })
 
   it("fails closed on a malformed settings response but keeps personal pages when the request fails", async () => {

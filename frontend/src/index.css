@@ -223,6 +223,92 @@
   --sidebar-ring: oklch(0.708 0 0);
 }
 
+/*
+ * Accent sets (Settings › Preferences, owner decision 12 Dec 2026): each
+ * named set swaps the primary family and keeps cyan's lightness, so contrast
+ * holds. The root carries the person's choice in `data-accent`; a swatch or
+ * preview may carry its own. Cyan is the default (:root and .dark above) and
+ * is repeated here only so a cyan swatch inside another accent stays cyan.
+ */
+[data-accent="cyan"] {
+  --primary: oklch(0.52 0.105 223.128);
+  --primary-foreground: oklch(0.984 0.019 200.873);
+  --sidebar-primary: oklch(0.609 0.126 221.723);
+  --sidebar-primary-foreground: oklch(0.984 0.019 200.873);
+}
+.dark[data-accent="cyan"],
+.dark [data-accent="cyan"] {
+  --primary: oklch(0.45 0.085 224.283);
+  --primary-foreground: oklch(0.984 0.019 200.873);
+  --sidebar-primary: oklch(0.715 0.143 215.221);
+  --sidebar-primary-foreground: oklch(0.302 0.056 229.695);
+}
+[data-accent="blue"] {
+  --primary: oklch(0.52 0.16 262);
+  --primary-foreground: oklch(0.985 0.012 262);
+  --sidebar-primary: oklch(0.6 0.17 262);
+  --sidebar-primary-foreground: oklch(0.985 0.012 262);
+}
+.dark[data-accent="blue"],
+.dark [data-accent="blue"] {
+  --primary: oklch(0.45 0.13 262);
+  --primary-foreground: oklch(0.985 0.012 262);
+  --sidebar-primary: oklch(0.72 0.14 262);
+  --sidebar-primary-foreground: oklch(0.3 0.08 262);
+}
+[data-accent="violet"] {
+  --primary: oklch(0.52 0.17 293);
+  --primary-foreground: oklch(0.985 0.012 293);
+  --sidebar-primary: oklch(0.6 0.18 293);
+  --sidebar-primary-foreground: oklch(0.985 0.012 293);
+}
+.dark[data-accent="violet"],
+.dark [data-accent="violet"] {
+  --primary: oklch(0.45 0.14 293);
+  --primary-foreground: oklch(0.985 0.012 293);
+  --sidebar-primary: oklch(0.72 0.14 293);
+  --sidebar-primary-foreground: oklch(0.3 0.09 293);
+}
+[data-accent="green"] {
+  --primary: oklch(0.52 0.12 158);
+  --primary-foreground: oklch(0.985 0.015 158);
+  --sidebar-primary: oklch(0.6 0.13 158);
+  --sidebar-primary-foreground: oklch(0.985 0.015 158);
+}
+.dark[data-accent="green"],
+.dark [data-accent="green"] {
+  --primary: oklch(0.45 0.1 158);
+  --primary-foreground: oklch(0.985 0.015 158);
+  --sidebar-primary: oklch(0.74 0.14 158);
+  --sidebar-primary-foreground: oklch(0.3 0.06 158);
+}
+[data-accent="orange"] {
+  --primary: oklch(0.52 0.14 48);
+  --primary-foreground: oklch(0.985 0.014 60);
+  --sidebar-primary: oklch(0.62 0.16 48);
+  --sidebar-primary-foreground: oklch(0.985 0.014 60);
+}
+.dark[data-accent="orange"],
+.dark [data-accent="orange"] {
+  --primary: oklch(0.45 0.12 48);
+  --primary-foreground: oklch(0.985 0.014 60);
+  --sidebar-primary: oklch(0.74 0.14 55);
+  --sidebar-primary-foreground: oklch(0.3 0.06 48);
+}
+[data-accent="rose"] {
+  --primary: oklch(0.52 0.17 5);
+  --primary-foreground: oklch(0.985 0.012 5);
+  --sidebar-primary: oklch(0.6 0.18 5);
+  --sidebar-primary-foreground: oklch(0.985 0.012 5);
+}
+.dark[data-accent="rose"],
+.dark [data-accent="rose"] {
+  --primary: oklch(0.45 0.14 5);
+  --primary-foreground: oklch(0.985 0.012 5);
+  --sidebar-primary: oklch(0.72 0.15 5);
+  --sidebar-primary-foreground: oklch(0.3 0.08 5);
+}
+
 @theme inline {
   /* The app's smallest text size, 10px: DESIGN.md › Typography. */
   --text-3xs: 0.625rem;

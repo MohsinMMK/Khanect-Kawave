@@ -15,6 +15,8 @@ import {
   SettingsRow,
 } from "@/components/settings-rows"
 import { Button } from "@/components/ui/button"
+import { Switch } from "@/components/ui/switch"
+import { useAppearance } from "@/lib/appearance-context"
 import { useT } from "@/lib/i18n/i18n"
 
 import { SectionHeader } from "./settings-chrome"
@@ -37,6 +39,7 @@ export function SidebarSettingsSection() {
   const memory = useNavMemory()
   const pins = useNavPinActions()
   const sidebar = useNavSidebarActions()
+  const { preferences, setPreferences } = useAppearance()
   const hidden = memory.hiddenRows
   const somethingToReset = hidden.length > 0 || memory.hiddenSell.length > 0
 
@@ -116,6 +119,24 @@ export function SidebarSettingsSection() {
         )}
       </SettingsGroup>
       <SettingsGroup title={t("settings.sidebar.start")}>
+        <SettingsRow
+          inline
+          label={t("settings.appearance.sidebar")}
+          description={t("settings.appearance.sidebarHelp")}
+        >
+          {(control) => (
+            <Switch
+              {...control}
+              checked={preferences.sidebar === "collapsed"}
+              onCheckedChange={(on) =>
+                setPreferences((current) => ({
+                  ...current,
+                  sidebar: on ? "collapsed" : "expanded",
+                }))
+              }
+            />
+          )}
+        </SettingsRow>
         <SettingsRow
           inline
           label={t("shell.resetSidebar")}

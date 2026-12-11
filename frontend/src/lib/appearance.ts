@@ -9,11 +9,24 @@ export type AppearanceMotion = "system" | "reduce"
 export type AppearanceSidebar = "expanded" | "collapsed"
 /** How Sell shows items: cards in a grid, or short rows (4 Dec 2026). */
 export type AppearanceSellView = "gallery" | "list"
+/**
+ * The colour of the one primary action, links and the active marker (owner
+ * decision, 12 Dec 2026): a named token set in index.css; cyan is the
+ * default and has no set of its own.
+ */
+export type AppearanceAccent =
+  | "cyan"
+  | "blue"
+  | "violet"
+  | "green"
+  | "orange"
+  | "rose"
 /** First column of every date picker. */
 export type AppearanceWeekStart = "sunday" | "saturday" | "monday"
 
 export type AppearancePreferences = {
   theme: AppearanceTheme
+  accent: AppearanceAccent
   language: AppearanceLanguage
   density: AppearanceDensity
   textSize: AppearanceTextSize
@@ -31,6 +44,7 @@ export const APPEARANCE_STORAGE_KEY = "khanect-appearance-v1"
 
 export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = {
   theme: "system",
+  accent: "cyan",
   language: "en",
   density: "comfortable",
   textSize: "default",
@@ -56,6 +70,14 @@ export function clampSidebarWidth(value: number): number {
 }
 
 const THEME_VALUES: AppearanceTheme[] = ["light", "dark", "system"]
+export const ACCENT_VALUES: readonly AppearanceAccent[] = [
+  "cyan",
+  "blue",
+  "violet",
+  "green",
+  "orange",
+  "rose",
+]
 const LANGUAGE_VALUES: AppearanceLanguage[] = ["en", "ar"]
 const DENSITY_VALUES: AppearanceDensity[] = ["comfortable", "compact"]
 const TEXT_SIZE_VALUES: AppearanceTextSize[] = ["default", "larger"]
@@ -94,6 +116,7 @@ export function isAppearancePreferences(
   const candidate = value as Record<string, unknown>
   return (
     includesValue(THEME_VALUES, candidate.theme) &&
+    includesValue([...ACCENT_VALUES], candidate.accent) &&
     includesValue(LANGUAGE_VALUES, candidate.language) &&
     includesValue(DENSITY_VALUES, candidate.density) &&
     includesValue(TEXT_SIZE_VALUES, candidate.textSize) &&
@@ -123,7 +146,9 @@ export function directionForLanguage(
  *   clock; those start at the defaults;
  * - before the draggable sidebar they had no width; it starts at the
  *   default, and a saved width outside the range is brought inside it;
- * - before Sell's List view they had no Sell view; it starts as Gallery.
+ * - before Sell's List view they had no Sell view; it starts as Gallery;
+ * - before accents they had no accent, and an accent this version doesn't
+ *   know (a newer tab's) must not wipe the rest: either becomes cyan.
  */
 export function upgradeStoredPreferences(value: unknown): unknown {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -136,6 +161,9 @@ export function upgradeStoredPreferences(value: unknown): unknown {
   }
   for (const key of ["weekStart", "dateFormat", "clock", "sellView"] as const) {
     if (!(key in upgraded)) upgraded[key] = DEFAULT_APPEARANCE_PREFERENCES[key]
+  }
+  if (!includesValue([...ACCENT_VALUES], upgraded.accent)) {
+    upgraded.accent = DEFAULT_APPEARANCE_PREFERENCES.accent
   }
   upgraded.sidebarWidth =
     typeof upgraded.sidebarWidth === "number"

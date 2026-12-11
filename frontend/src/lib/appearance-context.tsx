@@ -116,6 +116,7 @@ export function AppearanceProvider({
     const root = document.documentElement
     root.lang = preferences.language
     root.dir = directionForLanguage(preferences.language)
+    root.dataset.accent = preferences.accent
     root.dataset.density = preferences.density
     root.dataset.textSize = preferences.textSize
     root.dataset.motion = preferences.motion

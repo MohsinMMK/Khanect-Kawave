@@ -106,3 +106,96 @@ export function ThemeChoiceCard({
     </RadioPrimitive.Root>
   )
 }
+
+/**
+ * One colour choice as a round radio inside a `RadioGroup` (Settings ›
+ * Preferences accents, Invoices & quotes document accents). An app accent
+ * passes `accent` and fills from that token set's `primary`; a document
+ * accent passes its paper colour as `color`. The chosen one gets a ring.
+ */
+export function SwatchChoice({
+  value,
+  label,
+  accent,
+  color,
+  className,
+  ...props
+}: Omit<RadioPrimitive.Root.Props, "value" | "children" | "color"> & {
+  value: string
+  /** The swatch's name for screen readers and its tooltip. */
+  label: string
+  /** An app accent set (`data-accent`), filled from its `primary`. */
+  accent?: string
+  /** A printed paper colour from a fixed allow-list. */
+  color?: string
+}) {
+  return (
+    <RadioPrimitive.Root
+      value={value}
+      aria-label={label}
+      title={label}
+      data-slot="swatch-choice"
+      data-accent={accent}
+      className={cn(
+        "relative inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-border outline-none after:absolute after:-inset-2 focus-visible:ring-3 focus-visible:ring-ring/48 data-checked:ring-2 data-checked:ring-foreground data-checked:ring-offset-2 data-checked:ring-offset-background",
+        accent ? "bg-primary" : undefined,
+        className
+      )}
+      style={color ? { backgroundColor: color } : undefined}
+      {...props}
+    />
+  )
+}
+
+/**
+ * Density or document-layout choice: a small drawing of rows above its name,
+ * the chosen one primary-edged (the theme card's look). `lines` sets how many
+ * rows the drawing shows; `variant` draws a document layout instead.
+ */
+export function LinesChoiceCard({
+  value,
+  lines = 3,
+  paper = false,
+  children,
+  className,
+  ...props
+}: Omit<RadioPrimitive.Root.Props, "value" | "children"> & {
+  value: string
+  lines?: number
+  /** Draw the rows on white paper (a printed document), not the app. */
+  paper?: boolean
+  children: ReactNode
+}) {
+  return (
+    <RadioPrimitive.Root
+      value={value}
+      data-slot="lines-choice-card"
+      className={cn(
+        "group/lines flex min-w-0 flex-col items-center gap-1.5 rounded-lg text-sm text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/24 data-checked:text-foreground",
+        className
+      )}
+      {...props}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "flex h-12 w-full flex-col justify-center gap-1 rounded-md border px-2 transition-colors duration-(--duration-instant) group-hover/lines:bg-accent/50 group-data-checked/lines:border-primary/64",
+          paper ? "bg-white" : "bg-muted",
+          lines > 3 ? "gap-0.5" : "gap-1.5"
+        )}
+      >
+        {Array.from({ length: lines }, (_, index) => (
+          <span
+            key={index}
+            className={cn(
+              "h-1 rounded-full",
+              paper ? "bg-neutral-300" : "bg-foreground/16",
+              index === 0 && paper ? "w-1/2" : "w-full"
+            )}
+          />
+        ))}
+      </span>
+      <span className="truncate">{children}</span>
+    </RadioPrimitive.Root>
+  )
+}
