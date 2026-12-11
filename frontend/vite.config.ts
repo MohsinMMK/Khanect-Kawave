@@ -287,6 +287,8 @@ export default defineConfig({
             "paper-preview-canvas",
             "paper-preview-frame",
             "paper-preview-sheet",
+            "paper-preview-stage",
+            "paper-preview-zoom",
           ],
         },
       ],

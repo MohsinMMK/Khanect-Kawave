@@ -70,6 +70,41 @@ const KIND_ICONS: Record<ActivityEvent["kind"], IconSvgElement> = {
   converted: Invoice01Icon,
 }
 
+type DotTone = "info" | "success" | "destructive" | "muted"
+
+/**
+ * The dot of each event on the document pages' timeline: seen by the
+ * customer in the accent's info tone, money and agreement in green, an
+ * undo or refusal as a red ring, the rest muted.
+ */
+const KIND_TONES: Partial<Record<string, DotTone>> = {
+  public_link_viewed: "info",
+  quote_viewed: "info",
+  public_pdf_downloaded: "info",
+  emailed: "success",
+  reminder_sent: "success",
+  sent: "success",
+  posted: "success",
+  issued: "success",
+  accepted: "success",
+  converted: "success",
+  payment_received: "success",
+  deposit_applied: "success",
+  credit_applied: "success",
+  reversed: "destructive",
+  declined: "destructive",
+  cancelled: "destructive",
+  public_link_revoked: "destructive",
+  link_revoked: "destructive",
+}
+
+const DOT_CLASSES: Record<DotTone, string> = {
+  info: "bg-info",
+  success: "bg-success",
+  destructive: "border-2 border-destructive bg-background",
+  muted: "bg-muted-foreground/60",
+}
+
 /** API order is oldest first; the timeline reads newest first. */
 function newestFirst(events: readonly ActivityEvent[]): ActivityEvent[] {
   return events
@@ -82,16 +117,37 @@ function newestFirst(events: readonly ActivityEvent[]): ActivityEvent[] {
     .map(({ event }) => event)
 }
 
-function ActivityItem({ event }: { event: ActivityEvent }) {
+function ActivityItem({
+  event,
+  dots,
+}: {
+  event: ActivityEvent
+  dots: boolean
+}) {
   const icon = KIND_ICONS[event.kind] ?? Clock01Icon
   return (
-    <li className="flex min-w-0 gap-3 py-2">
-      <span
-        aria-hidden="true"
-        className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
-      >
-        <HugeiconsIcon icon={icon} className="size-4" />
-      </span>
+    <li
+      className={
+        dots ? "flex min-w-0 gap-3 pb-4 last:pb-0" : "flex min-w-0 gap-3 py-2"
+      }
+    >
+      {dots ? (
+        <span
+          aria-hidden="true"
+          className="flex w-3 shrink-0 justify-center pt-2"
+        >
+          <span
+            className={`size-2.5 rounded-full ${DOT_CLASSES[KIND_TONES[event.kind] ?? "muted"]}`}
+          />
+        </span>
+      ) : (
+        <span
+          aria-hidden="true"
+          className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
+        >
+          <HugeiconsIcon icon={icon} className="size-4" />
+        </span>
+      )}
       <span className="flex min-w-0 flex-col gap-1 text-sm">
         {event.document_id ? (
           <Link
@@ -140,11 +196,19 @@ export function ActivityTimeline({
   queryKey,
   queryFn,
   emptyText = "No activity recorded yet.",
+  variant = "icons",
 }: {
   queryKey: QueryKey
   queryFn: (signal: AbortSignal) => Promise<ActivityEvent[]>
   emptyText?: string
+  /**
+   * "dots": the document pages' timeline, a coloured dot per event and
+   * no dividers.
+   */
+  variant?: "icons" | "dots"
 }) {
+  const dots = variant === "dots"
+  const listClass = dots ? "flex flex-col" : "flex flex-col divide-y"
   const headingId = useId()
   const [showEarlier, setShowEarlier] = useState(false)
   const activity = useQuery({
@@ -176,9 +240,13 @@ export function ActivityTimeline({
         <p className="text-sm text-muted-foreground">{emptyText}</p>
       ) : (
         <Collapsible open={showEarlier} onOpenChange={setShowEarlier}>
-          <ol aria-label="Latest activity" className="flex flex-col divide-y">
+          <ol aria-label="Latest activity" className={listClass}>
             {latest.map((event, index) => (
-              <ActivityItem key={`${event.at}-${index}`} event={event} />
+              <ActivityItem
+                key={`${event.at}-${index}`}
+                event={event}
+                dots={dots}
+              />
             ))}
           </ol>
           {earlier.length ? (
@@ -186,10 +254,16 @@ export function ActivityTimeline({
               <CollapsibleContent>
                 <ol
                   aria-label="Earlier activity"
-                  className="flex flex-col divide-y border-t"
+                  className={
+                    dots ? `${listClass} pt-4` : `${listClass} border-t`
+                  }
                 >
                   {earlier.map((event, index) => (
-                    <ActivityItem key={`${event.at}-${index}`} event={event} />
+                    <ActivityItem
+                      key={`${event.at}-${index}`}
+                      event={event}
+                      dots={dots}
+                    />
                   ))}
                 </ol>
               </CollapsibleContent>
