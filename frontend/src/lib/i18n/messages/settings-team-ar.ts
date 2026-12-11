@@ -110,6 +110,22 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
   "settings.team.business.unavailable": "الفريق غير متاح",
   "settings.team.business.membersList": "الموظفون",
   "settings.team.business.noStaff": "لم يُعثر على موظفين.",
+  "settings.team.business.summary":
+    "{people} أشخاص · {waiting} بانتظار القبول. وظيفة كل شخص تحدد ما يمكنه فعله.",
+  "settings.team.business.members": "الأعضاء",
+  "settings.team.business.show": "عرض",
+  "settings.team.business.show.all": "الكل",
+  "settings.team.business.show.active": "النشطون",
+  "settings.team.business.show.invited": "المدعوون",
+  "settings.team.business.invited": "مدعو",
+  "settings.team.business.searchLabel": "ابحث عن الأشخاص",
+  "settings.team.business.searchPlaceholder": "ابحث عن الأشخاص",
+  "settings.team.business.noMatch": "لا أحد يطابق هذا البحث.",
+  "settings.team.business.noInvites": "لا توجد دعوات بانتظار القبول.",
+  "settings.team.jobs.title": "الوظائف",
+  "settings.team.jobs.help":
+    "ما يمكن لكل وظيفة فعله. غيّر التفاصيل من الأدوار والصلاحيات.",
+  "settings.team.jobs.open": "{job}، {count} أشخاص. افتح الأدوار والصلاحيات",
   "settings.team.business.seats": "{used} من {allowed} أشخاص",
   "settings.team.business.seatsFull":
     "{used} من {allowed} أشخاص. تواصل مع Kawave للمزيد.",

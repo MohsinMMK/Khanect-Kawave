@@ -321,6 +321,8 @@ export function SettingsPage({
   const t = useT()
   const { user } = useAuth()
   const navigate = useNavigate()
+  const openRoles = () =>
+    void navigate({ to: "/settings/$section", params: { section: "roles" } })
   const [mountedEpoch] = useState(() => sessionRuntime.getSnapshot().epoch)
   const mounted = useRef(true)
   const isCurrent = useCallback(
@@ -510,6 +512,7 @@ export function SettingsPage({
             canManage={user.capabilities?.includes("member_manage") ?? false}
             createRequested={createRequested}
             onCreateHandled={onCreateHandled}
+            onOpenRoles={openRoles}
           />
         ) : (
           <TeamSection
@@ -519,6 +522,7 @@ export function SettingsPage({
             users={users}
             createRequested={createRequested}
             onCreateHandled={onCreateHandled}
+            onOpenRoles={openRoles}
           />
         )
       case "capabilities":

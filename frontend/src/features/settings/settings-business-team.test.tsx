@@ -356,6 +356,44 @@ describe("managed team command recovery", () => {
     ).toBeVisible()
   }
 
+  it("filters people by tab and search and counts each job", async () => {
+    ledger()
+    const user = userEvent.setup()
+    setup()
+    const members = await screen.findByRole("list", { name: "Staff" })
+    expect(
+      screen.getByText(
+        "2 people · 1 waiting to accept. Each person’s job sets what they can do."
+      )
+    ).toBeVisible()
+    expect(within(members).getByText("invited@example.test")).toBeVisible()
+    await user.click(screen.getByRole("tab", { name: /Active/ }))
+    expect(
+      within(members).queryByText("invited@example.test")
+    ).not.toBeInTheDocument()
+    expect(within(members).getByText("Member")).toBeVisible()
+    await user.click(screen.getByRole("tab", { name: /Invited/ }))
+    expect(within(members).queryByText("Member")).not.toBeInTheDocument()
+    expect(within(members).getByText("invited@example.test")).toBeVisible()
+    await user.click(screen.getByRole("tab", { name: /All/ }))
+    await user.type(screen.getByRole("searchbox"), "admin")
+    expect(within(members).getByText("Admin")).toBeVisible()
+    expect(within(members).queryByText("Member")).not.toBeInTheDocument()
+    await user.clear(screen.getByRole("searchbox"))
+    await user.type(screen.getByRole("searchbox"), "nobody")
+    expect(
+      within(members).getByText("No one matches this search.")
+    ).toBeVisible()
+    // Jobs: one owner and one cashier among active people; read-only here.
+    const jobs = screen.getByRole("list", { name: "Jobs" })
+    expect(
+      within(jobs).getByText("Owner").closest("[role=listitem]")
+    ).toHaveTextContent("1")
+    expect(
+      within(jobs).getByText("Cashier").closest("[role=listitem]")
+    ).toHaveTextContent("1")
+  })
+
   it("keeps email identity left-to-right and a first last-admin refusal leaves an editable proposal for a new command", async () => {
     const state = ledger()
     const user = userEvent.setup()
@@ -367,9 +405,9 @@ describe("managed team command recovery", () => {
       within(members).getByText("member@example.test").closest("bdi")
     ).toHaveAttribute("dir", "ltr")
     expect(within(members).getByText("Member")).toHaveAttribute("dir", "auto")
-    const invitations = screen.getByRole("list", {
-      name: "Waiting to join",
-    })
+    // Invitations share the member list, marked Invited (12 Dec designs).
+    const invitations = members
+    expect(within(invitations).getByText("Invited")).toBeVisible()
     expect(
       within(invitations).getByText(invitation.email).closest("bdi")
     ).toHaveAttribute("dir", "ltr")
