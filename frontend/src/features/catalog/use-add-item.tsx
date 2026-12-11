@@ -1759,7 +1759,7 @@ export function useAddItem({
           size="text-link"
           onClick={onOpenModelFamily}
         >
-          Add model and items
+          Add several items
         </Button>
       </p>
     ) : null

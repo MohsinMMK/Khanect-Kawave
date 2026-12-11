@@ -79,5 +79,23 @@
         "names": ["Milk", "Extras"]
       }
     ]
+  },
+  {
+    "value": "clothing",
+    "defaults": {
+      "device_identity": false,
+      "trade_ins": false,
+      "warranties": false,
+      "immediate_services": true,
+      "delivery": false,
+      "table_service": false
+    },
+    "locked": ["device_identity", "trade_ins", "warranties"],
+    "starter": [
+      {
+        "part": "sections",
+        "names": ["Women", "Men", "Kids"]
+      }
+    ]
   }
 ]

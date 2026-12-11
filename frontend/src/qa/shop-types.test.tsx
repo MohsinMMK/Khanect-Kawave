@@ -57,6 +57,7 @@ const STATES: State[] = [
   "general_retail",
   "restaurant",
   "cafe",
+  "clothing",
 ]
 const SWITCHES = [
   "device_identity",
@@ -174,6 +175,7 @@ const HIDDEN_PAGES: Record<State, string[]> = {
   ],
   restaurant: ["/devices", "/trade-ins", "/warranties"],
   cafe: ["/devices", "/trade-ins", "/warranties"],
+  clothing: ["/devices", "/kitchen", "/tables", "/trade-ins", "/warranties"],
 }
 const BOOKS_ONLY_PAGES = ["/trade-ins"]
 
@@ -205,6 +207,7 @@ describe("shop types", () => {
       general_retail: ["/kitchen"],
       restaurant: ["/kitchen"],
       cafe: ["/kitchen"],
+      clothing: ["/kitchen"],
     }[state]
     for (const role of ROLES)
       expect(attentionPaths(role, state), role).toEqual(expected)
@@ -215,7 +218,7 @@ describe("shop types", () => {
     expect(
       everyShortcut.filter((id) => !shortcutIds("owner", state).includes(id))
     ).toEqual(
-      ["general_retail", "restaurant", "cafe"].includes(state)
+      ["general_retail", "restaurant", "cafe", "clothing"].includes(state)
         ? ["start-trade-in"]
         : []
     )
@@ -327,6 +330,9 @@ describe("shop types", () => {
       )
       expect(problem("cafe", mix), context).toBe(
         mix.device_identity ? "cafeNoDevices" : dangling
+      )
+      expect(problem("clothing", mix), context).toBe(
+        mix.device_identity ? "clothingNoDevices" : dangling
       )
     }
   })

@@ -26,6 +26,8 @@ pub struct Product {
     pub station: String,
     /// Sold out for now: Sell refuses its items until staff clear it.
     pub sold_out: bool,
+    /// What its items differ by, such as Size and Color (0131); often none.
+    pub variation_names: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -283,6 +285,8 @@ pub struct Variant {
     /// item is made when it sells and holds no stock.
     pub stock_mode: String,
     pub is_active: bool,
+    /// Its value for each of the product's `variation_names`, in that order.
+    pub variation_values: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -327,6 +331,8 @@ pub struct VariantPatch {
     /// Owner only (checked by the route); `null` clears it.
     #[serde(default, deserialize_with = "deserialize_optional_nullable")]
     pub reference_cost: Option<Option<String>>,
+    /// Corrects the item's own values: as many as it has now.
+    pub variation_values: Option<Vec<String>>,
     pub stock_mode: Option<String>,
     pub is_active: Option<bool>,
 }
@@ -413,6 +419,9 @@ pub struct SellVariant {
     pub on_hand: Option<String>,
     /// The product has live option groups, so adding it asks for choices.
     pub has_options: bool,
+    /// What the product's items differ by, and this item's value for each.
+    pub variation_names: Vec<String>,
+    pub variation_values: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -433,7 +442,8 @@ pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppEr
                 (b.logo IS NOT NULL) AS brand_has_logo, c.name AS category_name,
                 p.attributes, p.category_id, c.sort_order AS category_sort_order,
                 c.colour AS category_colour, c.icon AS category_icon,
-                p.local_name, p.station, p.sold_out,
+                p.local_name, p.station, p.sold_out, p.variation_names,
+                ARRAY_REMOVE(ARRAY[v.variation_1, v.variation_2, v.variation_3], NULL) AS variation_values,
                 (SELECT i.id FROM product_images i
                   WHERE i.variant_id = v.id AND i.is_active
                   ORDER BY i.is_primary DESC, i.position, i.id LIMIT 1) AS image_id,
@@ -508,6 +518,8 @@ pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppEr
                 image_id: row.try_get("image_id")?,
                 on_hand,
                 has_options: row.try_get("has_options")?,
+                variation_names: row.try_get("variation_names")?,
+                variation_values: row.try_get("variation_values")?,
                 // Specs only describe the item; a product with unreadable
                 // saved attributes still sells, and the log names it.
                 attributes: serde_json::from_value(row.try_get("attributes")?).unwrap_or_else(
@@ -541,7 +553,7 @@ pub async fn list_sell_services(pool: &PgPool) -> Result<Vec<SellService>, AppEr
 }
 
 pub async fn list_products(pool: &PgPool) -> Result<Vec<Product>, AppError> {
-    let rows = sqlx::query("SELECT p.id, p.name, p.brand, p.brand_id, b.name AS brand_name, (b.logo IS NOT NULL) AS brand_has_logo, p.category_id, c.name AS category_name, p.attributes, p.notes, p.is_active, p.local_name, p.station, p.sold_out FROM products p LEFT JOIN brands b ON b.id = p.brand_id LEFT JOIN catalog_categories c ON c.id = p.category_id ORDER BY p.name")
+    let rows = sqlx::query("SELECT p.id, p.name, p.brand, p.brand_id, b.name AS brand_name, (b.logo IS NOT NULL) AS brand_has_logo, p.category_id, c.name AS category_name, p.attributes, p.notes, p.is_active, p.local_name, p.station, p.sold_out, p.variation_names FROM products p LEFT JOIN brands b ON b.id = p.brand_id LEFT JOIN catalog_categories c ON c.id = p.category_id ORDER BY p.name")
         .fetch_all(pool)
         .await?;
     rows.into_iter().map(map_product).collect()
@@ -600,7 +612,7 @@ pub async fn create_product(
 }
 
 pub async fn get_product(pool: &PgPool, id: &str) -> Result<Product, AppError> {
-    let row = sqlx::query("SELECT p.id, p.name, p.brand, p.brand_id, b.name AS brand_name, (b.logo IS NOT NULL) AS brand_has_logo, p.category_id, c.name AS category_name, p.attributes, p.notes, p.is_active, p.local_name, p.station, p.sold_out FROM products p LEFT JOIN brands b ON b.id = p.brand_id LEFT JOIN catalog_categories c ON c.id = p.category_id WHERE p.id = $1")
+    let row = sqlx::query("SELECT p.id, p.name, p.brand, p.brand_id, b.name AS brand_name, (b.logo IS NOT NULL) AS brand_has_logo, p.category_id, c.name AS category_name, p.attributes, p.notes, p.is_active, p.local_name, p.station, p.sold_out, p.variation_names FROM products p LEFT JOIN brands b ON b.id = p.brand_id LEFT JOIN catalog_categories c ON c.id = p.category_id WHERE p.id = $1")
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -1055,7 +1067,8 @@ pub async fn list_variants(
             "SELECT v.id, v.product_id, v.trim_id, t.name AS trim_name, v.sku, v.barcode, v.name, v.tracking_mode,
                     v.condition_default, v.required_identifier_kind, v.base_unit_id,
                     u.name AS base_unit_name, u.symbol AS base_unit_symbol,
-                    v.base_selling_price, v.reference_cost, v.stock_mode, v.is_active
+                    v.base_selling_price, v.reference_cost, v.stock_mode, v.is_active,
+                    ARRAY_REMOVE(ARRAY[v.variation_1, v.variation_2, v.variation_3], NULL) AS variation_values
              FROM variants v
              LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
              LEFT JOIN product_trims t ON t.id = v.trim_id
@@ -1069,7 +1082,8 @@ pub async fn list_variants(
             "SELECT v.id, v.product_id, v.trim_id, t.name AS trim_name, v.sku, v.barcode, v.name, v.tracking_mode,
                     v.condition_default, v.required_identifier_kind, v.base_unit_id,
                     u.name AS base_unit_name, u.symbol AS base_unit_symbol,
-                    v.base_selling_price, v.reference_cost, v.stock_mode, v.is_active
+                    v.base_selling_price, v.reference_cost, v.stock_mode, v.is_active,
+                    ARRAY_REMOVE(ARRAY[v.variation_1, v.variation_2, v.variation_3], NULL) AS variation_values
              FROM variants v
              LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
              LEFT JOIN product_trims t ON t.id = v.trim_id
@@ -1189,7 +1203,8 @@ pub async fn get_variant<'e>(
         "SELECT v.id, v.product_id, v.trim_id, t.name AS trim_name, v.sku, v.barcode, v.name, v.tracking_mode,
                 v.condition_default, v.required_identifier_kind, v.base_unit_id,
                 u.name AS base_unit_name, u.symbol AS base_unit_symbol,
-                v.base_selling_price, v.reference_cost, v.stock_mode, v.is_active
+                v.base_selling_price, v.reference_cost, v.stock_mode, v.is_active,
+                    ARRAY_REMOVE(ARRAY[v.variation_1, v.variation_2, v.variation_3], NULL) AS variation_values
          FROM variants v
          LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
          LEFT JOIN product_trims t ON t.id = v.trim_id
@@ -1209,7 +1224,8 @@ pub async fn get_variant_by_barcode(pool: &PgPool, barcode: &str) -> Result<Vari
         "SELECT v.id, v.product_id, v.trim_id, t.name AS trim_name, v.sku, v.barcode, v.name, v.tracking_mode,
                 v.condition_default, v.required_identifier_kind, v.base_unit_id,
                 u.name AS base_unit_name, u.symbol AS base_unit_symbol,
-                v.base_selling_price, v.reference_cost, v.stock_mode, v.is_active
+                v.base_selling_price, v.reference_cost, v.stock_mode, v.is_active,
+                    ARRAY_REMOVE(ARRAY[v.variation_1, v.variation_2, v.variation_3], NULL) AS variation_values
          FROM variants v
          LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
          LEFT JOIN product_trims t ON t.id = v.trim_id
@@ -1261,7 +1277,7 @@ pub async fn update_variant(
     pool: &PgPool,
     actor_id: &str,
     id: &str,
-    patch: VariantPatch,
+    mut patch: VariantPatch,
 ) -> Result<Variant, AppError> {
     // Read, merge and write inside one transaction holding the item row, so
     // two partial edits cannot overwrite each other's fields.
@@ -1285,6 +1301,19 @@ pub async fn update_variant(
     let current_trim_id = stored.trim_id.clone();
     let current_reference_cost = stored.reference_cost.clone();
     let product_id = stored.product_id.clone();
+    let current_name = stored.name.clone();
+    let current_variations = stored.variation_values.clone();
+    let variations = match patch.variation_values.take() {
+        Some(values) => Some(corrected_variations(&current_variations, values)?),
+        None => None,
+    };
+    // A name made from the values follows them, so receipts stay right.
+    if let Some(values) = &variations
+        && patch.name.is_none()
+        && current_name == current_variations.join(" · ")
+    {
+        patch.name = Some(values.join(" · "));
+    }
     let write = merge_variant_patch(stored, patch);
     let (tracking_mode, required_kind) = validate_variant(&write)?;
     let stock_mode = validate_stock_mode(&write, tracking_mode)?;
@@ -1364,6 +1393,17 @@ pub async fn update_variant(
     .bind(stock_mode)
     .execute(&mut *tx)
     .await?;
+    if let Some(values) = &variations {
+        sqlx::query(
+            "UPDATE variants SET variation_1 = $2, variation_2 = $3, variation_3 = $4 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(values.first())
+        .bind(values.get(1))
+        .bind(values.get(2))
+        .execute(&mut *tx)
+        .await?;
+    }
     let updated = get_variant(&mut *tx, id).await?;
     // The shop calendar lists edits; the payload stays empty on purpose.
     super::catalog_media::audit(&mut tx, actor_id, "variant.update", "variant", id).await?;
@@ -1409,6 +1449,19 @@ async fn variant_has_stock<'e>(
     .fetch_one(executor)
     .await?;
     Ok(has_stock)
+}
+
+/// New words for an item's own values: as many as it has, none empty.
+fn corrected_variations(current: &[String], values: Vec<String>) -> Result<Vec<String>, AppError> {
+    let values: Vec<String> = values.iter().map(|value| value.trim().to_owned()).collect();
+    if values.len() != current.len()
+        || values
+            .iter()
+            .any(|value| value.is_empty() || value.chars().count() > 60)
+    {
+        return Err(AppError::validation("Enter 1 to 60 characters."));
+    }
+    Ok(values)
 }
 
 /// Fill every field the patch leaves out from the stored item. A missing
@@ -1878,6 +1931,7 @@ fn map_product(row: sqlx::postgres::PgRow) -> Result<Product, AppError> {
         local_name: row.try_get("local_name")?,
         station: row.try_get("station")?,
         sold_out: row.try_get("sold_out")?,
+        variation_names: row.try_get("variation_names")?,
     })
 }
 
@@ -1927,6 +1981,7 @@ fn map_variant(row: sqlx::postgres::PgRow) -> Result<Variant, AppError> {
             .map(money_string),
         stock_mode: row.try_get("stock_mode")?,
         is_active: row.try_get("is_active")?,
+        variation_values: row.try_get("variation_values")?,
     })
 }
 
@@ -1966,6 +2021,7 @@ mod tests {
             reference_cost: Some("1200.00".into()),
             stock_mode: "counted".into(),
             is_active: false,
+            variation_values: Vec::new(),
         }
     }
 

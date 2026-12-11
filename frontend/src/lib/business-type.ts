@@ -1,4 +1,5 @@
 import {
+  ClothesIcon,
   Coffee02Icon,
   Restaurant01Icon,
   SmartPhone01Icon,
@@ -40,7 +41,9 @@ export type BusinessType = {
   /** Two categories such a shop would have, as a placeholder. */
   categoryExample: string
   /** The example lines on a sample receipt. */
-  sampleLines: "devices" | "goods" | "menu"
+  sampleLines: "devices" | "goods" | "menu" | "clothes"
+  /** What a new product's items usually differ by. */
+  variationNames: readonly string[]
 }
 
 const BUSINESS_TYPES: Record<BusinessProfile, BusinessType> = {
@@ -54,6 +57,7 @@ const BUSINESS_TYPES: Record<BusinessProfile, BusinessType> = {
     menuCatalog: false,
     categoryExample: "Phones or Chargers",
     sampleLines: "devices",
+    variationNames: ["Storage", "Color"],
   },
   general_retail: {
     label: "settings.capabilities.profile.generalRetail",
@@ -64,6 +68,7 @@ const BUSINESS_TYPES: Record<BusinessProfile, BusinessType> = {
     menuCatalog: false,
     categoryExample: "Phones or Chargers",
     sampleLines: "goods",
+    variationNames: ["Size", "Color"],
   },
   restaurant: {
     label: "settings.capabilities.profile.restaurant",
@@ -75,6 +80,7 @@ const BUSINESS_TYPES: Record<BusinessProfile, BusinessType> = {
     menuCatalog: true,
     categoryExample: "Hot Drinks or Desserts",
     sampleLines: "menu",
+    variationNames: ["Size"],
   },
   cafe: {
     label: "settings.capabilities.profile.cafe",
@@ -86,6 +92,19 @@ const BUSINESS_TYPES: Record<BusinessProfile, BusinessType> = {
     menuCatalog: true,
     categoryExample: "Hot Drinks or Desserts",
     sampleLines: "menu",
+    variationNames: ["Size"],
+  },
+  clothing: {
+    label: "settings.capabilities.profile.clothing",
+    description: "settings.capabilities.profile.clothingHelp",
+    icon: ClothesIcon,
+    consoleLabel: "console.businessType.clothing",
+    lockedReason: "settings.capabilities.clothingNoDevices",
+    brandOptional: true,
+    menuCatalog: false,
+    categoryExample: "Dresses or Shirts",
+    sampleLines: "clothes",
+    variationNames: ["Size", "Color"],
   },
 }
 

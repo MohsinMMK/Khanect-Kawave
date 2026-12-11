@@ -376,6 +376,9 @@ fn unique_conflict_message(constraint: Option<&str>) -> &'static str {
         Some("cash_sessions_one_open") => {
             "A till is already open. Ask the owner or accountant to review and close it before opening another."
         }
+        Some("variants_variations_unique") => {
+            "This product already has an active item like this. Change or archive one of them."
+        }
         _ => "This value is already used.",
     }
 }

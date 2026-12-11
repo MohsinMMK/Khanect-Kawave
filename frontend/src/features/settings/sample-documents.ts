@@ -198,6 +198,35 @@ const SAMPLE_LINES: Record<BusinessType["sampleLines"], SampleLineSeed[]> = {
       unit: "pc",
     },
   ],
+  clothes: [
+    {
+      name: "Linen shirt",
+      variant: "M · White",
+      sku: "LSH-M-WHT",
+      kind: "accessory",
+      quantity: "2",
+      unitPrice: 120,
+      unit: "pc",
+    },
+    {
+      name: "Cotton abaya",
+      variant: "54 · Black",
+      sku: "ABY-54-BLK",
+      kind: "accessory",
+      quantity: "1",
+      unitPrice: 350,
+      unit: "pc",
+    },
+    {
+      name: "Silk scarf",
+      variant: null,
+      sku: "SCF-01",
+      kind: "accessory",
+      quantity: "1",
+      unitPrice: 85,
+      unit: "pc",
+    },
+  ],
   menu: [
     {
       name: "Chicken machboos",

@@ -52,6 +52,7 @@ fn sections(kind: BusinessType) -> &'static [Section] {
             ("Sandwiches", Some("sandwich")),
             ("Desserts", Some("cake-slice")),
         ],
+        BusinessType::Clothing => &[("Women", None), ("Men", None), ("Kids", None)],
     }
 }
 
@@ -59,7 +60,10 @@ fn sections(kind: BusinessType) -> &'static [Section] {
 fn tables(kind: BusinessType) -> &'static [&'static str] {
     match kind {
         BusinessType::Restaurant => &["1", "2", "3", "4", "5", "6", "7", "8"],
-        BusinessType::Electronics | BusinessType::GeneralRetail | BusinessType::Cafe => &[],
+        BusinessType::Electronics
+        | BusinessType::GeneralRetail
+        | BusinessType::Cafe
+        | BusinessType::Clothing => &[],
     }
 }
 
@@ -79,7 +83,10 @@ fn option_groups(kind: BusinessType) -> &'static [OptionGroup] {
                 choices: &["Extra shot", "Vanilla syrup", "Caramel syrup"],
             },
         ],
-        BusinessType::Electronics | BusinessType::GeneralRetail | BusinessType::Restaurant => &[],
+        BusinessType::Electronics
+        | BusinessType::GeneralRetail
+        | BusinessType::Restaurant
+        | BusinessType::Clothing => &[],
     }
 }
 

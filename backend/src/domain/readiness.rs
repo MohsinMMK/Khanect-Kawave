@@ -417,5 +417,10 @@ mod tests {
                 .checklist_line()
                 .starts_with("Set to café.")
         );
+        assert!(
+            BusinessType::Clothing
+                .checklist_line()
+                .starts_with("Set to clothing.")
+        );
     }
 }

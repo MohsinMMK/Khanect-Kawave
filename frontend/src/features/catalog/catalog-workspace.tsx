@@ -715,7 +715,7 @@ export function CatalogWorkspace({
             onSelect: () => setImportSheetOpen(true),
           },
           {
-            label: "Add model and items",
+            label: "Add several items",
             icon: PackageAddIcon,
             onSelect: () => setModelFamilyOpen(true),
           },

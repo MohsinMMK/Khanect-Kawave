@@ -410,6 +410,12 @@ async fn configuration_adds_the_kept_starter_parts_once() {
             Some(vec!["sections", "tables", "options"]),
             (0, 0, 0, 0),
         ),
+        (
+            "clothing",
+            "clothing",
+            Some(vec!["sections", "tables", "options"]),
+            (3, 0, 0, 0),
+        ),
         ("skipped", "restaurant", None, (0, 0, 0, 0)),
     ] {
         let biz = business(&state, &format!("Starter {name}")).await;

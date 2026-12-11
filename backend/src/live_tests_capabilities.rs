@@ -428,6 +428,7 @@ async fn restaurant_turns_on_tables_and_never_tracks_devices() {
     // Device tracking cannot come back on while the shop is a restaurant or a
     // café, through the API or straight in the database.
     for (kind, words) in [
+        ("clothing", "Clothing shops don't track"),
         ("restaurant", "Restaurants don't track"),
         ("cafe", "Cafés don't track"),
     ] {

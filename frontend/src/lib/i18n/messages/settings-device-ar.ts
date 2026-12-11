@@ -142,12 +142,15 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
   "settings.capabilities.profile.generalRetail": "بيع بالتجزئة عام",
   "settings.capabilities.profile.restaurant": "مطعم",
   "settings.capabilities.profile.cafe": "مقهى",
+  "settings.capabilities.profile.clothing": "ملابس",
   "settings.capabilities.profile.electronicsHelp":
     "هواتف وأجهزة بأرقام IMEI أو أرقام تسلسلية.",
   "settings.capabilities.profile.generalRetailHelp": "أصناف تُحسب بالكمية.",
   "settings.capabilities.profile.restaurantHelp":
     "أطباق ومشروبات، مع الطاولات وتذاكر المطبخ.",
   "settings.capabilities.profile.cafeHelp": "مشروبات ومأكولات تُحضّر عند الطلب.",
+  "settings.capabilities.profile.clothingHelp":
+    "ملابس وأحذية حسب المقاس واللون.",
   "settings.capabilities.shopTypeHelp":
     "اختيار النوع يضبط ميزاته المعتادة، وتبقى التغييرات المحفوظة.",
   "settings.capabilities.features": "الميزات",
@@ -177,6 +180,8 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
     "المطاعم لا تتتبع أرقام IMEI أو الأرقام التسلسلية.",
   "settings.capabilities.cafeNoDevices":
     "المقاهي لا تتتبع أرقام IMEI أو الأرقام التسلسلية.",
+  "settings.capabilities.clothingNoDevices":
+    "متاجر الملابس لا تتتبع أرقام IMEI أو الأرقام التسلسلية.",
   "settings.capabilities.electronicsNeedsIdentity":
     "متاجر الإلكترونيات تحتاج إلى تتبع الهواتف برقم IMEI.",
   "settings.capabilities.needsIdentity":

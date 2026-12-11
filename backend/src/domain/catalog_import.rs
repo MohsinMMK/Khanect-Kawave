@@ -14,6 +14,9 @@ use super::catalog_units::{MAX_PACK_NAME_CHARS, MAX_PACK_SYMBOL_CHARS};
 use super::ledger::{hash_payload, require_idempotency_key};
 
 const MAX_IMPORT_ROWS: usize = 500;
+const MAX_VARIATIONS: usize = 3;
+const MAX_VARIATION_NAME_CHARS: usize = 40;
+const MAX_VARIATION_VALUE_CHARS: usize = 60;
 type ExistingProduct = (String, Option<String>, Vec<CatalogAttribute>);
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -50,6 +53,16 @@ pub struct CatalogImportRow {
     pub base_selling_price: String,
     #[serde(default)]
     pub attributes: Vec<CatalogAttribute>,
+    /// What this item differs by, such as Size: M. Left out of the payload
+    /// hash when empty, so an older file's hash stays the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variations: Vec<ImportVariation>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct ImportVariation {
+    pub name: String,
+    pub value: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -133,6 +146,7 @@ struct NormalizedRow {
     base_selling_price: Option<Decimal>,
     pack: Option<ImportPack>,
     attributes: Vec<CatalogAttribute>,
+    variations: Vec<ImportVariation>,
     product_key: String,
     existing_product_id: Option<String>,
 }
@@ -143,6 +157,56 @@ struct ImportPack {
     symbol: String,
     stock_numerator: i64,
     stock_denominator: i64,
+}
+
+impl NormalizedRow {
+    fn variation(&self, index: usize) -> Option<&str> {
+        self.variations.get(index).map(|entry| entry.value.as_str())
+    }
+}
+
+/// The row's variations trimmed, or the reason they can't be saved.
+fn normalize_variations(entries: &[ImportVariation]) -> Result<Vec<ImportVariation>, &'static str> {
+    if entries.len() > MAX_VARIATIONS {
+        return Err("An item can differ by at most 3 things.");
+    }
+    let mut names = HashSet::new();
+    let mut clean = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let (name, value) = (entry.name.trim(), entry.value.trim());
+        if name.is_empty() || name.chars().count() > MAX_VARIATION_NAME_CHARS {
+            return Err("Each variation name must be 1 to 40 characters.");
+        }
+        if value.is_empty() || value.chars().count() > MAX_VARIATION_VALUE_CHARS {
+            return Err("Each variation must be 1 to 60 characters.");
+        }
+        if !names.insert(name.to_lowercase()) {
+            return Err("Each variation needs a different name.");
+        }
+        clean.push(ImportVariation {
+            name: name.to_owned(),
+            value: value.to_owned(),
+        });
+    }
+    Ok(clean)
+}
+
+/// The same item twice: one product, edition, condition and mix of values.
+fn variation_key(trim: &str, condition: &str, values: &[String]) -> String {
+    let values: Vec<String> = values.iter().map(|value| value.to_lowercase()).collect();
+    format!(
+        "{}\u{0}{condition}\u{0}{}",
+        trim.to_lowercase(),
+        values.join("\u{0}")
+    )
+}
+
+fn same_names(left: &[String], right: &[String]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|(left, right)| left.to_lowercase() == right.to_lowercase())
 }
 
 struct Validation {
@@ -351,6 +415,32 @@ async fn validate_import(
             .into_iter()
             .collect();
 
+    let saved_variation_names: HashMap<String, Vec<String>> = sqlx::query_as(
+        "SELECT id, variation_names FROM products WHERE cardinality(variation_names) > 0",
+    )
+    .fetch_all(&mut *connection)
+    .await?
+    .into_iter()
+    .collect();
+    let mut saved_variations: HashSet<(String, String)> = HashSet::new();
+    for row in sqlx::query(
+        "SELECT v.product_id, COALESCE(t.name, '') AS trim, v.condition_default,
+                ARRAY_REMOVE(ARRAY[v.variation_1, v.variation_2, v.variation_3], NULL) AS variation_values
+         FROM variants v LEFT JOIN product_trims t ON t.id = v.trim_id
+         WHERE v.variation_1 IS NOT NULL AND v.is_active",
+    )
+    .fetch_all(&mut *connection)
+    .await?
+    {
+        let values: Vec<String> = row.get("variation_values");
+        saved_variations.insert((
+            row.get("product_id"),
+            variation_key(row.get("trim"), row.get("condition_default"), &values),
+        ));
+    }
+
+    let mut group_variations: HashMap<String, Vec<String>> = HashMap::new();
+    let mut seen_variations = HashSet::new();
     let mut seen_rows = HashSet::new();
     let mut seen_skus = HashSet::new();
     let mut seen_barcodes = HashSet::new();
@@ -698,6 +788,44 @@ async fn validate_import(
                 "edition is not active for this product",
             );
         }
+        let variations = match normalize_variations(&row.variations) {
+            Ok(entries) => entries,
+            Err(message) => {
+                add_issue(&mut issues, row.row_number, "variations", message);
+                Vec::new()
+            }
+        };
+        if !variations.is_empty() {
+            let names: Vec<String> = variations.iter().map(|entry| entry.name.clone()).collect();
+            let values: Vec<String> = variations.iter().map(|entry| entry.value.clone()).collect();
+            let saved_names = existing_product_id
+                .as_ref()
+                .and_then(|id| saved_variation_names.get(id));
+            let group_names = group_variations
+                .entry(product_key.clone())
+                .or_insert_with(|| saved_names.unwrap_or(&names).clone());
+            if !same_names(group_names, &names) {
+                add_issue(
+                    &mut issues,
+                    row.row_number,
+                    "variations",
+                    format!("This product's items differ by {}.", group_names.join(", ")),
+                );
+            }
+            let key = variation_key(trim, &condition_default, &values);
+            if !seen_variations.insert((product_key.clone(), key.clone()))
+                || existing_product_id
+                    .as_ref()
+                    .is_some_and(|id| saved_variations.contains(&(id.clone(), key)))
+            {
+                add_issue(
+                    &mut issues,
+                    row.row_number,
+                    "variations",
+                    format!("This product already has {}.", values.join(" · ")),
+                );
+            }
+        }
         preview_rows.push(CatalogImportPreviewRow {
             row_number: row.row_number,
             product_action: if existing_product_id.is_some() {
@@ -728,6 +856,7 @@ async fn validate_import(
             base_selling_price,
             pack,
             attributes,
+            variations,
             product_key,
             existing_product_id,
         });
@@ -927,6 +1056,30 @@ pub async fn commit_import(
         product_ids.insert(row.product_key.clone(), product_id);
         products_created += 1;
     }
+    // A product takes its variation names from the first item that has them.
+    let mut named_products = HashSet::new();
+    for row in &validation.normalized {
+        if row.variations.is_empty() || !named_products.insert(&row.product_key) {
+            continue;
+        }
+        let names: Vec<&str> = row
+            .variations
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        sqlx::query(
+            "UPDATE products SET variation_names = $2, updated_at = now()
+             WHERE id = $1 AND cardinality(variation_names) = 0",
+        )
+        .bind(
+            product_ids
+                .get(&row.product_key)
+                .ok_or_else(AppError::internal)?,
+        )
+        .bind(&names)
+        .execute(&mut *tx)
+        .await?;
+    }
     let mut trim_ids: HashMap<(String, String), Option<String>> = HashMap::new();
     let mut trims_created = 0;
     for row in &validation.normalized {
@@ -985,8 +1138,9 @@ pub async fn commit_import(
             // product's sizes list in the order the file gives them.
             "INSERT INTO variants (id, product_id, trim_id, sku, barcode, name, tracking_mode,
              condition_default, required_identifier_kind, base_unit_id, stock_precision_class,
-             base_selling_price, unit_configuration_version, created_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,clock_timestamp())",
+             base_selling_price, unit_configuration_version, variation_1, variation_2, variation_3,
+             created_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,clock_timestamp())",
         )
         .bind(&variant_id)
         .bind(product_id)
@@ -1005,6 +1159,9 @@ pub async fn commit_import(
         } else {
             0
         })
+        .bind(row.variation(0))
+        .bind(row.variation(1))
+        .bind(row.variation(2))
         .execute(&mut *tx)
         .await?;
         if let Some(pack) = &row.pack {
@@ -1106,7 +1263,10 @@ mod tests {
             trim: String::new(),
             base_selling_price: String::new(),
             attributes: Vec::new(),
+            variations: Vec::new(),
         };
+        // A file without variations keeps the hash it had before 0131.
+        assert!(!json!(row).to_string().contains("variations"));
         let first = import_token(std::slice::from_ref(&row), &[]);
         let mut changed = row;
         changed.sku = "PHONE-2".to_owned();

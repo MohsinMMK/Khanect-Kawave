@@ -426,6 +426,33 @@ export function ItemProperties({
         }
       />
     )),
+    // What sets this item apart from the product's others: Size, Color.
+    ...(variant.variation_values ?? []).map((value, index, values) => {
+      const name = product?.variation_names?.[index] ?? `Variation ${index + 1}`
+      return ownColumn<CatalogItemRow>(
+        `variation:${index}`,
+        name,
+        propertyIcon(name),
+        (_row, wrapped) => (
+          <DatabaseTextCell
+            value={value}
+            label={name}
+            wrapped={wrapped}
+            onSave={
+              canWrite
+                ? (next) =>
+                    save({
+                      variation_values: values.with(
+                        index,
+                        required(next, `Enter the ${name.toLowerCase()}.`)
+                      ),
+                    })
+                : undefined
+            }
+          />
+        )
+      )
+    }),
     ...withCells(rest, {
       ...shared.cells,
       sku: (row, wrapped) => (

@@ -1600,6 +1600,8 @@ export function updateVariant(
     reference_cost?: string | null
     stock_mode?: StockMode
     is_active?: boolean
+    /** Corrects the item's own values: as many as it has now. */
+    variation_values?: string[]
   }
 ) {
   return apiRequest<Variant>("PATCH", `/api/variants/${id}`, { body })

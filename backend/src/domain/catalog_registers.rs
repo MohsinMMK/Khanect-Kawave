@@ -287,7 +287,7 @@ pub async fn list_model_register_page(
             SELECT p.id, p.name, p.brand, p.brand_id, b.name AS brand_name,
                    (b.logo IS NOT NULL) AS brand_has_logo, p.category_id,
                    c.name AS category_name, p.attributes, p.notes, p.is_active,
-                   p.local_name, p.station, p.sold_out,
+                   p.local_name, p.station, p.sold_out, p.variation_names,
                    p.created_at,
                    {own} AS own_match,
                    (SELECT COUNT(*) FROM variants v
@@ -377,6 +377,7 @@ pub async fn list_model_register_page(
                     local_name: row.try_get("local_name")?,
                     station: row.try_get("station")?,
                     sold_out: row.try_get("sold_out")?,
+                    variation_names: row.try_get("variation_names")?,
                 },
                 created_at: created_at.to_rfc3339(),
                 item_count: row.try_get("item_count")?,

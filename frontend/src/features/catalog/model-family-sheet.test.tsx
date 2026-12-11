@@ -84,15 +84,20 @@ describe("ModelFamilySheet", () => {
     expect(screen.queryByText("Choose a brand.")).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save items" }))
     expect(await screen.findByText("Choose a brand.")).toBeInTheDocument()
-    expect(screen.getByText("Enter an item code.")).toBeInTheDocument()
+    expect(screen.getByText("Add at least one value.")).toBeInTheDocument()
     expect(previews).toHaveLength(0)
 
     await user.click(await screen.findByRole("combobox", { name: "Brand" }))
     await user.click(await screen.findByRole("option", { name: "Apple" }))
     await user.click(screen.getByRole("button", { name: /^iPhone 16$/ }))
-    await user.type(screen.getByLabelText("Memory / size"), "256 GB")
-    await user.type(screen.getByLabelText("Color / finish"), "Black")
-    await user.click(screen.getByRole("button", { name: "Suggest" }))
+    await user.type(
+      screen.getByRole("combobox", { name: "Size" }),
+      "256 GB{Enter}"
+    )
+    await user.type(
+      screen.getByRole("combobox", { name: "Color" }),
+      "Black{Enter}"
+    )
     expect(
       screen.queryByRole("button", { name: "Continue" })
     ).not.toBeInTheDocument()
@@ -104,8 +109,13 @@ describe("ModelFamilySheet", () => {
           brand: "Apple",
           product_name: "iPhone 16",
           variant_name: "256 GB · Black",
+          sku: "APP-IP16-256-GB-BLACK",
           base_selling_price: "",
           barcode: "",
+          variations: [
+            { name: "Size", value: "256 GB" },
+            { name: "Color", value: "Black" },
+          ],
         },
       ],
     })
@@ -167,11 +177,13 @@ describe("ModelFamilySheet", () => {
 
     await user.click(await screen.findByRole("combobox", { name: "Brand" }))
     await user.click(await screen.findByRole("option", { name: "Apple" }))
-    await user.type(screen.getByRole("textbox", { name: "Model" }), "Cable")
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Cable")
     await user.click(screen.getByLabelText("Counted as"))
     await user.click(await screen.findByRole("option", { name: "Accessory" }))
-    await user.type(screen.getByLabelText("Color / finish"), "White")
-    await user.type(screen.getByLabelText("Item code"), "CABLE-W")
+    await user.type(
+      screen.getByRole("combobox", { name: "Color" }),
+      "White{Enter}"
+    )
     await user.click(screen.getByRole("button", { name: "Save items" }))
     expect(
       await screen.findByText("Item 1: Item code is in use.")
@@ -205,8 +217,12 @@ describe("ModelFamilySheet", () => {
       </QueryClientProvider>
     )
 
-    // Only a price typed: closing still asks first.
-    await user.type(await screen.findByLabelText("Price · QAR"), "1299")
+    // Only sizes and a price typed: closing still asks first.
+    await user.type(
+      await screen.findByRole("combobox", { name: "Size" }),
+      "S, M,"
+    )
+    await user.type(screen.getByLabelText("Price · QAR"), "1299")
     await user.click(screen.getByRole("button", { name: "Close" }))
     expect(
       await screen.findByText("Discard unsaved changes?")
@@ -214,8 +230,11 @@ describe("ModelFamilySheet", () => {
     await user.click(screen.getByRole("button", { name: "Keep editing" }))
     expect(onOpenChange).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole("button", { name: "Add another item" }))
-    const barcodes = screen.getAllByLabelText("Barcode")
+    // One price fills every size, and each can have its own.
+    await user.type(screen.getByLabelText("Price, M"), "0")
+    expect(screen.getByLabelText("Price, S")).toHaveValue("1299")
+    expect(screen.getByLabelText("Price, M")).toHaveValue("12990")
+    const barcodes = screen.getAllByLabelText(/^Barcode/)
     await user.type(barcodes[0], "0042")
     await user.type(barcodes[1], "0042")
     await user.click(screen.getByRole("button", { name: "Save items" }))
@@ -224,9 +243,8 @@ describe("ModelFamilySheet", () => {
     )
     expect(repeatedBarcode).toHaveLength(2)
     expect(barcodes[0]).toHaveAttribute("aria-invalid", "true")
-    expect(
-      screen.getAllByLabelText("Item code")[0]
-    ).toHaveAccessibleDescription("Enter an item code.")
+    await user.click(screen.getByRole("button", { name: "Remove M" }))
+    expect(screen.queryByLabelText("Price, M")).toBeNull()
   })
 
   it.each([
@@ -273,7 +291,11 @@ describe("ModelFamilySheet", () => {
         </QueryClientProvider>
       )
 
-      const price = await screen.findByLabelText(`Price · ${currency}`)
+      await user.type(
+        await screen.findByRole("combobox", { name: "Size" }),
+        "S,"
+      )
+      const price = screen.getByLabelText(`Price · ${currency}`)
       await user.type(price, rejected)
       await user.click(screen.getByRole("button", { name: "Save items" }))
       expect(await screen.findByText(rule)).toBeInTheDocument()
@@ -366,15 +388,11 @@ describe("ModelFamilySheet", () => {
     ).toHaveFocus()
     await user.keyboard("Material{Tab}Aluminium")
     await user.type(screen.getByLabelText("Notes"), "Dual eSIM")
-    await user.click(screen.getByRole("button", { name: "Add another item" }))
-    const sizes = screen.getAllByLabelText("Memory / size")
-    const colors = screen.getAllByLabelText("Color / finish")
-    await user.type(sizes[0], "128 GB")
-    await user.type(colors[0], "Black")
-    await user.type(sizes[1], "256 GB")
-    await user.type(colors[1], "Pink")
-    for (const suggest of screen.getAllByRole("button", { name: "Suggest" }))
-      await user.click(suggest)
+    await user.type(
+      screen.getByRole("combobox", { name: "Size" }),
+      "128 GB, 256 GB,"
+    )
+    await user.tab()
     await user.click(screen.getByRole("button", { name: "Save items" }))
 
     await waitFor(() => expect(previews).toHaveLength(1))

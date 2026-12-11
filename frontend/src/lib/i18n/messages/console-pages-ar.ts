@@ -59,6 +59,7 @@ export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
   "console.businessType.generalRetail": "تجزئة عامة",
   "console.businessType.restaurant": "مطعم",
   "console.businessType.cafe": "مقهى",
+  "console.businessType.clothing": "ملابس",
   "console.approvedVia.code": "رمز الوصول",
   "console.approvedVia.link": "رابط عبر البريد الإلكتروني",
   "console.approvedVia.command": "موافقة مباشرة",

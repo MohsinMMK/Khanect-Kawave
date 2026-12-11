@@ -10,7 +10,7 @@ What Khanect Kawave is for, who uses it, the scope it is allowed to cover, and t
 
 ## Authorized scope
 
-- Electronics shops, general shops, restaurants and cafés, each with its own screens, words and features ([decision of 10 Dec 2026](#owner-decisions)). Clothing shops and hotels come later in the [business-type program](status.md#business-type-program).
+- Electronics shops, clothing shops, general shops, restaurants and cafés, each with its own screens, words and features ([decision of 10 Dec 2026](#owner-decisions)). Hotels come later in the [business-type program](status.md#business-type-program).
 - In electronics shops: phones, electronics and accessories, new, used and refurbished.
 - Exact IMEI/serial tracking; dual IMEI is one device.
 - Buying from suppliers and individuals; trade-ins (a party may be both customer and supplier with separate values).
@@ -177,7 +177,7 @@ The backend is the authority for roles, prices, stock, accounting and posting; c
 ### Products, items and accessories
 
 1. **Catalog** model: Brand → model or accessory → optional edition → item (unique item code, optional barcode). Services are fees for work, not stock. IMEI/serial belongs to a received device, not the catalog item.
-2. **Add item** for one item, or **More → Add model and items** for a guided model, editions, items and prices. Add item asks what you are adding (Device, Accessory or Service, and its product, created in place when new), then optional color, RAM and storage, and price (and, for the owner, the cost price), with condition, category and the rest under More details; the shop barcode is made and saved automatically. After saving, **Print labels** prints the shop's name, the product and item, the price and the shop barcode. Base units and packs govern accessory quantities.
+2. **Add item** for one item, or **More → Add several items** for one product in several sizes, colors or other variations. Add item asks what you are adding (Device, Accessory or Service, and its product, created in place when new), then optional color, RAM and storage, and price (and, for the owner, the cost price), with condition, category and the rest under More details; the shop barcode is made and saved automatically. After saving, **Print labels** prints the shop's name, the product and item, the price and the shop barcode. Base units and packs govern accessory quantities.
 3. Creating an item adds no stock. Use **New purchase** for received stock or **Purchase order** then receiving. Both can add a missing item with **New item** without leaving the draft, and after stock arrives they list **Labels for what arrived**, with **Print all** for one print run of every received item.
 4. Set prices in Add item, **More → Manage pricing** or item details. Reprint labels when a price changes.
 5. Catalog and party imports (CSV or one-sheet XLSX, up to 500 rows and 5 MB) preview, report row errors and commit atomically. Imports never create stock or balances.

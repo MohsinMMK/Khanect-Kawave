@@ -947,6 +947,97 @@ async fn migrate_auth_settings_catalog_and_posting_core() {
             .unwrap();
     assert_eq!(atomic_variant_count, 0);
 
+    // Sizes and colors: saved with their names, never the same mix twice.
+    let shirt = |number: usize, size: &str, color: &str| {
+        serde_json::json!({
+            "row_number":number,"product_name":"Linen shirt","brand":"Acme",
+            "sku":format!("SHIRT-{number}"),"variant_name":format!("{size} · {color}"),
+            "tracking_mode":"quantity","condition_default":"new",
+            "variations":[{"name":"Size","value":size},{"name":"Color","value":color}]
+        })
+    };
+    for (key, rows, saves) in [
+        (
+            "shirt-first",
+            vec![shirt(1, "S", "White"), shirt(2, "M", "White")],
+            true,
+        ),
+        ("shirt-again", vec![shirt(3, "m", "white")], false),
+        ("shirt-more", vec![shirt(4, "S", "Blue")], true),
+    ] {
+        let preview = json_body(
+            send(
+                router.clone(),
+                json_request(
+                    Method::POST,
+                    "/api/catalog/imports/preview",
+                    serde_json::json!({"rows": rows.clone()}),
+                    Some(&cookies),
+                    true,
+                ),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(
+            preview["error_count"],
+            if saves { 0 } else { 1 },
+            "{key}: {preview}"
+        );
+        let commit = send(
+            router.clone(),
+            json_request(
+                Method::POST,
+                "/api/catalog/imports/commit",
+                serde_json::json!({
+                    "idempotency_key":key,"preview_token":preview["preview_token"],"rows":rows
+                }),
+                Some(&cookies),
+                true,
+            ),
+        )
+        .await;
+        assert_eq!(commit.status().is_success(), saves, "{key}");
+    }
+    let shirts: (Vec<String>, i64) = sqlx::query_as(
+        "SELECT p.variation_names, count(v.id) FROM products p
+         JOIN variants v ON v.product_id = p.id AND v.variation_2 IS NOT NULL
+         WHERE p.name = 'Linen shirt' GROUP BY p.id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(shirts, (vec!["Size".to_owned(), "Color".to_owned()], 3));
+    // Correcting one value renames the item, and cannot copy another.
+    let blue: String = sqlx::query_scalar("SELECT id FROM variants WHERE sku = 'SHIRT-4'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    for (values, status) in [
+        (serde_json::json!(["s", "WHITE"]), StatusCode::CONFLICT),
+        (serde_json::json!(["S"]), StatusCode::BAD_REQUEST),
+        (serde_json::json!(["S", "Navy"]), StatusCode::OK),
+    ] {
+        let patched = send(
+            router.clone(),
+            json_request(
+                Method::PATCH,
+                &format!("/api/variants/{blue}"),
+                serde_json::json!({"variation_values": values}),
+                Some(&cookies),
+                true,
+            ),
+        )
+        .await;
+        assert_eq!(patched.status(), status);
+    }
+    let name: String = sqlx::query_scalar("SELECT name FROM variants WHERE id = $1")
+        .bind(&blue)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(name, "S · Navy");
+
     let import_rows = serde_json::json!([
         {
             "row_number":2,"product_name":"Imported chair","brand":"Acme","category":"",

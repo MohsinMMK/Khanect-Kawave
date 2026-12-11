@@ -17,6 +17,7 @@ pub enum BusinessType {
     GeneralRetail,
     Restaurant,
     Cafe,
+    Clothing,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -43,7 +44,7 @@ pub struct RetailCapabilitiesPatch {
 }
 
 /// Whether a type of business tracks devices by IMEI or serial number. The
-/// database holds the same rule (0010 and 0127).
+/// database holds the same rule (0010, 0127 and 0131).
 enum DeviceTracking {
     /// The owner decides.
     Optional,
@@ -59,11 +60,12 @@ enum DeviceTracking {
 
 impl BusinessType {
     /// Every type, in the order the owner is offered them.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Electronics,
         Self::GeneralRetail,
         Self::Restaurant,
         Self::Cafe,
+        Self::Clothing,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -72,6 +74,7 @@ impl BusinessType {
             Self::GeneralRetail => "general_retail",
             Self::Restaurant => "restaurant",
             Self::Cafe => "cafe",
+            Self::Clothing => "clothing",
         }
     }
 
@@ -89,7 +92,8 @@ impl BusinessType {
                 delivery: false,
                 table_service: false,
             },
-            Self::GeneralRetail => RetailCapabilities {
+            // Alterations are a service.
+            Self::GeneralRetail | Self::Clothing => RetailCapabilities {
                 device_identity: false,
                 trade_ins: false,
                 warranties: false,
@@ -122,6 +126,10 @@ impl BusinessType {
                 refusal: "Cafés don't track IMEI or serial numbers. Choose another shop type to turn it on.",
                 becoming: "make this shop a café",
             },
+            Self::Clothing => DeviceTracking::Never {
+                refusal: "Clothing shops don't track IMEI or serial numbers. Choose another shop type to turn it on.",
+                becoming: "make this shop a clothing shop",
+            },
         }
     }
 
@@ -134,9 +142,9 @@ impl BusinessType {
         }
     }
 
-    /// Menu items need no brand (owner decision D5).
+    /// Menu items need no brand (owner decision D5), and neither do clothes.
     pub fn brand_optional(self) -> bool {
-        matches!(self, Self::Restaurant | Self::Cafe)
+        matches!(self, Self::Restaurant | Self::Cafe | Self::Clothing)
     }
 
     /// The setup checklist asks for a device first, not a counted item.
@@ -151,6 +159,7 @@ impl BusinessType {
             Self::GeneralRetail => "Set to general retail. You can change it in Features.",
             Self::Restaurant => "Set to restaurant. You can change it in Features.",
             Self::Cafe => "Set to café. You can change it in Features.",
+            Self::Clothing => "Set to clothing. You can change it in Features.",
         }
     }
 }
@@ -368,6 +377,9 @@ mod tests {
             BusinessType::Cafe if tracked => Some(
                 "Cafés don't track IMEI or serial numbers. Choose another shop type to turn it on.",
             ),
+            BusinessType::Clothing if tracked => Some(
+                "Clothing shops don't track IMEI or serial numbers. Choose another shop type to turn it on.",
+            ),
             _ if !tracked && (capabilities.trade_ins || capabilities.warranties) => {
                 Some("Trade-ins and warranties need IMEI or serial number tracking turned on.")
             }
@@ -458,11 +470,12 @@ mod tests {
                     let action = match (current_profile, profile) {
                         // Neither ever held a device.
                         (
-                            BusinessType::Restaurant | BusinessType::Cafe,
-                            BusinessType::Restaurant | BusinessType::Cafe,
+                            BusinessType::Restaurant | BusinessType::Cafe | BusinessType::Clothing,
+                            BusinessType::Restaurant | BusinessType::Cafe | BusinessType::Clothing,
                         ) => None,
                         (_, BusinessType::Restaurant) => Some("make this shop a restaurant"),
                         (_, BusinessType::Cafe) => Some("make this shop a café"),
+                        (_, BusinessType::Clothing) => Some("make this shop a clothing shop"),
                         _ if stops_tracking => Some("turn off IMEI and serial number tracking"),
                         _ => None,
                     };

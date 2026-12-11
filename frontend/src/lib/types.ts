@@ -188,6 +188,7 @@ export const BUSINESS_PROFILES = [
   "general_retail",
   "restaurant",
   "cafe",
+  "clothing",
 ] as const
 
 export type BusinessProfile = (typeof BUSINESS_PROFILES)[number]
@@ -1009,6 +1010,8 @@ export type Product = {
   station?: ProductStation
   /** Sell will not add a sold-out product's items. */
   sold_out?: boolean
+  /** What its items differ by, such as Size and Color; often none. */
+  variation_names?: string[]
 }
 
 export type ProductStation = "none" | "bar" | "kitchen" | "counter"
@@ -1102,6 +1105,8 @@ export type CatalogImportRow = {
   trim?: string
   base_selling_price?: string
   attributes: CatalogAttribute[]
+  /** What this item differs by, such as Size: M (at most 3). */
+  variations?: { name: string; value: string }[]
 }
 
 export type ServiceImportRow = {
@@ -1161,6 +1166,8 @@ export type Variant = {
   /** Made to order (owner decision D1): made when it sells, holds no stock. */
   stock_mode?: StockMode
   is_active: boolean
+  /** Its value for each of the product's `variation_names`, in order. */
+  variation_values?: string[]
 }
 
 export type StockMode = "counted" | "made_to_order"
@@ -2295,6 +2302,9 @@ export type SellVariant = {
   sold_out?: boolean
   /** The item's main picture, when it has one. */
   image_id?: string | null
+  /** What the product's items differ by, and this item's value for each. */
+  variation_names?: string[]
+  variation_values?: string[]
   /** Sellable units at the current location; null for made-to-order. */
   on_hand?: string | null
   /** Adding the item asks for option choices. */
