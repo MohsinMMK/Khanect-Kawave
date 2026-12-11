@@ -7,7 +7,7 @@ export const settingsMoreEn = {
   // Shared states
   "settings.states.notYet": "Not available yet",
   "settings.states.notYetDescription":
-    "This page arrives with the next server update. Nothing is lost meanwhile.",
+    "This page arrives with the next Kawave update. Nothing is lost meanwhile.",
   "settings.states.forbidden": "Your job can't open this page. Ask the owner.",
   "settings.states.loadFailed": "This page didn't load",
   "settings.states.saved": "Saved",
@@ -107,4 +107,11 @@ export const settingsMoreEn = {
   "settings.sidebar.resetHint":
     "Shows every hidden row and opens every group. Pins stay.",
   "settings.sidebar.reset": "Reset",
+  "settings.data.exports": "Exports",
+  "settings.data.history": "Past imports",
+  "settings.data.noImports": "No imports yet.",
+  "settings.data.importTitle": "{kind}: {rows} rows",
+  "settings.data.kind.items": "Items",
+  "settings.data.kind.customers": "Customers",
+  "settings.data.kind.suppliers": "Suppliers",
 } satisfies Record<string, string>

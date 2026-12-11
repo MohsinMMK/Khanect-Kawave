@@ -4,7 +4,7 @@ import type { settingsMoreEn } from "./settings-more"
 export const settingsMoreAr: Record<keyof typeof settingsMoreEn, string> = {
   "settings.states.notYet": "غير متاح بعد",
   "settings.states.notYetDescription":
-    "تصل هذه الصفحة مع تحديث الخادم القادم. لن يضيع شيء في الأثناء.",
+    "تصل هذه الصفحة مع تحديث Kawave القادم. لن يضيع شيء في الأثناء.",
   "settings.states.forbidden": "وظيفتك لا تسمح بفتح هذه الصفحة. اسأل المالك.",
   "settings.states.loadFailed": "لم يتم تحميل هذه الصفحة",
   "settings.states.saved": "تم الحفظ",
@@ -101,4 +101,11 @@ export const settingsMoreAr: Record<keyof typeof settingsMoreEn, string> = {
   "settings.sidebar.resetHint":
     "يُظهر كل صف مخفي ويفتح كل مجموعة. تبقى المثبّتات.",
   "settings.sidebar.reset": "إعادة الضبط",
+  "settings.data.exports": "التصدير",
+  "settings.data.history": "عمليات الاستيراد السابقة",
+  "settings.data.noImports": "لا عمليات استيراد بعد.",
+  "settings.data.importTitle": "{kind}: {rows} صفوف",
+  "settings.data.kind.items": "الأصناف",
+  "settings.data.kind.customers": "العملاء",
+  "settings.data.kind.suppliers": "الموردون",
 }

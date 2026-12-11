@@ -711,7 +711,7 @@ export function AppSidebar({
               <SidebarTitle
                 id="sidebar-panel-title"
                 className={
-                  settingsSearchShown ? "px-2 pt-1 text-base" : "sr-only"
+                  settingsSearchShown ? "px-2 pt-1 text-lg" : "sr-only"
                 }
               >
                 {t(shownPanel.label)}

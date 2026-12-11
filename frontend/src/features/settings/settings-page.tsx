@@ -247,7 +247,7 @@ export function SettingsIndexPage() {
             <section
               key={group.name}
               aria-labelledby={`settings-group-${group.name}`}
-              className="flex flex-col gap-1.5"
+              className="flex flex-col gap-2"
             >
               <SectionTitle
                 id={`settings-group-${group.name}`}

@@ -119,7 +119,7 @@ export function SettingsGroup({
           <h2
             id={titleId}
             data-slot="settings-group-title"
-            className="font-heading text-sm font-medium text-foreground"
+            className="font-heading text-sm font-medium"
           >
             {title}
           </h2>

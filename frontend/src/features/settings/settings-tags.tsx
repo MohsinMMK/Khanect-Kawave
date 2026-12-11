@@ -159,7 +159,7 @@ function TagField({
               <div
                 key={option.id}
                 role="listitem"
-                className="flex min-w-0 items-center justify-between gap-3 px-4 py-2.5"
+                className="flex min-w-0 items-center justify-between gap-3 px-4 py-2"
               >
                 <Badge variant={option.color} className="max-w-full min-w-0">
                   <span className="truncate" dir="auto">

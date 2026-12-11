@@ -1,3 +1,4 @@
+import { WorkspaceTitle } from "@/components/workspace-heading"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { MoreHorizontalIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -91,15 +92,10 @@ export function SectionHeader({
     >
       {backLink ? <div className="-ms-2 md:hidden">{backLink}</div> : null}
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <div className="flex min-w-0 flex-1 basis-72 flex-col gap-1.5">
-          <h1
-            id={id}
-            dir="auto"
-            data-slot="settings-section-title"
-            className="font-heading text-2xl font-medium text-balance"
-          >
+        <div className="flex min-w-0 flex-1 basis-72 flex-col gap-1">
+          <WorkspaceTitle id={id} dir="auto" data-slot="settings-section-title">
             {title}
-          </h1>
+          </WorkspaceTitle>
           {line ? (
             <p
               data-slot="settings-section-description"
