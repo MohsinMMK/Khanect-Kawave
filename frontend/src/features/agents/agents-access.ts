@@ -109,11 +109,11 @@ export function agentsHiddenFor(
   query: { data?: AgentsOverview; error: unknown },
   job: Job | undefined
 ): boolean {
+  // An answer of another shape (an older server) never hides the row.
+  const allowed = query.data?.settings?.allowed_roles
   return (
     agentsUnavailable(query.error) === "denied" ||
-    (!!query.data &&
-      job !== "owner" &&
-      !query.data.settings.allowed_roles.includes(job as Job))
+    (!!allowed?.includes && job !== "owner" && !allowed.includes(job as Job))
   )
 }
 
