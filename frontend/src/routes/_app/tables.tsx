@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 
-import { TABLE_VIEWS, type TableView } from "@/features/tables/tables-model"
+import { TABLE_VIEWS, type TableView } from "@/features/tables/table-views"
 import { TablesScreen } from "@/features/tables/tables-screen"
 
 /** `/tables`: the open orders, as the floor (no `view`), a board or a list. */

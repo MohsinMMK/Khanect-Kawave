@@ -19,14 +19,13 @@ import {
   type CalendarEventInput,
   type CalendarEventView,
 } from "./calendar-api"
+import { APP_DATE_ID_PREFIX } from "./calendar-search"
 
 /** A kloq event that may sit on a staff lane (`byResourceId()` reads it). */
 export type ShopCalEvent = CalEvent & { resourceId?: string }
 
 /** Calendar id of the read-only record dates, so they never mix with staff events. */
 export const APP_DATES_CALENDAR_ID = "app-dates"
-/** Prefix that marks a read-only record date's event id. */
-export const APP_DATE_ID_PREFIX = "app:"
 
 /** The event ids the API accepts (`docs/api.md`, Calendar). */
 const EVENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{7,79}$/

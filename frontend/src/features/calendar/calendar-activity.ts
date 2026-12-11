@@ -11,11 +11,8 @@ import {
   type ActivityKind,
   type CalendarColor,
 } from "./calendar-api"
-import {
-  APP_DATE_ID_PREFIX,
-  nextDay,
-  type ShopCalEvent,
-} from "./calendar-mapping"
+import { nextDay, type ShopCalEvent } from "./calendar-mapping"
+import { APP_DATE_ID_PREFIX } from "./calendar-search"
 
 /** Calendar id of the activity chips, so they never mix with staff events. */
 export const ACTIVITY_CALENDAR_ID = "app-activity"

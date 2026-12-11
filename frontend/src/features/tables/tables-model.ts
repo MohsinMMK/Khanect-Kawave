@@ -6,9 +6,6 @@ import type {
   PosHeldCartSummary,
 } from "@/lib/types"
 
-export const TABLE_VIEWS = ["floor", "board", "list"] as const
-export type TableView = (typeof TABLE_VIEWS)[number]
-
 export type OrderStage = "unsent" | HeldKitchenStatus
 
 /** Where an order stands, in the order it happens. */

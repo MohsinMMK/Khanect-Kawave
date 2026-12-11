@@ -34,12 +34,8 @@ import type { PosHeldCartSummary } from "@/lib/types"
 import { waited } from "@/lib/waited"
 
 import { MoveItemsSheet } from "./move-items-sheet"
-import {
-  floorPlan,
-  ORDER_STAGES,
-  orderStage,
-  type TableView,
-} from "./tables-model"
+import { floorPlan, ORDER_STAGES, orderStage } from "./tables-model"
+import type { TableView } from "./table-views"
 
 type Order = PosHeldCartSummary
 

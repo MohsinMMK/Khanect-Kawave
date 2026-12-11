@@ -2,7 +2,12 @@ import type { KloqView } from "@/components/kloq"
 import { optionalSearchDate } from "@/lib/route-search"
 
 import type { AppDateKind } from "./calendar-api"
-import { APP_DATE_ID_PREFIX } from "./calendar-mapping"
+
+/**
+ * Prefix that marks a read-only record date's event id. It lives here because
+ * the address is read at start-up and the calendar is not.
+ */
+export const APP_DATE_ID_PREFIX = "app:"
 
 /**
  * `/calendar`'s address: `date` and `view` keep the place, and `day` with
