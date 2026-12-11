@@ -5,6 +5,7 @@
  * out.
  */
 import { apiRequest } from "@/lib/http"
+import { businessQueryKey } from "@/lib/session-runtime"
 
 import { unlessMissing } from "@/features/invoices/invoices-kpi-api"
 
@@ -15,7 +16,8 @@ export type QuoteKpis = {
     total: string
     series: { period_end: string; amount: string; count: number }[]
   }
-  /** Approved over decided in the period, 0–100; null when none decided. */
+  /** Approved over decided in the period as a share from 0 to 1 (assumed;
+   * the contract does not say); null when none were decided. */
   approval_rate: number | null
   approval_rate_prev: number | null
   median_hours_to_approve: number | null
@@ -32,10 +34,12 @@ export type QuoteStageCounts = {
   expired: number
 }
 
+// Per shop, under "sales-work", so whatever refreshes quotes refreshes these.
 export const quoteKpiKeys = {
-  kpis: (days: number) => ["sales-work", "quote-kpis", days] as const,
+  kpis: (days: number) =>
+    businessQueryKey(["sales-work", "quote-kpis", days] as const),
   counts: (search: string) =>
-    ["sales-work", "stage-counts", "quote", search] as const,
+    businessQueryKey(["sales-work", "stage-counts", "quote", search] as const),
 }
 
 export function fetchQuoteKpis(days: number, signal?: AbortSignal) {

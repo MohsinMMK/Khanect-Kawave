@@ -139,8 +139,11 @@ test.describe("the large shop stays quick to use @phone", () => {
         },
         record(page)
       )
-      await page.getByRole("button", { name: register.search }).click()
       const box = page.getByRole("searchbox", { name: register.search })
+      // A register with its search in the title band shows it open.
+      if (!(await box.isVisible())) {
+        await page.getByRole("button", { name: register.search }).click()
+      }
       await timed(
         `${register.title} search`,
         register.searchLimit,

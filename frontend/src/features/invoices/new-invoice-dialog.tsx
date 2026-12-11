@@ -98,6 +98,12 @@ export function NewInvoiceDialog({
     setOpenError(false)
   }
 
+  /** A new customer has their own quotes: start again from Blank. */
+  function chooseCustomer(next: string | null) {
+    setPartyId(next)
+    setSource("blank")
+  }
+
   function close() {
     onOpenChange(false)
     reset()
@@ -198,7 +204,7 @@ export function NewInvoiceDialog({
                     </p>
                     <CustomerCombobox
                       value={partyId}
-                      onChange={setPartyId}
+                      onChange={chooseCustomer}
                       parties={parties.data ?? []}
                       disabled={parties.isPending}
                       canAdd={can(user, "party_write")}
@@ -208,7 +214,7 @@ export function NewInvoiceDialog({
                 {step === 2 ? (
                   <CustomerCombobox
                     value={partyId}
-                    onChange={setPartyId}
+                    onChange={chooseCustomer}
                     parties={parties.data ?? []}
                     disabled={parties.isPending}
                     canAdd={can(user, "party_write")}

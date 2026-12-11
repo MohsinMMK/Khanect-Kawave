@@ -204,11 +204,16 @@ export const RECORD_KINDS: Readonly<
       "expires",
       "updated",
       "total",
+      "title",
+      "sent",
+      "owner",
     ],
     locks: {
       ...DOCUMENT_LOCKS,
       created: "Set when the quote was made.",
       updated: "Set when the quote last changed.",
+      sent: "Set when the quote was sent.",
+      owner: "Set to the person who made the quote.",
     },
   },
   purchase_order: {

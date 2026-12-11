@@ -307,6 +307,8 @@ function stubRegister({
           allocation_detail_availability: "available",
         })
       if (url.endsWith("/api/parties")) return json(CUSTOMERS)
+      if (url.endsWith("/api/sales-work/quote-9"))
+        return json({ error: { code: "internal", message: "Failed" } }, 500)
       if (url.endsWith("/invoice-sources"))
         return sources ? json(sources) : missing()
       if (url.includes("/api/invoice-drafts/page"))
@@ -933,6 +935,25 @@ describe("InvoicesPage", () => {
       within(last).getByRole("link", { name: "See them on the customer" })
     ).toHaveAttribute("href", "/customers/cust1")
     expect(within(last).queryByRole("radio", { name: /Repairs/ })).toBeNull()
+
+    // Picking the quote opens it for Convert to invoice; when it cannot be
+    // read the dialog stays and says so.
+    await user.click(
+      within(last).getByRole("radio", { name: /From quote QT-000009 v2/ })
+    )
+    await user.click(
+      within(last).getByRole("button", { name: "Convert to invoice" })
+    )
+    expect(await within(last).findByRole("alert")).toHaveTextContent(
+      "The quote could not be opened. Try again."
+    )
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.some(([input]) =>
+          (input as string).endsWith("/api/sales-work/quote-9")
+        )
+    ).toBe(true)
   })
 
   it("shows a board lane per payment state and takes payment when an owed card moves to Paid", async () => {
