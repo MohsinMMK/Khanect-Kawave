@@ -10,6 +10,7 @@ import {
   Mail01Icon,
   MoneyReceive01Icon,
   Notification01Icon,
+  ShoppingCart01Icon,
   UserIcon,
 } from "@hugeicons/core-free-icons"
 
@@ -26,6 +27,7 @@ import type {
 import { DUPLICATE_ONLY_DEVICES } from "@/features/sales-documents/duplicate-lines"
 import { invoiceHasDuplicableLines } from "./invoice-duplicate"
 import {
+  startExchangeLinkElement,
   startReturnLinkElement,
   viewCustomerLinkElement,
 } from "./invoice-link-elements"
@@ -36,6 +38,9 @@ export type InvoiceFulfillmentState =
   | { state: "error" }
   | { state: "ready"; workspace: FulfillmentWorkspace }
 
+/** Opens the return sheet for an invoice, or its exchange. */
+export type StartReturn = (documentId: string, exchange?: boolean) => void
+
 type InvoiceActionHandlers = {
   /** Opens Take payment over the invoice with the amount owed filled in. */
   takePayment: () => void
@@ -44,6 +49,8 @@ type InvoiceActionHandlers = {
    * invoices page with the sheet open.
    */
   startReturn?: () => void
+  /** The same for an exchange, which goes on to Sell. */
+  startExchange?: () => void
   startReplacementSale: () => void
   addFulfillmentRecord: () => void
   issueAllowanceCredit: () => void
@@ -304,6 +311,11 @@ export function invoiceActions(
       : document.status !== "posted"
         ? "Drafts can't be returned. Save the invoice first."
         : null
+  const exchangeReason =
+    returnReason ??
+    (allows(context, "sales_document_issue")
+      ? null
+      : "You do not have permission to complete sales")
   const allowanceReason = canIssueAllowanceCredits(
     context.role,
     context.capabilities
@@ -358,9 +370,20 @@ export function invoiceActions(
           disabledReason: reason(returnReason),
         },
         {
+          id: "start-exchange",
+          label: "Exchange items",
+          icon: ArrowDataTransferHorizontalIcon,
+          onSelect: handlers.startExchange,
+          link:
+            exchangeReason || handlers.startExchange
+              ? undefined
+              : startExchangeLinkElement(document.id),
+          disabledReason: reason(exchangeReason),
+        },
+        {
           id: "start-replacement-sale",
           label: "Start replacement sale",
-          icon: ArrowDataTransferHorizontalIcon,
+          icon: ShoppingCart01Icon,
           onSelect: handlers.startReplacementSale,
         },
         {

@@ -87,6 +87,7 @@ import {
   reminderReason,
   shareLinkReason,
   type InvoiceFulfillmentState,
+  type StartReturn,
 } from "./invoice-actions"
 import { ConfirmCorrectionDialog } from "./invoice-correction"
 import {
@@ -314,7 +315,7 @@ export function InvoiceMoreItems({
   row: DocumentSummary | undefined
   panel: PanelUiControl
   duplicate: ReturnType<typeof useDuplicateInvoiceDraft>
-  onStartReturn: ((documentId: string) => void) | null
+  onStartReturn: StartReturn | null
   openPage: boolean
 }) {
   const document = usePanelDocument(documentId)
@@ -372,7 +373,7 @@ function SaleMenuGroups({
   view: DocumentView
   panel: PanelUiControl
   duplicate: ReturnType<typeof useDuplicateInvoiceDraft>
-  onStartReturn: ((documentId: string) => void) | null
+  onStartReturn: StartReturn | null
 }) {
   const { user } = useAuth()
   const { openSale } = useNewSale()
@@ -388,6 +389,9 @@ function SaleMenuGroups({
     handlers: {
       takePayment: () => panel.update({ dialog: "payment" }),
       startReturn: onStartReturn ? () => onStartReturn(view.id) : undefined,
+      startExchange: onStartReturn
+        ? () => onStartReturn(view.id, true)
+        : undefined,
       startReplacementSale: () => openSale(view.id),
       addFulfillmentRecord: () =>
         panel.update({ section: "activity", recording: true }),

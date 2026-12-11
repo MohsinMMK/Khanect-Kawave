@@ -11,6 +11,14 @@ export function startReturnLink(documentId: string) {
   return linkOptions({ to: "/invoices", search: { returnFor: documentId } })
 }
 
+/** The same return, going on to Sell for the new items. */
+export function startExchangeLink(documentId: string) {
+  return linkOptions({
+    to: "/invoices",
+    search: { returnFor: documentId, exchange: true },
+  })
+}
+
 /** Opens a saved invoice in the Invoices register's side panel. */
 export function invoiceRecordLink(documentId: string) {
   return linkOptions({ to: "/invoices", search: { invoice: documentId } })

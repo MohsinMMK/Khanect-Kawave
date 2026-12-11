@@ -28,7 +28,9 @@ import {
   SellProductCard,
   type SellAddons,
   type SellLayout,
+  type SellSizeRows,
 } from "./sell-item-card"
+import { pickersFit, variationPickers } from "./sell-variations"
 import { useSellScroller } from "./sell-scroller"
 
 /** The card's inner padding on each side (p-3). */
@@ -287,6 +289,17 @@ export function SellCatalogGrid({
     () => new Set(items.map((item) => item.brand_name.trim())).size > 1,
     [items]
   )
+  // The most pickers any card has; every card keeps their lines.
+  const pickers = useMemo(
+    () =>
+      Math.max(
+        1,
+        ...products.map(
+          (product) => variationPickers(product, product.sizes[0])?.length ?? 0
+        )
+      ) as SellSizeRows,
+    [products]
+  )
   // A product's names and brand are the same in each size.
   const metaRow = useMemo(
     () =>
@@ -325,6 +338,7 @@ export function SellCatalogGrid({
             inSale={inSale.get(product.id) ?? 0}
             quantity={plain.get(size.id) ?? null}
             width={width}
+            sizeRows={pickersFit(pickers, width) ? 1 : pickers}
             brandShown={brandShown}
             language={language}
             metaRow={metaRow}

@@ -15,6 +15,8 @@ export type SellCatalogView = {
   q?: string
   /** A brand's name, as the cards show it. */
   brand?: string
+  /** Chosen variation values by lower-case name: {"size": "M"}. */
+  options?: Record<string, string>
   /** Only items with stock on hand (made-to-order items always show). */
   stock?: boolean
   /** Hides items marked sold out. */
@@ -125,6 +127,7 @@ function searchText(variant: SellVariant): string {
     variant.sku,
     variant.barcode,
     ...variant.attributes.map((attribute) => attribute.value),
+    ...(variant.variation_values ?? []),
   ]
     .filter(Boolean)
     .join(" ")
@@ -187,6 +190,21 @@ export function catalogBrands(
     .map(({ count: _count, ...brand }) => brand)
 }
 
+/** Whether an item has every variation value chosen in Filter. */
+function hasOptions(
+  variant: SellVariant,
+  chosen: readonly (readonly [string, string])[]
+): boolean {
+  return chosen.every(([name, value]) =>
+    (variant.variation_names ?? []).some(
+      (own, index) =>
+        own.trim().toLocaleLowerCase() === name &&
+        variant.variation_values?.[index]?.trim().toLocaleLowerCase() ===
+          value.trim().toLocaleLowerCase()
+    )
+  )
+}
+
 /** The section's items after the filter row, in the chosen order. */
 export function filterCatalog(
   variants: readonly SellVariant[],
@@ -196,9 +214,11 @@ export function filterCatalog(
   const brand = view.brand?.toLocaleLowerCase()
   const min = priceBound(view.min)
   const max = priceBound(view.max)
+  const options = Object.entries(view.options ?? {})
   const shown = sectionItems(variants, view.section).filter((variant) => {
     if (brand && variant.brand_name.trim().toLocaleLowerCase() !== brand)
       return false
+    if (!hasOptions(variant, options)) return false
     if (view.stock && !hasStock(variant)) return false
     if (view.available && variant.sold_out) return false
     if (min || max) {
@@ -276,6 +296,7 @@ export function activeFilterCount(view: SellCatalogView): number {
   return [
     view.q?.trim(),
     view.brand,
+    ...Object.values(view.options ?? {}),
     view.stock,
     view.available,
     priceBound(view.min),

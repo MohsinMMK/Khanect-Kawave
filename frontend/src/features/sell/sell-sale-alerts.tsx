@@ -1,6 +1,7 @@
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
+import { SellExchangeNote } from "./sell-exchange-note"
 import { useHeldCart, heldCartConflict } from "./use-held-cart"
 
 /** What the seller must know before going on, above the items and the cart. */
@@ -10,6 +11,8 @@ export function SellSaleAlerts({
   promotionReady,
   onReviewPromotion,
   initialReplacementFor,
+  exchangeReturn,
+  saleTotal,
   held,
   heldPostingConflict,
   resumeError,
@@ -23,6 +26,10 @@ export function SellSaleAlerts({
   promotionReady: boolean
   onReviewPromotion: () => void
   initialReplacementFor?: string
+  /** The saved return this exchange sale follows. */
+  exchangeReturn?: string
+  /** What the sale comes to, once it holds items. */
+  saleTotal: string | null
   held: ReturnType<typeof useHeldCart>
   heldPostingConflict: boolean
   resumeError: unknown
@@ -48,7 +55,9 @@ export function SellSaleAlerts({
           </Button>
         </Alert>
       ) : null}
-      {initialReplacementFor ? (
+      {exchangeReturn ? (
+        <SellExchangeNote returnId={exchangeReturn} saleTotal={saleTotal} />
+      ) : initialReplacementFor ? (
         <Alert>
           <AlertTitle>Separate replacement sale</AlertTitle>
           <AlertDescription>

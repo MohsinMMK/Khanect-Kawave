@@ -216,14 +216,29 @@ export function deviceCartLine(
 }
 
 /**
+ * The catalog item with this exact barcode, for Sell and the document
+ * editors; null when no item has it. Other failures are thrown.
+ */
+export async function variantByBarcode(
+  barcode: string
+): Promise<Variant | null> {
+  try {
+    return await fetchVariantByBarcode(barcode)
+  } catch (error) {
+    if (error instanceof ApiRequestError && error.status === 404) return null
+    throw error
+  }
+}
+
+/**
  * Catalog barcode lookup for a quantity-tracked item. `barcode` must already
  * be trimmed and nonempty. Any lookup failure is reported as not found.
  */
 export async function lookupVariantByBarcode(
   barcode: string
 ): Promise<LookupResult<Variant>> {
-  try {
-    const variant = await fetchVariantByBarcode(barcode)
+  const variant = await variantByBarcode(barcode).catch(() => null)
+  if (variant) {
     if (variant.tracking_mode !== "quantity") {
       return {
         status: "rejected",
@@ -233,13 +248,12 @@ export async function lookupVariantByBarcode(
       }
     }
     return { status: "found", value: variant }
-  } catch {
-    return {
-      status: "rejected",
-      reason: "not_found",
-      message:
-        "Barcode not found. Check the product's barcode and the scanner settings.",
-    }
+  }
+  return {
+    status: "rejected",
+    reason: "not_found",
+    message:
+      "Barcode not found. Check the product's barcode and the scanner settings.",
   }
 }
 

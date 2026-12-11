@@ -16,6 +16,7 @@ import { useSellPageEntry } from "./sell-page-slot"
 export function SellPage({
   replacementFor,
   customer,
+  exchange,
   order,
   table,
   onArrived,
@@ -24,6 +25,8 @@ export function SellPage({
 }: {
   replacementFor?: string
   customer?: string
+  /** The return an exchange has just saved. */
+  exchange?: string
   /** An open order to bring up, or a table to start one at, from Tables. */
   order?: string
   table?: string
@@ -62,10 +65,11 @@ export function SellPage({
     enterSale(
       replacementFor,
       customer,
-      order ? { order } : table ? { table } : undefined
+      order ? { order } : table ? { table } : undefined,
+      exchange
     )
     if (replacementFor || customer || order || table) arrived.current?.()
-  }, [enterSale, replacementFor, customer, order, table])
+  }, [enterSale, replacementFor, customer, order, table, exchange])
   // Fills the page frame's height (see index.css), so the sale lays out its
   // own scrolling panes under a title band that stays put.
   return <div ref={setSlot} className="flex min-h-0 min-w-0 flex-1 flex-col" />

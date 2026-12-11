@@ -10,7 +10,8 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { BarTip } from "@/components/database/database-pills"
-import { FilterSection } from "@/components/filter-fields"
+import { FilterChoice, FilterSection } from "@/components/filter-fields"
+import { propertyIcon } from "@/components/property-icons"
 import { Button } from "@/components/ui/button"
 import { DatabaseBarButton } from "@/components/ui/database"
 import {
@@ -39,6 +40,7 @@ import {
   type SellCatalogSort,
   type SellCatalogView,
 } from "./sell-catalog"
+import { catalogVariations } from "./sell-variations"
 
 const ALL_BRANDS = "__all_brands__"
 
@@ -98,7 +100,8 @@ export function SellViewMenu({
 /**
  * Filter and Sort for the Sell cards (owner decision, 5 Dec 2026): bar
  * buttons at the end of the section tabs, each with a dot while it differs
- * from the default. Filter holds In stock, Hide sold out and a price range;
+ * from the default. Filter holds the section's variations
+ * (Size, Color), In stock, Hide sold out and a price range;
  * Sort is menu order, name or price. Search is the field above the tabs.
  */
 export function SellCatalogTools({
@@ -116,6 +119,8 @@ export function SellCatalogTools({
   const maxId = useId()
   const stockId = useId()
   const availableId = useId()
+  const variationId = useId()
+  const variations = catalogVariations(sectionItems)
   const counted = sectionItems.some(
     (variant) =>
       variant.stock_mode !== "made_to_order" &&
@@ -126,6 +131,7 @@ export function SellCatalogTools({
   const anyOutOfStock = sectionItems.some((variant) => !hasStock(variant))
   // The popover's own filters; search and brand show elsewhere.
   const popoverCount = activeFilterCount({
+    options: view.options,
     stock: view.stock,
     available: view.available,
     min: view.min,
@@ -161,6 +167,24 @@ export function SellCatalogTools({
         </BarTip>
         <PopoverPopup align="end" className="w-72">
           <div className="flex flex-col gap-3">
+            {variations.map(({ key, name, values }) => (
+              <FilterChoice
+                key={key}
+                id={`${variationId}-${key}`}
+                icon={propertyIcon(name)}
+                label={name}
+                anyLabel="Any"
+                value={view.options?.[key] ?? ""}
+                options={values.map((value) => ({ value, label: value }))}
+                onChange={(value) => {
+                  const { [key]: _old, ...rest } = view.options ?? {}
+                  const options = value ? { ...rest, [key]: value } : rest
+                  change({
+                    options: Object.keys(options).length ? options : undefined,
+                  })
+                }}
+              />
+            ))}
             {counted || anyOutOfStock ? (
               <FilterSection
                 icon={PackageIcon}
@@ -223,6 +247,7 @@ export function SellCatalogTools({
                 className="self-end"
                 onClick={() =>
                   change({
+                    options: undefined,
                     stock: undefined,
                     available: undefined,
                     min: undefined,

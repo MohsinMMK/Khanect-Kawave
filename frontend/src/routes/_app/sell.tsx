@@ -26,6 +26,19 @@ const optionalFlag = (value: unknown) =>
     ? true
     : undefined
 
+/** Variation choices from Filter: {"size": "M"}. */
+const optionalOptions = (
+  value: unknown
+): Record<string, string> | undefined => {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return undefined
+  const chosen = Object.entries(value).filter(
+    (entry): entry is [string, string] =>
+      typeof entry[1] === "string" && entry[1] !== ""
+  )
+  return chosen.length ? Object.fromEntries(chosen) : undefined
+}
+
 const optionalSort = (value: unknown): SellCatalogSort | undefined =>
   SELL_CATALOG_SORTS.find((sort) => sort.value === value && value !== "menu")
     ?.value
@@ -33,6 +46,7 @@ const optionalSort = (value: unknown): SellCatalogSort | undefined =>
 type SellSearch = SellCatalogView & {
   replacementFor?: string
   customer?: string
+  exchange?: string
   order?: string
   table?: string
 }
@@ -43,6 +57,8 @@ export const Route = createFileRoute("/_app/sell")({
     replacementFor: optionalString(search.replacementFor),
     /** A customer chosen before the cart, from Sell to on their page. */
     customer: optionalString(search.customer),
+    /** The return an exchange has just saved. */
+    exchange: optionalString(search.exchange),
     /** An open order to bring up, from Tables. */
     order: optionalString(search.order),
     /** A free table to start an order at, from Tables (may be a number). */
@@ -52,6 +68,7 @@ export const Route = createFileRoute("/_app/sell")({
     // A search of digits alone ("128") arrives as a number.
     q: optionalSearchText(search.q),
     brand: optionalString(search.brand),
+    options: optionalOptions(search.options),
     stock: optionalFlag(search.stock),
     available: optionalFlag(search.available),
     min: optionalAmount(search.min),
@@ -66,11 +83,13 @@ function SellRoute() {
   const {
     replacementFor,
     customer,
+    exchange,
     order,
     table,
     section,
     q,
     brand,
+    options,
     stock,
     available,
     min,
@@ -79,13 +98,14 @@ function SellRoute() {
   } = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
   const view = useMemo<SellCatalogView>(
-    () => ({ section, q, brand, stock, available, min, max, sort }),
-    [section, q, brand, stock, available, min, max, sort]
+    () => ({ section, q, brand, options, stock, available, min, max, sort }),
+    [section, q, brand, options, stock, available, min, max, sort]
   )
   return (
     <SellPage
       replacementFor={replacementFor}
       customer={customer}
+      exchange={exchange}
       order={order}
       table={table}
       view={view}
@@ -104,6 +124,7 @@ function SellRoute() {
             ...current,
             replacementFor: undefined,
             customer: undefined,
+            exchange: undefined,
             order: undefined,
             table: undefined,
           }),

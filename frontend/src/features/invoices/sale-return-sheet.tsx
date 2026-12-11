@@ -38,9 +38,12 @@ import {
   displayQuantity,
   isQuantityString,
   isWholeQuantity,
+  moneyAtLeast,
   moneyEqual,
   moneyPositive,
   quantityPositive,
+  subMoney,
+  sumMoney,
   zeroMoney,
 } from "@/lib/money"
 import { shopCurrency } from "@/lib/shop-location"
@@ -123,14 +126,18 @@ function postedItemName(identity: LineIdentityView, unavailable: string) {
  * remaining items, date and refund, with the refund total and Save return in
  * the footer. `originalId` comes from the register's `returnFor` URL key: a
  * new value opens the sheet for that invoice with a fresh selection; closing
- * calls `onClose`, which removes it.
+ * calls `onClose`, which removes it. An `exchange` fills the refund in and
+ * goes on to Sell, where the new items are chosen and the difference shown.
  */
 export function SaleReturnSheet({
   originalId: requestedOriginalId,
+  exchange = false,
   onClose,
 }: {
   /** The original invoice to return against; undefined keeps the sheet closed. */
   originalId: string | undefined
+  /** The customer takes other items in their place. */
+  exchange?: boolean
   onClose: () => void
 }) {
   const open = Boolean(requestedOriginalId)
@@ -158,8 +165,10 @@ export function SaleReturnSheet({
   const [selectedServices, setSelectedServices] = useState<string[]>([])
   const [capError, setCapError] = useState<string | null>(null)
   const [showErrors, setShowErrors] = useState(false)
-  const [settlement, setSettlement] =
+  const [enteredSettlement, setSettlement] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
+  // An exchange fills the refund in until staff change it.
+  const [refundEdited, setRefundEdited] = useState(false)
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
     newIdempotencyKey("sr")
   )
@@ -182,6 +191,7 @@ export function SaleReturnSheet({
       setCapError(null)
       setShowErrors(false)
       setSettlement(EMPTY_SETTLEMENT)
+      setRefundEdited(false)
     }
   }
 
@@ -219,13 +229,14 @@ export function SaleReturnSheet({
     enabled: open && Boolean(originalId),
     retry: false,
   })
-  const allowOnAccount = Boolean(
-    originalBalances.data?.balances.some(
-      (balance) =>
-        balance.entry_kind === "receivable" &&
-        moneyPositive(balance.open_amount)
+  const owedOnInvoice = sumMoney(
+    (originalBalances.data?.balances ?? []).flatMap((balance) =>
+      balance.entry_kind === "receivable" && moneyPositive(balance.open_amount)
+        ? [balance.open_amount]
+        : []
     )
   )
+  const allowOnAccount = moneyPositive(owedOnInvoice)
   const priorReturnsQuery = useOriginReturnDocuments(originalId)
   const priorReturns = useMemo(
     () => priorReturnsQuery.data ?? [],
@@ -282,6 +293,17 @@ export function SaleReturnSheet({
             "Return saved. Reload the page to see the latest details."
           )
       })
+      if (exchange) {
+        await navigate({
+          to: "/sell",
+          search: {
+            replacementFor: originalId,
+            customer: original.data?.party_id ?? undefined,
+            exchange: document.id,
+          },
+        })
+        return
+      }
       await navigate({
         to: "/documents/$documentId",
         params: { documentId: document.id },
@@ -378,7 +400,6 @@ export function SaleReturnSheet({
     mutation.mutate(command)
   }
 
-  const tenderTotal = settlementsDraftTotal(settlement, allowOnAccount)
   const selectedAccessoryCount = remainingAccessories.filter((line) =>
     quantityPositive((accQty[returnAccessoryKey(line)] ?? "").trim())
   ).length
@@ -450,6 +471,38 @@ export function SaleReturnSheet({
     : original.data && returnGross
       ? saleReturnNetPreview(original.data, priorReturns, returnGross)
       : null
+  // What is still owed comes off the invoice first; the rest goes out and
+  // back in as cash, so the till ends with only the difference.
+  const offAccount =
+    returnNet && allowOnAccount
+      ? moneyAtLeast(owedOnInvoice, returnNet)
+        ? returnNet
+        : owedOnInvoice
+      : zeroMoney()
+  const settlement: SettlementDraft =
+    exchange && !refundEdited && returnNet
+      ? {
+          ...enteredSettlement,
+          on_account: moneyPositive(offAccount) ? offAccount : "",
+          cash: moneyEqual(returnNet, offAccount)
+            ? ""
+            : subMoney(returnNet, offAccount),
+        }
+      : enteredSettlement
+  function changeSettlement(next: SettlementDraft) {
+    // The till picks itself, which is not an edit of the refund.
+    const { cash_session_id: nextTill, ...amounts } = next
+    const edited = Object.entries(amounts).some(
+      ([key, value]) => settlement[key as keyof typeof amounts] !== value
+    )
+    if (edited) setRefundEdited(true)
+    setSettlement(
+      edited || refundEdited
+        ? next
+        : { ...enteredSettlement, cash_session_id: nextTill }
+    )
+  }
+  const tenderTotal = settlementsDraftTotal(settlement, allowOnAccount)
   const validReturnSelection =
     selectedDevices.every((id) =>
       remainingDevices.some((line) => line.device_id === id)
@@ -653,7 +706,7 @@ export function SaleReturnSheet({
     selectedDevices.length > 0 ||
     selectedServices.length > 0 ||
     Object.values(accQty).some((quantity) => quantity.trim() !== "") ||
-    settlementEntered(settlement)
+    settlementEntered(enteredSettlement)
 
   return (
     <RecordAddSheet
@@ -664,8 +717,12 @@ export function SaleReturnSheet({
         if (next || blockRetainedPosting()) return
         onClose()
       }}
-      title={`Return for ${original.data?.doc_number ?? "invoice"}`}
-      description="Items coming back"
+      title={`${exchange ? "Exchange" : "Return"} for ${original.data?.doc_number ?? "invoice"}`}
+      description={
+        exchange
+          ? "Items coming back, then new ones in Sell"
+          : "Items coming back"
+      }
       keepMounted
       dirty={dirty}
       pending={postingLocked}
@@ -673,7 +730,10 @@ export function SaleReturnSheet({
       footer={
         <RecordAddFooter
           summary={
-            <>Refund {returnNet ? <MoneyText value={returnNet} /> : "—"}</>
+            <>
+              {exchange ? "Coming back" : "Refund"}{" "}
+              {returnNet ? <MoneyText value={returnNet} /> : "—"}
+            </>
           }
         >
           <Button type="submit" disabled={mutation.isPending}>
@@ -684,6 +744,8 @@ export function SaleReturnSheet({
               </>
             ) : uncertain ? (
               "Try again"
+            ) : exchange ? (
+              "Choose new items"
             ) : (
               "Save return"
             )}
@@ -744,7 +806,9 @@ export function SaleReturnSheet({
             />
           </RecordFieldSection>
 
-          <RecordFieldSection title="Refund">
+          <RecordFieldSection
+            title={exchange ? "Towards the new items" : "Refund"}
+          >
             {usesLineEntitlements && selectedCount > 0 ? (
               returnPreview.isFetching || returnPreview.isPending ? (
                 <LoadingBlock label="Checking return refund" />
@@ -759,7 +823,7 @@ export function SaleReturnSheet({
             ) : null}
             <SettlementFields
               value={settlement}
-              onChange={setSettlement}
+              onChange={changeSettlement}
               allowOnAccount={allowOnAccount}
               showCashSession
             />

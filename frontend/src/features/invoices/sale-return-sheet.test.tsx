@@ -95,7 +95,7 @@ type ReturnSearch = { returnFor?: string }
  * Mounts the return sheet the way the Invoices register does: `returnFor` in
  * the URL opens it and closing removes the key.
  */
-function renderReturn(originalId: string = sale.id) {
+function renderReturn(originalId: string = sale.id, exchange = false) {
   // Serve linked return history from the stubbed legacy return list.
   const legacyFetch = globalThis.fetch
   vi.stubGlobal(
@@ -141,6 +141,7 @@ function renderReturn(originalId: string = sale.id) {
       return (
         <SaleReturnSheet
           originalId={search.returnFor}
+          exchange={exchange}
           onClose={() =>
             void navigate({ to: "/invoices", search: {}, replace: true })
           }
@@ -402,6 +403,29 @@ describe("SaleReturnSheet", () => {
       services: [{ service_id: "svc1", quantity: "0.7500" }],
       settlements: [{ method: "cash", amount: "37.51" }],
     })
+  })
+
+  it("fills an exchange's refund in and goes on to Sell for the new items", async () => {
+    const { posts } = stubReturnFlow(frozenReturnSale())
+    const user = userEvent.setup()
+    const view = renderReturn(sale.id, true)
+    await choosePeriod(user)
+    await user.click(await screen.findByRole("checkbox", { name: /OLD-PHONE/ }))
+    await waitFor(() =>
+      expect(screen.getByLabelText("Cash QAR")).toHaveValue("37.51")
+    )
+    await user.click(screen.getByRole("button", { name: "Choose new items" }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({
+      original_sale_id: sale.id,
+      settlements: [{ method: "cash", amount: "37.51" }],
+    })
+    await waitFor(() =>
+      expect(view.router.state.location).toMatchObject({
+        pathname: "/sell",
+        search: { replacementFor: sale.id, exchange: "sr1" },
+      })
+    )
   })
 
   it("keeps partial recorded identities explicitly unavailable without substituting live facts", async () => {

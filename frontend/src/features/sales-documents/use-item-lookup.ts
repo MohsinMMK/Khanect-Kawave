@@ -4,11 +4,9 @@ import {
   fetchDevicePage,
   fetchProducts,
   fetchServices,
-  fetchVariantByBarcode,
   fetchVariants,
   resolvePrice,
 } from "@/lib/api"
-import { ApiRequestError } from "@/lib/http"
 import { keys } from "@/lib/query-keys"
 import type {
   DeviceView,
@@ -17,7 +15,10 @@ import type {
   SellVariant,
   Variant,
 } from "@/lib/types"
-import { lookupSellableDevice } from "@/features/sell/sale-item-lookup"
+import {
+  lookupSellableDevice,
+  variantByBarcode,
+} from "@/features/sell/sale-item-lookup"
 
 type CatalogVariant = SellVariant | Variant
 
@@ -198,16 +199,6 @@ export function fetchAvailableUnitPage(
     cursor,
     limit: UNIT_PICKER_PAGE_SIZE,
   })
-}
-
-/** Exact catalog barcode; a missing barcode is null, other failures throw. */
-async function variantByBarcode(code: string): Promise<Variant | null> {
-  try {
-    return await fetchVariantByBarcode(code)
-  } catch (error) {
-    if (error instanceof ApiRequestError && error.status === 404) return null
-    throw error
-  }
 }
 
 /**

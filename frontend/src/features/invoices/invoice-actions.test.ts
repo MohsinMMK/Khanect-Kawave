@@ -200,6 +200,7 @@ describe("invoiceActions", () => {
     expect(actions.map((action) => action.label)).toEqual([
       "Take payment",
       "Start return",
+      "Exchange items",
       "Start replacement sale",
       "Record delivery or pickup",
       "Give a credit note",

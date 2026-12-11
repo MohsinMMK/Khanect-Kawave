@@ -68,6 +68,8 @@ export type InvoicesSearch = {
   invoice?: string
   /** Opens the guided return for this original invoice. */
   returnFor?: string
+  /** With `returnFor`: the return starts an exchange. */
+  exchange?: true
 }
 
 /** Only an exact `<key>_<asc|desc>`; extra segments are dropped. */
@@ -95,6 +97,8 @@ export function validateInvoicesSearch(
     page: optionalSearchPage(search.page),
     invoice: optionalSearchText(search.invoice),
     returnFor: optionalSearchText(search.returnFor),
+    exchange:
+      search.exchange === true || search.exchange === "true" ? true : undefined,
   }
 }
 

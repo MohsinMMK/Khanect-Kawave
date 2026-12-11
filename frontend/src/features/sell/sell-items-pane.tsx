@@ -227,11 +227,12 @@ export function SellItemsPane({
                   onChange={(section) => {
                     onOpenEntry(null)
                     if (section !== catalogView.section)
-                      // A new section starts with its own brands;
+                      // A new section starts with its own brands and sizes;
                       // Keys drops a search, which only cards use.
                       changeCatalogView({
                         section,
                         brand: undefined,
+                        options: undefined,
                         ...(section === KEYS_SECTION ? { q: undefined } : {}),
                       })
                   }}

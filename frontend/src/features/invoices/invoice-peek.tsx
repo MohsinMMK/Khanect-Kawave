@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
+import type { StartReturn } from "./invoice-actions"
 import { useQuery } from "@tanstack/react-query"
 import { useLocation, useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -94,7 +95,7 @@ export function InvoicePeek({
   /** The register's Drawer or Full page choice. */
   sheetLayout: SheetLayoutChoice
   /** Opens the return sheet for the invoice; null when returns are not allowed. */
-  onStartReturn: ((documentId: string) => void) | null
+  onStartReturn: StartReturn | null
   /** The rows the register's view shows, for previous and next. */
   ids?: readonly string[]
   onSwitch?: (documentId: string) => void
@@ -294,7 +295,7 @@ export function InvoiceActionsMenu({
   row: DocumentSummary | undefined
   view: DocumentView | undefined
   panel: PanelUiControl
-  onStartReturn: ((documentId: string) => void) | null
+  onStartReturn: StartReturn | null
   layout: SheetLayout
   showLayout: boolean
   onLayoutChange: (layout: SheetLayout) => void

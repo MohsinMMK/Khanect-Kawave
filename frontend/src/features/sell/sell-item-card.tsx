@@ -34,6 +34,7 @@ import {
   stockNote,
   type SellProduct,
 } from "./sell-catalog"
+import { pickerShare, pickersFit, variationPickers } from "./sell-variations"
 
 const STOCK_BADGE = {
   muted: "photo",
@@ -76,16 +77,19 @@ export function SellItemPicture({ variant }: { variant: SellVariant }) {
 /**
  * How a product shows its sizes: equal segments with their names (or first
  * letters when names do not fit), a menu when there are many or long ones,
- * and a single size's own spec words.
+ * and a single size's own spec words. A product with variations has one
+ * picker for each (Size, then Color), side by side where they fit.
  */
 export function SellSizePicker({
   product,
   chosen,
   width,
+  layout = "gallery",
   onChoose,
 }: {
   product: SellProduct
   chosen: SellVariant
+  layout?: SellLayout
   /** The room the picker has, in pixels. */
   width: number
   onChoose: (productId: string, variantId: string) => void
@@ -97,31 +101,93 @@ export function SellSizePicker({
       <span className="truncate text-xs text-muted-foreground">{spec}</span>
     )
   }
-  const labels = product.sizes.map(sizeLabel)
-  const kind = sizePickerKind(labels, width)
+  const pickers = variationPickers(product, chosen)
+  if (pickers?.length) {
+    const beside = layout === "list" || pickersFit(pickers.length, width)
+    const room = beside ? pickerShare(pickers.length, width) : width
+    return (
+      <div
+        className={
+          beside
+            ? "flex w-full min-w-0 gap-2"
+            : "flex w-full min-w-0 flex-col gap-2 self-start"
+        }
+      >
+        {pickers.map((picker) => (
+          <div
+            key={picker.name}
+            className={
+              beside ? "flex min-w-0 flex-1 items-center" : "flex min-w-0"
+            }
+          >
+            <CardPicker
+              label={`${picker.name} of ${name}`}
+              value={picker.value}
+              options={picker.options.map(({ value }) => ({
+                value,
+                label: value,
+              }))}
+              width={room}
+              onChoose={(value) => {
+                const option = picker.options.find(
+                  (found) => found.value === value
+                )
+                if (option) onChoose(product.id, option.itemId)
+              }}
+            />
+          </div>
+        ))}
+      </div>
+    )
+  }
+  return (
+    <CardPicker
+      label={`Size of ${name}`}
+      value={chosen.id}
+      options={product.sizes.map((size) => ({
+        value: size.id,
+        label: sizeLabel(size),
+      }))}
+      width={width}
+      onChoose={(value) => onChoose(product.id, value)}
+    />
+  )
+}
+
+/** One choice on a card: segments when they fit, else a menu. */
+function CardPicker({
+  label,
+  value,
+  options,
+  width,
+  onChoose,
+}: {
+  label: string
+  value: string
+  options: readonly { value: string; label: string }[]
+  width: number
+  onChoose: (value: string) => void
+}) {
+  const kind = sizePickerKind(
+    options.map((option) => option.label),
+    width
+  )
   if (kind === "menu")
     return (
       <Select
-        items={product.sizes.map((size, index) => ({
-          value: size.id,
-          label: labels[index],
-        }))}
-        value={chosen.id}
-        onValueChange={(value) => {
-          if (typeof value === "string") onChoose(product.id, value)
+        items={[...options]}
+        value={value}
+        onValueChange={(next) => {
+          if (typeof next === "string") onChoose(next)
         }}
       >
-        <SelectTrigger
-          size="md"
-          aria-label={`Size of ${name}`}
-          className="min-w-0"
-        >
+        <SelectTrigger size="md" aria-label={label} className="min-w-0">
           <SelectValue />
         </SelectTrigger>
         <SelectPopup>
-          {product.sizes.map((size, index) => (
-            <SelectItem key={size.id} value={size.id}>
-              {labels[index]}
+          {options.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
             </SelectItem>
           ))}
         </SelectPopup>
@@ -129,18 +195,18 @@ export function SellSizePicker({
     )
   return (
     <SegmentedChoice
-      label={`Size of ${name}`}
-      value={chosen.id}
+      label={label}
+      value={value}
       fill
-      options={product.sizes.map((size, index) => ({
-        value: size.id,
+      options={options.map((option) => ({
+        value: option.value,
         text:
           kind === "initials"
-            ? labels[index].trim().charAt(0).toLocaleUpperCase()
-            : labels[index],
-        name: kind === "initials" ? labels[index] : undefined,
+            ? option.label.trim().charAt(0).toLocaleUpperCase()
+            : option.label,
+        name: kind === "initials" ? option.label : undefined,
       }))}
-      onValueChange={(value) => onChoose(product.id, value)}
+      onValueChange={onChoose}
     />
   )
 }
@@ -168,6 +234,15 @@ const STOCK_CHIP = {
   warning: "warning",
   destructive: "destructive",
 } as const
+
+/** How many picker lines a card keeps: one, or more when they stack. */
+export type SellSizeRows = 1 | 2 | 3
+
+const SIZE_ROWS: Record<SellSizeRows, string> = {
+  1: "h-8 md:h-7",
+  2: "h-18 md:h-16",
+  3: "h-28 md:h-25",
+}
 
 /**
  * The fixed parts every Sell card keeps in the same place (owner decision,
@@ -199,6 +274,7 @@ function SellCardFrame({
   name,
   price,
   sizeRow,
+  sizeRows = 1,
   actions,
 }: {
   /** The card's id, for the page's own lookups. */
@@ -215,6 +291,8 @@ function SellCardFrame({
   name: string
   price: string | null
   sizeRow: ReactNode
+  /** The lines every card in the grid keeps for pickers. */
+  sizeRows?: SellSizeRows
   actions: ReactNode
   layout?: SellLayout
   /** The row's inner width in List, for where its controls go. */
@@ -336,7 +414,9 @@ function SellCardFrame({
             </span>
           ) : null}
         </span>
-        <div className="mt-2 flex h-8 min-w-0 items-center md:h-7">
+        <div
+          className={`mt-2 flex min-w-0 items-center ${SIZE_ROWS[sizeRows]}`}
+        >
           {sizeRow}
         </div>
         <div className="mt-2 flex h-8 min-w-0 items-center gap-2 md:h-7">
@@ -468,6 +548,7 @@ export const SellProductCard = memo(function SellProductCard({
   inSale,
   quantity,
   width,
+  sizeRows = 1,
   brandShown,
   language,
   metaRow = true,
@@ -488,6 +569,7 @@ export const SellProductCard = memo(function SellProductCard({
   quantity: string | null
   /** The card's or row's inner width, for the size picker. */
   width: number
+  sizeRows?: SellSizeRows
   /** Whether the list mixes brands, so the brand says something. */
   brandShown: boolean
   /** The app's language, for which name the card shows. */
@@ -531,11 +613,13 @@ export const SellProductCard = memo(function SellProductCard({
       metaRow={metaRow}
       name={shown.name}
       price={chosen.base_selling_price}
+      sizeRows={sizeRows}
       sizeRow={
         <SellSizePicker
           product={product}
           chosen={chosen}
           width={pickerWidth(layout, width)}
+          layout={layout}
           onChoose={onChoose}
         />
       }

@@ -45,6 +45,7 @@ import {
 } from "./invoice-register-words"
 import { InvoiceLinesDetail } from "./invoice-row-details"
 import { invoicePaymentFilters, type InvoicesSearch } from "./invoice-search"
+import type { StartReturn } from "./invoice-actions"
 import { SaleReturnSheet } from "./sale-return-sheet"
 
 /** The view an old `view=` link asks for; Drafts stays a page of its own. */
@@ -119,8 +120,12 @@ export function InvoicesPage({
   const startReturn = useMemo(
     () =>
       canReturn
-        ? (documentId: string) =>
-            onSearchChange({ returnFor: documentId, invoice: undefined })
+        ? (documentId: string, exchange?: boolean) =>
+            onSearchChange({
+              returnFor: documentId,
+              exchange: exchange || undefined,
+              invoice: undefined,
+            })
         : null,
     [canReturn, onSearchChange]
   )
@@ -138,7 +143,10 @@ export function InvoicesPage({
       )}
       <SaleReturnSheet
         originalId={canReturn ? search.returnFor : undefined}
-        onClose={() => onSearchChange({ returnFor: undefined })}
+        exchange={search.exchange}
+        onClose={() =>
+          onSearchChange({ returnFor: undefined, exchange: undefined })
+        }
       />
     </div>
   )
@@ -152,7 +160,7 @@ function InvoiceRegister({
 }: {
   search: InvoicesSearch
   onSearchChange: (patch: Partial<InvoicesSearch>) => void
-  onStartReturn: ((documentId: string) => void) | null
+  onStartReturn: StartReturn | null
 }) {
   const { user } = useAuth()
   const navigate = useNavigate()
@@ -344,7 +352,7 @@ function InvoiceRecord({
   onStartReturn,
 }: {
   slot: DatabaseRecordSlot<DocumentSummary>
-  onStartReturn: ((documentId: string) => void) | null
+  onStartReturn: StartReturn | null
 }) {
   const registerRow = useRegisterRow<DocumentPage, DocumentSummary>(
     businessQueryKey(["documents", "pages"] as const),

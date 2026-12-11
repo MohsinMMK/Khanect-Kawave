@@ -149,6 +149,7 @@ export function SellWorkspace({
   onStartAnother,
   onCompleted,
   initialReplacementFor,
+  exchangeReturn,
   customerRequest,
   orderRequest,
   onStartTable,
@@ -160,6 +161,8 @@ export function SellWorkspace({
   onStartAnother: () => void
   onCompleted: () => void
   initialReplacementFor?: string
+  /** The saved return this exchange sale follows. */
+  exchangeReturn?: string
   /** A customer chosen before the cart, e.g. New sale from a customer. */
   customerRequest?: { id: number; partyId: string }
   /** An open order, or a table to start one at, chosen on the Tables page. */
@@ -1567,6 +1570,8 @@ export function SellWorkspace({
               promotionReady={Boolean(promotionPreview.data?.token)}
               onReviewPromotion={() => setPromotionReviewRequired(false)}
               initialReplacementFor={initialReplacementFor}
+              exchangeReturn={exchangeReturn}
+              saleTotal={lines.length && !postedSale ? draftNet : null}
               held={held}
               heldPostingConflict={heldPostingConflict}
               resumeError={resumeError}

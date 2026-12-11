@@ -84,10 +84,14 @@ export function SaleWorkspaceProvider({
   const [draft, setDraft] = useState<{
     generation: number
     replacementFor?: string
+    /** The saved return an exchange sale follows. */
+    exchange?: string
   } | null>(null)
-  const [replacementRequest, setReplacementRequest] = useState<string | null>(
-    null
-  )
+  const [replacementRequest, setReplacementRequest] = useState<{
+    replacementFor: string
+    customerId?: string
+    exchange?: string
+  } | null>(null)
   const draftRef = useRef(draft)
   useEffect(() => {
     draftRef.current = draft
@@ -131,17 +135,27 @@ export function SaleWorkspaceProvider({
   } | null>(null)
 
   const enterSale = useCallback(
-    (replacementFor?: string, customerId?: string, order?: SellOrderLink) => {
+    (
+      replacementFor?: string,
+      customerId?: string,
+      order?: SellOrderLink,
+      exchange?: string
+    ) => {
       if (saleGuard.current) return
       const current = draftRef.current
       if (
         replacementFor &&
         current &&
         !resetOnNextOpen.current &&
-        current.replacementFor !== replacementFor
+        (current.replacementFor !== replacementFor ||
+          current.exchange !== exchange)
       ) {
-        setReplacementRequest(replacementFor)
-        return
+        // An exchange's return is saved already, so an empty cart gives way.
+        if (!exchange || cartFilled.current) {
+          setReplacementRequest({ replacementFor, customerId, exchange })
+          return
+        }
+        resetOnNextOpen.current = true
       }
       const freshDraft = !current || resetOnNextOpen.current
       const generation = freshDraft
@@ -149,7 +163,7 @@ export function SaleWorkspaceProvider({
         : current.generation
       if (freshDraft) {
         resetOnNextOpen.current = false
-        setDraft({ generation, replacementFor })
+        setDraft({ generation, replacementFor, exchange })
       }
       if (customerId) {
         customerRequestId.current += 1
@@ -271,6 +285,7 @@ export function SaleWorkspaceProvider({
         key={draft.generation}
         open={open}
         initialReplacementFor={draft.replacementFor}
+        exchangeReturn={draft.exchange}
         customerRequest={
           customerRequest?.generation === draft.generation
             ? customerRequest
@@ -329,10 +344,15 @@ export function SaleWorkspaceProvider({
       >
         <AlertDialogContent size="sm">
           <AlertDialogHeader>
-            <AlertDialogTitle>Start a replacement sale?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {replacementRequest?.exchange
+                ? "Start the exchange sale?"
+                : "Start a replacement sale?"}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              Discard the current sale draft and start a separate replacement
-              sale. Nothing has been sold yet.
+              {replacementRequest?.exchange
+                ? "The return is saved. Discard the current sale draft and choose the new items."
+                : "Discard the current sale draft and start a separate replacement sale. Nothing has been sold yet."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -340,16 +360,21 @@ export function SaleWorkspaceProvider({
             <AlertDialogAction
               onClick={() => {
                 if (saleGuard.current) return
-                const replacementFor = replacementRequest ?? undefined
+                const request = replacementRequest
                 setReplacementRequest(null)
-                resetOnNextOpen.current = false
-                setDraft((current) => ({
-                  generation: (current?.generation ?? 0) + 1,
-                  replacementFor,
-                }))
+                if (!request) return
+                resetOnNextOpen.current = true
+                enterSale(
+                  request.replacementFor,
+                  request.customerId,
+                  undefined,
+                  request.exchange
+                )
               }}
             >
-              Discard and start replacement
+              {replacementRequest?.exchange
+                ? "Discard and choose items"
+                : "Discard and start replacement"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

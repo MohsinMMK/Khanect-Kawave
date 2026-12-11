@@ -25,13 +25,14 @@ export const SellPageEntryContext = createContext<{
   setSlot: (slot: HTMLElement | null) => void
   /**
    * Makes sure a draft is ready for this visit: a fresh one after a completed
-   * sale, the replacement sale, customer or order a link asked for, otherwise the
+   * sale, the replacement or exchange sale, customer or order a link asked for, otherwise the
    * kept cart.
    */
   enterSale: (
     replacementFor?: string,
     customerId?: string,
-    order?: SellOrderLink
+    order?: SellOrderLink,
+    exchange?: string
   ) => void
   /** The page's catalog view and how to change it, or null when it leaves. */
   setCatalog: (catalog: SellCatalogControl | null) => void
