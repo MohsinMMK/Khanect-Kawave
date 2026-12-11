@@ -4,11 +4,15 @@ import { fetchDocumentPage, fetchSalesSummary } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 
 import { salesSummaryQueryKey } from "./invoice-followup-keys"
+import { fetchDueSoonPage } from "./invoices-kpi-api"
 import type { RegisterQuery } from "./invoice-register-query"
 import type { InvoicePaymentFilter } from "./invoice-search"
 
-/** The server query of an invoice register view (search, filters, sort). */
-export type InvoiceQuery = Omit<RegisterQuery, "limit">
+/**
+ * The server query of an invoice register view (search, filters, sort).
+ * `dueSoon` is the Upcoming tab: open invoices due within 7 days.
+ */
+export type InvoiceQuery = Omit<RegisterQuery, "limit"> & { dueSoon?: true }
 
 /** The cache key of one invoice query at one page size. */
 export function invoicePagesKey(query: InvoiceQuery, limit: number) {
@@ -31,6 +35,7 @@ export async function fetchInvoicePage(
   limit: number,
   signal?: AbortSignal
 ) {
+  if (query.dueSoon) return fetchDueSoonPage(query, offset, limit, signal)
   const counted =
     offset === 0 &&
     query.scope === "sale" &&

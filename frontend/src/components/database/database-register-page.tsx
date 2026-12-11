@@ -55,6 +55,13 @@
  * `slot.depth` and `slot.parent` say where it sits. Selection actions get
  * ticked children too.
  *
+ * Summary slots, each off unless given (owner decision, 12 Dec 2026,
+ * Invoices and Quotes): `bandSearch` moves the search into the title band
+ * with ⌘F; `statusTabs` puts status tabs with counts in the saved view
+ * tabs' place (the views stay in View settings); `figures` sits between
+ * the toolbar and the rows; `rowNumbers` numbers a table's top rows; and
+ * `totals` ends a table with the server's totals over every record.
+ *
  * Without `access.allowed` it shows the title band and what is blocked.
  * Filters and sort run on the server for a `paged` source; a `client`
  * source narrows its list with `clientViewRows`. Pages under the shell keep their
@@ -99,6 +106,7 @@ import {
 } from "./database-layouts"
 import type { DatabaseColumn, DatabaseOption } from "./database-model"
 import { DatabaseRegister } from "./database-register"
+import type { DatabaseTotals } from "./database-table"
 import { WithRegisterProperties } from "./database-register-properties"
 import { DatabaseToolbar } from "./database-toolbar"
 import { useDatabaseCursorPages, useDatabasePages } from "./use-database-pages"
@@ -278,8 +286,29 @@ function DatabaseRegisterPageBody<
       primaryAction={options.titleBand?.primaryAction}
       actions={options.titleBand?.actions}
       filters={options.titleBand?.filters}
+      bandSearch={
+        options.bandSearch
+          ? {
+              value: page.search.value,
+              onValueChange: page.search.onChange,
+              label: definition.search.label,
+              placeholder: definition.search.label,
+              type: "search",
+            }
+          : undefined
+      }
     />
   )
+  // The server's totals, unless rules narrow the loaded rows only.
+  const Totals = page.loadedOnly?.filters ? undefined : options.totals
+  const statusTabs =
+    typeof options.statusTabs === "function"
+      ? options.statusTabs(view)
+      : options.statusTabs
+  const figures =
+    typeof options.figures === "function"
+      ? options.figures(view)
+      : options.figures
   const register = (
     <>
       {heading}
@@ -314,6 +343,8 @@ function DatabaseRegisterPageBody<
             rows={page.rows}
             loadedOnly={page.loadedOnly}
             pin={page.viewPin}
+            statusTabs={statusTabs}
+            hideSearch={Boolean(options.bandSearch) && !options.section}
           />
           {page.newDisabled ? (
             <p className="text-sm text-muted-foreground">
@@ -325,41 +356,55 @@ function DatabaseRegisterPageBody<
               {record.notShownWords ?? "The open record is not in this view."}
             </p>
           ) : null}
+          {figures}
           {options.notice}
-          <DatabaseRegister
-            label={page.label}
-            noun={definition.noun}
-            views={views}
-            columns={definition.columns}
-            filters={filters}
-            groups={groups}
-            rows={page.rows}
-            rowId={definition.rowId}
-            rowLabel={definition.rowLabel}
-            face={definition.face}
-            rowMuted={definition.rowMuted}
-            tree={page.tree}
-            detail={page.detail}
-            peekId={page.peekId}
-            onOpen={page.openRow}
-            reorderable={definition.reorderable}
-            addProperty={definition.addProperty}
-            onNew={page.newDisabled ? undefined : page.onNew}
-            newLabel={newLabel}
-            boardHint={definition.boardHint}
-            loading={page.loading}
-            pending={page.pending}
-            selectionActions={options.selectionActions}
-            empty={empty}
-            after={after}
-            // Another page can load: footer sums cover the loaded rows only.
-            partial={page.more.hasMore}
-            board={board}
-          />
+          {Totals ? (
+            <Totals query={page.query} rows={page.rows} total={page.total}>
+              {(totals) => body(totals ?? undefined)}
+            </Totals>
+          ) : (
+            body(undefined)
+          )}
         </>
       )}
     </>
   )
+  function body(totals: DatabaseTotals | undefined) {
+    return (
+      <DatabaseRegister
+        label={page.label}
+        noun={definition.noun}
+        views={views}
+        columns={definition.columns}
+        filters={filters}
+        groups={groups}
+        rows={page.rows}
+        rowId={definition.rowId}
+        rowLabel={definition.rowLabel}
+        face={definition.face}
+        rowMuted={definition.rowMuted}
+        tree={page.tree}
+        detail={page.detail}
+        peekId={page.peekId}
+        onOpen={page.openRow}
+        reorderable={definition.reorderable}
+        addProperty={definition.addProperty}
+        onNew={page.newDisabled ? undefined : page.onNew}
+        newLabel={newLabel}
+        boardHint={definition.boardHint}
+        loading={page.loading}
+        pending={page.pending}
+        selectionActions={options.selectionActions}
+        empty={empty}
+        after={after}
+        // Another page can load: footer sums cover the loaded rows only.
+        partial={page.more.hasMore}
+        board={board}
+        rowNumbers={options.rowNumbers}
+        totals={totals}
+      />
+    )
+  }
   const shownRecord = record ? record.render(page.slot) : null
 
   return (

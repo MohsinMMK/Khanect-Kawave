@@ -40,8 +40,20 @@ const QUOTE_SORT_KEYS: readonly SalesWorkSortKey[] = [
 /** Last change first: the server default, kept out of the URL. */
 export const DEFAULT_QUOTE_SORT: SalesWorkSort = "date_desc"
 
+/** The Quotes register's status tabs past All (`status=`). */
+export const QUOTE_STATUS_TABS = [
+  "drafts",
+  "sent",
+  "approved",
+  "declined",
+  "expired",
+] as const
+export type QuoteStatusTab = (typeof QUOTE_STATUS_TABS)[number]
+
 export type QuotesSearch = {
   view?: QuoteUrlView
+  /** The open status tab; All stays out of the URL. */
+  status?: QuoteStatusTab
   q?: string
   type?: SalesWorkKind
   stage?: QuoteStage
@@ -68,6 +80,7 @@ export function validateQuotesSearch(
   const view = optionalSearchChoice(search.view, QUOTE_URL_VIEWS)
   return {
     view,
+    status: optionalSearchChoice(search.status, QUOTE_STATUS_TABS),
     q: optionalSearchText(search.q),
     type: optionalSearchChoice(search.type, SALES_WORK_KINDS),
     // Overview shows every stage and has no Stage filter, so a stage never

@@ -55,8 +55,23 @@ export const INVOICE_SORT_KEYS: readonly RegisterSortKey[] = [
 /** Newest first: the server default, kept out of the URL. */
 export const DEFAULT_INVOICE_SORT: RegisterSort = "date_desc"
 
+/**
+ * The register's status tabs past All (owner decision, 12 Dec 2026): Sent
+ * is open and not overdue, Upcoming is open and due within 7 days. Drafts
+ * is `view=drafts`.
+ */
+export const INVOICE_STATUS_TABS = [
+  "sent",
+  "overdue",
+  "paid",
+  "upcoming",
+] as const
+export type InvoiceStatusTab = (typeof INVOICE_STATUS_TABS)[number]
+
 export type InvoicesSearch = {
   view?: InvoiceUrlView
+  /** The open status tab; All stays out of the URL. */
+  status?: InvoiceStatusTab
   q?: string
   date?: "today"
   /** Comma list of payment states in `INVOICE_PAYMENT_FILTERS` order. */
@@ -90,6 +105,7 @@ export function validateInvoicesSearch(
     view:
       optionalSearchChoice(search.view, INVOICE_URL_VIEWS) ??
       optionalSearchChoice(search.tab, ["drafts", "returns"] as const),
+    status: optionalSearchChoice(search.status, INVOICE_STATUS_TABS),
     q: optionalSearchText(search.q),
     date: search.date === "today" ? "today" : undefined,
     payment: optionalSearchList(search.payment, INVOICE_PAYMENT_FILTERS),
@@ -144,6 +160,11 @@ export function nextInvoiceSort(
 export type NewInvoiceSearch = {
   /** Preselected customer id. */
   customer?: string
+  /**
+   * What the invoice is for, from New invoice's first step: the draft's
+   * internal note (`memo`, never printed).
+   */
+  memo?: string
   /** Item code added as the first line. */
   item?: string
 }
@@ -153,6 +174,7 @@ export function validateNewInvoiceSearch(
 ): NewInvoiceSearch {
   return {
     customer: optionalSearchText(search.customer),
+    memo: optionalSearchText(search.memo),
     item: optionalSearchText(search.item),
   }
 }

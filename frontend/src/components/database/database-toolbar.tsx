@@ -73,6 +73,7 @@ import {
   type DatabaseView,
 } from "./database-model"
 import { sortWords, viewChanges } from "./database-bar-model"
+import { StatusTabs, type DatabaseStatusTabs } from "./database-status-tabs"
 import { BarGroup, BarTip } from "./database-pills"
 import { RulePill, SortPill } from "./database-rule-editor"
 import { newRule, saveRule, saveSorts } from "./database-rule-model"
@@ -145,6 +146,13 @@ type DatabaseToolbarProps<R> = {
   loadedOnly?: { filters: boolean; sorts: boolean } | null
   /** The open view's pin to the sidebar (`useDatabaseRegisterPage().viewPin`). */
   pin?: DatabaseViewPin | null
+  /**
+   * Status tabs with counts in the view tabs' place (`DatabaseStatusTabs`);
+   * the saved views move into the View settings menu.
+   */
+  statusTabs?: DatabaseStatusTabs
+  /** The search lives in the title band (`bandSearch`): no bar search. */
+  hideSearch?: boolean
 }
 
 export function DatabaseToolbar<R>({
@@ -162,6 +170,8 @@ export function DatabaseToolbar<R>({
   rows,
   loadedOnly = null,
   pin = null,
+  statusTabs,
+  hideSearch = false,
 }: DatabaseToolbarProps<R>) {
   const view = views.active
   const fixed = fixedShape(view)
@@ -253,14 +263,18 @@ export function DatabaseToolbar<R>({
        * when even that is too little they take a line of their own.
        */}
       <DatabaseBar ref={setBar}>
-        <ViewTabs
-          views={views}
-          columns={columns}
-          groups={groups}
-          layouts={offered}
-          nesting={nesting}
-          pin={pin}
-        />
+        {statusTabs ? (
+          <StatusTabs {...statusTabs} />
+        ) : (
+          <ViewTabs
+            views={views}
+            columns={columns}
+            groups={groups}
+            layouts={offered}
+            nesting={nesting}
+            pin={pin}
+          />
+        )}
 
         <DatabaseBarChoices>
           {shownFilters.length || typed.length ? (
@@ -403,7 +417,7 @@ export function DatabaseToolbar<R>({
           ) : null}
         </DatabaseBarChoices>
 
-        <SearchField search={search} />
+        {hideSearch ? null : <SearchField search={search} />}
         <ViewSettingsButton
           views={views}
           columns={columns}
@@ -411,6 +425,7 @@ export function DatabaseToolbar<R>({
           layouts={offered}
           nesting={nesting}
           pin={pin}
+          viewsInMenu={Boolean(statusTabs)}
         />
         {actions}
         {onNew ? (
@@ -549,6 +564,8 @@ type ViewMenuProps<R> = {
   layouts: readonly DatabaseLayout[]
   nesting: boolean
   pin: DatabaseViewPin | null
+  /** The saved views are listed in the menu at every width (status tabs). */
+  viewsInMenu?: boolean
 }
 
 /** A tab's full name, with what sets the view apart. */
@@ -704,6 +721,7 @@ function ViewMenuContent<R>({
   layouts,
   nesting,
   pin,
+  viewsInMenu = false,
   align,
   onClose,
 }: ViewMenuProps<R> & { align: "start" | "end"; onClose: () => void }) {
@@ -750,7 +768,7 @@ function ViewMenuContent<R>({
       {/* A phone shows only the open tab: its other views are here. */}
       {views.views.length > 1 ? (
         <>
-          <DropdownMenuGroup className="sm:hidden">
+          <DropdownMenuGroup className={viewsInMenu ? undefined : "sm:hidden"}>
             <DropdownMenuLabel>Views</DropdownMenuLabel>
             <DropdownMenuRadioGroup
               value={view.id}
@@ -767,7 +785,9 @@ function ViewMenuContent<R>({
               ))}
             </DropdownMenuRadioGroup>
           </DropdownMenuGroup>
-          <DropdownMenuSeparator className="sm:hidden" />
+          <DropdownMenuSeparator
+            className={viewsInMenu ? undefined : "sm:hidden"}
+          />
         </>
       ) : null}
 

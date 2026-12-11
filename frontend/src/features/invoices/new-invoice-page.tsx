@@ -17,10 +17,13 @@ import { InvoiceEditorPage } from "./invoice-editor-page"
 export function NewInvoicePage({
   customer,
   item = null,
+  memo = null,
 }: {
   customer: string | null
   /** Item code to start the first line with (New invoice on an item). */
   item?: string | null
+  /** The internal note to start with (New invoice's "What's this for?"). */
+  memo?: string | null
 }) {
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
   if (settings.isPending)
@@ -30,6 +33,7 @@ export function NewInvoicePage({
       key={customer ?? ""}
       customer={customer}
       item={item}
+      memo={memo}
       defaultNotes={settings.data?.invoice_default_notes ?? null}
     />
   )
@@ -38,16 +42,20 @@ export function NewInvoicePage({
 function NewInvoiceEditor({
   customer,
   item,
+  memo,
   defaultNotes,
 }: {
   customer: string | null
   item: string | null
+  memo: string | null
   defaultNotes: string | null
 }) {
   // Freeze the starting state: a later settings refresh never rewrites notes.
-  const [initialState] = useState(() =>
-    emptyInvoiceEditorState(customer, defaultNotes)
-  )
+  const [initialState] = useState(() => {
+    const state = emptyInvoiceEditorState(customer, defaultNotes)
+    // The internal note holds up to 500 characters.
+    return memo ? { ...state, memo: memo.slice(0, 500) } : state
+  })
   return (
     <InvoiceEditorPage
       draft={null}

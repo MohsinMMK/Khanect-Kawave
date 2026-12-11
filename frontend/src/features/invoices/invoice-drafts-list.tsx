@@ -44,6 +44,7 @@ import {
 } from "./invoice-drafts-source"
 import { invoiceDraftLink, newInvoiceLink } from "./invoice-links"
 import { useInvoiceMoreActions } from "./invoice-more-actions"
+import type { InvoiceRegisterSummary } from "./invoice-register-tabs"
 import { InvoiceDraftLinesDetail } from "./invoice-row-details"
 
 const draftId = (row: InvoiceDraftSummary) => row.id
@@ -62,9 +63,18 @@ const INVOICE_DRAFT_LINES_DETAIL: DatabaseRowDetail<InvoiceDraftSummary> = {
  * Load more, and a guarded discard for one ticked draft. Owner and
  * accountant see every open draft; a cashier sees only their own (the
  * server decides). A row opens the draft in the invoice editor. It keeps
- * the Invoices title band, whose More leads back to the invoices.
+ * the Invoices title band, whose More leads back to the invoices; with
+ * `summary` it also keeps the Invoices status tabs (Drafts open), figures,
+ * band search and row numbers, so the tabs lead back.
  */
-export function InvoiceDraftsList() {
+export function InvoiceDraftsList({
+  summary,
+  onNew,
+}: {
+  summary?: InvoiceRegisterSummary
+  /** New invoice, when the page opens its own (New invoice dialog). */
+  onNew?: () => void
+} = {}) {
   const more = useInvoiceMoreActions()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -154,9 +164,13 @@ export function InvoiceDraftsList() {
       newRecord={{
         allowed: true,
         label: "New invoice",
-        start: () => void navigate(newInvoiceLink()),
+        start: onNew ?? (() => void navigate(newInvoiceLink())),
         saved: "Invoice saved.",
       }}
+      bandSearch={Boolean(summary)}
+      statusTabs={summary?.statusTabs}
+      figures={summary?.figures}
+      rowNumbers={Boolean(summary)}
       selectionActions={(selected) =>
         selected.length === 1 ? (
           <DatabaseSelectionAction

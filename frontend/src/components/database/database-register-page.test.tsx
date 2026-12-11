@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ComponentProps } from "react"
 import { Calendar03Icon } from "@hugeicons/core-free-icons"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -18,10 +18,14 @@ import {
   type DatabaseOption,
   type DatabaseView,
 } from "./database-model"
+import { DatabaseFigures } from "./database-figures"
 import { DatabasePeek } from "./database-page"
 import { DatabaseRegisterPage } from "./database-register-page"
 import type { DatabasePage } from "./use-database-pages"
-import type { DatabaseRecordSlot } from "./use-database-register-page"
+import type {
+  DatabaseRecordSlot,
+  DatabaseTotalsSourceProps,
+} from "./use-database-register-page"
 import { resetDatabaseViewsForTests } from "./database-views-store"
 
 /*
@@ -178,6 +182,11 @@ type HarnessProps = {
   fetchPage?: FetchPage
   allowed?: boolean
   canAdd?: boolean
+  /** The summary slots, all off unless given. */
+  slots?: Pick<
+    ComponentProps<typeof DatabaseRegisterPage<Thing, ThingQuery, ThingSearch>>,
+    "bandSearch" | "statusTabs" | "figures" | "rowNumbers" | "totals"
+  >
 }
 
 let shownSearch: ThingSearch = {}
@@ -188,6 +197,7 @@ function Harness({
   fetchPage,
   allowed = true,
   canAdd = true,
+  slots,
 }: HarnessProps) {
   const [search, setSearch] = useState<ThingSearch>(start)
   useEffect(() => {
@@ -258,6 +268,7 @@ function Harness({
         render: (slot) => <ThingRecord slot={slot} />,
       }}
       newRecord={{ allowed: canAdd, label: "New thing", saved: "Thing saved." }}
+      {...slots}
     />
   )
 }
@@ -707,5 +718,150 @@ describe("DatabaseRegisterPage, pages from the server", () => {
     fail = false
     await user.click(screen.getByRole("button", { name: /try again|retry/i }))
     await row("Alpha")
+  })
+})
+
+describe("DatabaseRegisterPage summary slots", () => {
+  it("leaves every slot off by default, so other registers do not change", async () => {
+    const user = userEvent.setup()
+    const { container } = renderRegister()
+    await row("Alpha")
+    // The bar keeps its saved view tabs and its own search button.
+    expect(
+      screen.getByRole("button", { name: "Closed things" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument()
+    expect(
+      container.querySelector("[data-slot=band-search]")
+    ).not.toBeInTheDocument()
+    expect(
+      container.querySelector("[data-slot=database-figures]")
+    ).not.toBeInTheDocument()
+    expect(
+      container.querySelector("[data-slot=row-number]")
+    ).not.toBeInTheDocument()
+    expect(
+      container.querySelector("[data-slot=row-number-heading]")
+    ).not.toBeInTheDocument()
+    expect(
+      container.querySelector("[data-slot=database-totals]")
+    ).not.toBeInTheDocument()
+    // The gutter keeps its width.
+    expect(container.querySelector("[data-row-gutter]")?.className).toContain(
+      "w-14"
+    )
+    await openToolbarSearch(user, "Search things")
+  })
+
+  it("draws the band search, status tabs, figures, row numbers and totals", async () => {
+    const user = userEvent.setup()
+    const onTab = vi.fn()
+    const seen = vi.fn()
+    const totals = ({
+      rows,
+      children,
+    }: DatabaseTotalsSourceProps<Thing, ThingQuery>) => {
+      seen(rows.length)
+      return children({
+        label: `${rows.length} things`,
+        values: { amount: "570" },
+      })
+    }
+    const { container } = renderRegister({
+      slots: {
+        bandSearch: true,
+        statusTabs: {
+          label: "Thing status",
+          value: "all",
+          onChange: onTab,
+          tabs: [
+            { value: "all", label: "All", count: 3 },
+            { value: "open", label: "Open", count: 1250 },
+            { value: "closed", label: "Closed", count: null },
+          ],
+        },
+        figures: (
+          <DatabaseFigures
+            label="Thing figures"
+            figures={[
+              {
+                id: "owed",
+                label: "Owed",
+                value: "QAR 10.00",
+                note: "2 things",
+                series: [1, 3, 2],
+              },
+            ]}
+          />
+        ),
+        rowNumbers: true,
+        totals,
+      },
+    })
+    await row("Alpha")
+
+    // The search is an open field in the title band; the bar has none.
+    const field = screen.getByRole("searchbox", { name: "Search things" })
+    expect(field.closest("[data-slot=band-search]")).not.toBeNull()
+    await user.type(field, "char")
+    await waitFor(() => expect(shownNames()).toEqual(["Charlie"]))
+    await user.clear(field)
+    await waitFor(() => expect(shownNames()).toHaveLength(3))
+
+    // Status tabs with counts take the view tabs' place.
+    const tabs = screen.getByRole("tablist", { name: "Thing status" })
+    expect(within(tabs).getByRole("tab", { name: "All 3" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    expect(within(tabs).getByRole("tab", { name: "Open 1,250" })).toBeVisible()
+    // An unknown count shows no number.
+    expect(within(tabs).getByRole("tab", { name: "Closed" })).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "Closed things" })
+    ).not.toBeInTheDocument()
+    await user.click(within(tabs).getByRole("tab", { name: "Open 1,250" }))
+    expect(onTab).toHaveBeenCalledWith("open")
+
+    // The saved views stay in View settings.
+    await user.click(screen.getByRole("button", { name: /^View settings/ }))
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: "Closed things" })
+    )
+    await waitFor(() => expect(shownNames()).toEqual(["Bravo"]))
+
+    expect(
+      screen.getByRole("region", { name: "Thing figures" })
+    ).toHaveTextContent("OwedQAR 10.002 things")
+
+    expect(
+      Array.from(container.querySelectorAll("[data-slot=row-number]")).map(
+        (cell) => cell.textContent
+      )
+    ).toEqual(["1"])
+
+    const line = container.querySelector("[data-slot=database-totals]")
+    // The totals source gets the open view's rows (Closed things: one).
+    expect(line).toHaveTextContent("1 things")
+    expect(line?.querySelector("[data-col=amount]")).toHaveTextContent("570")
+    expect(seen).toHaveBeenLastCalledWith(1)
+  })
+
+  it("keeps the footer's calculations while the totals are unknown", async () => {
+    const { container } = renderRegister({
+      slots: {
+        rowNumbers: true,
+        totals: ({ children }) => children(null),
+      },
+    })
+    await row("Alpha")
+    expect(
+      container.querySelector("[data-slot=database-totals]")
+    ).not.toBeInTheDocument()
+    expect(
+      Array.from(container.querySelectorAll("[data-slot=row-number]")).map(
+        (cell) => cell.textContent
+      )
+    ).toEqual(["1", "2", "3"])
   })
 })
