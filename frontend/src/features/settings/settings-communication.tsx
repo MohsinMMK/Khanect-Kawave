@@ -20,8 +20,9 @@ import { useAuth } from "@/lib/auth"
 import { useT } from "@/lib/i18n/i18n"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
-import { SectionHeader } from "./settings-chrome"
 import { errorMessage } from "./settings-model"
+import { NotificationChannels } from "./settings-notification-channels"
+import { SectionHeader } from "./settings-chrome"
 
 /** The emails a person can choose, in the order they are listed. */
 const NOTIFICATION_KEYS = [
@@ -43,11 +44,12 @@ function preferencesOf(
 }
 
 /**
- * Settings › Communication: which shop emails the signed-in person gets.
- * Each switch saves at once; the server sends them through the outbox only
- * to a verified email and only while the person can read sales documents.
+ * The shop emails the signed-in person gets, for a server without the
+ * in-app and email channels yet. Each switch saves at once; the server
+ * sends them through the outbox only to a verified email and only while
+ * the person can read sales documents.
  */
-export function CommunicationSection() {
+function EmailOnlyNotifications() {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -107,16 +109,7 @@ export function CommunicationSection() {
   const data = settings.data
 
   return (
-    <section
-      className="flex min-w-0 flex-col gap-6"
-      aria-labelledby="communication-heading"
-    >
-      <SectionHeader
-        section="communication"
-        id="communication-heading"
-        title={t("settings.section.communication")}
-      />
-
+    <>
       {data && !data.email_available ? (
         <Alert>
           <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
@@ -176,6 +169,28 @@ export function CommunicationSection() {
           ))
         )}
       </SettingsGroup>
+    </>
+  )
+}
+
+/**
+ * Settings › Notifications: what reaches the signed-in person in the app
+ * and by email. A server with the channels shows them; one without them
+ * yet keeps the email switches.
+ */
+export function CommunicationSection() {
+  const t = useT()
+  return (
+    <section
+      className="flex min-w-0 flex-col gap-6"
+      aria-labelledby="communication-heading"
+    >
+      <SectionHeader
+        section="communication"
+        id="communication-heading"
+        title={t("settings.section.communication")}
+      />
+      <NotificationChannels fallback={<EmailOnlyNotifications />} />
     </section>
   )
 }

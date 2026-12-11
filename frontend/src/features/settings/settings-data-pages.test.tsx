@@ -1,0 +1,269 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import type { ReactNode } from "react"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+
+import { ActivityLogSection } from "./settings-activity"
+import { NotificationChannels } from "./settings-notification-channels"
+import { RolesSection } from "./settings-roles"
+import { TrashSection } from "./settings-trash"
+
+const owner = {
+  id: "u-owner",
+  role: "owner",
+  capabilities: [],
+  current_business: null,
+}
+
+vi.mock("@/lib/auth", async (original) => ({
+  ...(await original<typeof import("@/lib/auth")>()),
+  useAuth: () => ({ user: owner }),
+  useOptionalAuthUser: () => owner,
+}))
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  })
+}
+
+type Call = { url: string; method: string; body: unknown }
+
+function stub(
+  answer: (url: string, method: string, body: unknown) => Response
+) {
+  const calls: Call[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET"
+      const body = init?.body ? JSON.parse(init.body as string) : undefined
+      calls.push({ url: input, method, body })
+      return answer(input, method, body)
+    })
+  )
+  return calls
+}
+
+function renderPage(page: ReactNode) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const rootRoute = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={queryClient}>{page}</QueryClientProvider>
+    ),
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      createRoute({ getParentRoute: () => rootRoute, path: "/" }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  })
+  render(<RouterProvider router={router} />)
+  return userEvent.setup()
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe("TrashSection", () => {
+  it("lists archived things newest first and restores one", async () => {
+    let items = [
+      {
+        kind: "supplier",
+        id: "s1",
+        name: "Sample Supplies",
+        archived_at: "2026-12-01T08:00:00Z",
+        archived_by_name: "Sara",
+      },
+      {
+        kind: "customer",
+        id: "c1",
+        name: "Sample Customer",
+        archived_at: "2026-12-10T08:00:00Z",
+        archived_by_name: null,
+      },
+    ]
+    const calls = stub((url, method) => {
+      if (url.endsWith("/api/trash")) return json({ items })
+      if (url.endsWith("/api/parties/c1/restore") && method === "POST") {
+        items = items.filter((item) => item.id !== "c1")
+        return json({ id: "c1" })
+      }
+      return json({}, 404)
+    })
+    const user = renderPage(<TrashSection />)
+    const list = await screen.findByRole("list")
+    const rows = within(list).getAllByRole("listitem")
+    expect(rows[0]).toHaveTextContent("Customer: Sample Customer")
+    expect(rows[1]).toHaveTextContent("Supplier: Sample Supplies")
+    // Restore only: nothing deletes for good from here.
+    expect(screen.queryByText(/empty trash/i)).toBeNull()
+    expect(screen.queryByText(/for good/i)).toBeNull()
+
+    await user.click(
+      screen.getByRole("button", { name: "Restore Sample Customer" })
+    )
+    await waitFor(() =>
+      expect(screen.queryByText(/Sample Customer/)).toBeNull()
+    )
+    expect(
+      calls.some((call) => call.url.endsWith("/api/parties/c1/restore"))
+    ).toBe(true)
+  })
+
+  it("says the page is not available yet when the server lacks it", async () => {
+    stub(() => json({ error: { code: "not_found" } }, 404))
+    renderPage(<TrashSection />)
+    expect(await screen.findByText("Not available yet")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
+  })
+})
+
+describe("RolesSection", () => {
+  it("saves a tick with the version read and keeps the owner fixed", async () => {
+    const matrix = {
+      jobs: [
+        {
+          job: "owner",
+          label: "Owner",
+          base_role: "owner",
+          member_count: 1,
+          custom: false,
+        },
+        {
+          job: "cashier",
+          label: "Cashier",
+          base_role: "cashier",
+          member_count: 2,
+          custom: false,
+        },
+      ],
+      capabilities: ["price_override"],
+      grants: {
+        owner: { price_override: true },
+        cashier: { price_override: false },
+      },
+      version: 7,
+    }
+    const calls = stub((url, method, body) => {
+      if (url.endsWith("/api/business/job-permissions")) {
+        if (method === "PUT")
+          return json({
+            ...matrix,
+            grants: (body as { grants: unknown }).grants,
+            version: 8,
+          })
+        return json(matrix)
+      }
+      return json({}, 404)
+    })
+    const user = renderPage(<RolesSection />)
+    const ownerBox = await screen.findByRole("checkbox", {
+      name: /^Owner: /,
+    })
+    expect(ownerBox).toBeChecked()
+    expect(ownerBox).toHaveAttribute("aria-disabled", "true")
+
+    await user.click(screen.getByRole("checkbox", { name: /^Cashier: / }))
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === "PUT")).toBeDefined()
+    )
+    const put = calls.find((call) => call.method === "PUT")!.body as {
+      grants: Record<string, Record<string, boolean>>
+      expected_version: number
+    }
+    expect(put.expected_version).toBe(7)
+    expect(put.grants.cashier!.price_override).toBe(true)
+  })
+})
+
+describe("NotificationChannels", () => {
+  const prefs = {
+    events: Object.fromEntries(
+      [
+        "online_order",
+        "quote_decided",
+        "invoice_overdue",
+        "item_low",
+        "purchase_received",
+        "new_device_sign_in",
+      ].map((event) => [event, { in_app: true, email: false }])
+    ),
+    preset_in_app: "custom",
+    preset_email: "focused",
+    daily_summary: { enabled: false, time: "08:00" },
+    quiet_hours: { enabled: false, from: "22:00", to: "07:00" },
+    version: 2,
+  }
+
+  it("offers the app and email only, with the grid for Custom", async () => {
+    stub((url) =>
+      url.endsWith("/api/notification-preferences")
+        ? json(prefs)
+        : json({}, 404)
+    )
+    renderPage(<NotificationChannels fallback={<p>Email switches</p>} />)
+    expect(await screen.findAllByText("In the app")).not.toHaveLength(0)
+    expect(screen.getByText("Custom: pick each update")).toBeInTheDocument()
+    expect(screen.queryByText(/phone/i)).toBeNull()
+    // Email follows its preset, so its column waits for Custom.
+    expect(
+      screen.getByRole("checkbox", { name: "A new online order by Email" })
+    ).toHaveAttribute("aria-disabled", "true")
+  })
+
+  it("keeps the email switches on a server without channels", async () => {
+    stub(() => json({}, 404))
+    renderPage(<NotificationChannels fallback={<p>Email switches</p>} />)
+    expect(await screen.findByText("Email switches")).toBeInTheDocument()
+  })
+})
+
+describe("ActivityLogSection", () => {
+  it("groups events by day and filters by category", async () => {
+    const calls = stub((url) =>
+      url.includes("/api/activity-log")
+        ? json({
+            events: [
+              {
+                id: "e1",
+                at: "2026-12-09T09:00:00Z",
+                actor_name: "Sara",
+                category: "sales",
+                action: "sale.completed",
+                summary: "Completed sale S-101",
+                entity_kind: "sale",
+                entity_id: "x",
+              },
+            ],
+            day_counts: [],
+            people: [{ id: "p1", name: "Sara" }],
+            next_cursor: null,
+          })
+        : json({}, 404)
+    )
+    const user = renderPage(<ActivityLogSection />)
+    expect(await screen.findByText("Completed sale S-101")).toBeInTheDocument()
+    expect(screen.getByText("Sara · Sales")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("tab", { name: "Money" }))
+    await waitFor(() =>
+      expect(calls.some((call) => call.url.includes("category=money"))).toBe(
+        true
+      )
+    )
+  })
+})
