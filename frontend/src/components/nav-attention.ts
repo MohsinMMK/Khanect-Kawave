@@ -4,6 +4,7 @@ import { useMemo } from "react"
 
 import { needsFirstPassword } from "@/features/auth/first-password"
 import { waitingForAccess } from "@/features/auth/shop-access"
+import { useOpenTickets } from "@/lib/ready-orders"
 import { fetchOperationalAlerts } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { useShop } from "@/lib/business-type"
@@ -74,8 +75,12 @@ export function useNavAttention(): ReadonlySet<string> {
   })
   const role = user?.role
   const alertData = alerts.isError ? undefined : alerts.data
-  return useMemo(
-    () => navAttentionPaths(alertData, role, features),
-    [alertData, role, features]
+  // An open order has something to take out.
+  const ready = useOpenTickets(signedIn && features.table_service)?.some(
+    (ticket) => ticket.status === "ready" && ticket.order_open
   )
+  return useMemo(() => {
+    const paths = navAttentionPaths(alertData, role, features)
+    return ready ? new Set([...paths, "/tables"]) : paths
+  }, [alertData, role, features, ready])
 }

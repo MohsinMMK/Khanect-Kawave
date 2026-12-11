@@ -155,7 +155,7 @@ export function kitchenTicketChanges(
   return changes
 }
 
-function formatQuantity(value: number) {
+export function formatQuantity(value: number) {
   return Number.isInteger(value)
     ? String(value)
     : value.toFixed(3).replace(/0+$/, "")

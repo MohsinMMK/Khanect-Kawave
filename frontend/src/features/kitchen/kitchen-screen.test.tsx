@@ -4,7 +4,11 @@ import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
-import { fetchKitchenBoard, moveKitchenTicket } from "@/lib/api"
+import {
+  fetchKitchenBoard,
+  moveKitchenTicket,
+  tickKitchenLine,
+} from "@/lib/api"
 import type { KitchenTicket } from "@/lib/types"
 
 import { KitchenScreen } from "./kitchen-screen"
@@ -19,6 +23,7 @@ const person = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({
   fetchKitchenBoard: vi.fn(),
   moveKitchenTicket: vi.fn(),
+  tickKitchenLine: vi.fn(),
 }))
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ user: person.current }) }))
 vi.mock("@/components/workspace-toolbar", () => ({
@@ -57,6 +62,8 @@ function ticket(overrides: Partial<KitchenTicket>): KitchenTicket {
     done_at: null,
     lines: [
       {
+        position: 0,
+        ticked: false,
         label: "Flat white",
         local_label: null,
         options: "Oat milk",
@@ -103,6 +110,32 @@ describe("kitchen screen", () => {
     setup()
     expect(await screen.findByText("Flat white")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Ready/ })).toBeNull()
+  })
+
+  it("ticks an item at once and adds up what is left", async () => {
+    window.localStorage.clear()
+    const shown = ticket({ id: "make" })
+    vi.mocked(fetchKitchenBoard).mockResolvedValue({ open: [shown], done: [] })
+    let refuse: (error: Error) => void = () => {}
+    vi.mocked(tickKitchenLine).mockReturnValue(
+      new Promise((_, reject) => {
+        refuse = reject
+      })
+    )
+    setup()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: /Totals/ }))
+    const totals = screen.getByRole("region", { name: "Totals to make" })
+    expect(totals).toHaveTextContent("2 ×")
+    await user.click(screen.getByRole("checkbox", { name: /Flat white/ }))
+    expect(screen.getByRole("checkbox")).toBeChecked()
+    expect(totals).toHaveTextContent("Nothing to make.")
+    expect(tickKitchenLine).toHaveBeenCalledWith("make", {
+      position: 0,
+      ticked: true,
+    })
+    refuse(new Error("This ticket is already made."))
+    await waitFor(() => expect(screen.getByRole("checkbox")).not.toBeChecked())
   })
 
   it("shows tickets by lane and moves a ticket from its own status", async () => {

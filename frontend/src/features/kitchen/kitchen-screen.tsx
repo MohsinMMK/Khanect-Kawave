@@ -6,7 +6,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowTurnBackwardIcon,
   ChefHatIcon,
+  SummationCircleIcon,
   Tick02Icon,
+  VolumeHighIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { cn } from "cn"
@@ -15,23 +17,31 @@ import { DatabaseStatusChip } from "@/components/database/database-cells"
 import { QueryGate } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   DatabaseBody,
   DatabaseCardFrame,
   DatabaseLane,
 } from "@/components/ui/database"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Toggle } from "@/components/ui/toggle"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { useNow } from "@/features/console/use-now"
 import {
   STATION_LABELS,
+  formatQuantity,
   kitchenChangeText,
   ticketChanges,
   ticketHeading,
   ticketMovedTo,
 } from "@/features/sell/kitchen-ticket"
+import { useDeviceSwitch } from "@/hooks/use-device-switch"
 import { useIsMobile } from "@/hooks/use-mobile"
-import { fetchKitchenBoard, moveKitchenTicket } from "@/lib/api"
+import {
+  fetchKitchenBoard,
+  moveKitchenTicket,
+  tickKitchenLine,
+} from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { StatusTone } from "@/lib/status-tones"
 import { toast } from "@/lib/toast"
@@ -43,6 +53,9 @@ import {
   type KitchenTicket,
 } from "@/lib/types"
 
+import { playKitchenChime, useNewTicketChime } from "./kitchen-sound"
+import { totalsToMake } from "./kitchen-totals"
+
 /** How often the screen asks for new tickets when updates do not arrive. */
 const REFRESH_MS = 5_000
 /** How often it still checks while they do. */
@@ -51,6 +64,7 @@ const LIVE_REFRESH_MS = 60_000
 const LATE_MINUTES = 15
 
 type Move = "ready" | "done" | "back"
+type Tick = { ticket: KitchenTicket; position: number; ticked: boolean }
 
 type Lane = {
   status: KitchenTicket["status"]
@@ -110,6 +124,39 @@ export function KitchenScreen({
     queryFn: () => fetchKitchenBoard(station),
     refetchInterval: live ? LIVE_REFRESH_MS : REFRESH_MS,
   })
+  const [sound, setSound] = useDeviceSwitch("kitchen-sound")
+  const [totals, setTotals] = useDeviceSwitch("kitchen-totals")
+  useNewTicketChime(board.data?.open, station ?? "all", sound)
+  const tick = useMutation({
+    mutationFn: ({ ticket, position, ticked }: Tick) =>
+      tickKitchenLine(ticket.id, { position, ticked }),
+    // A tick shows at once and is undone if the server refuses it.
+    onMutate: async ({ ticket, position, ticked }) => {
+      await queryClient.cancelQueries({ queryKey: keys.kitchen })
+      queryClient.setQueriesData<KitchenBoard>(
+        { queryKey: keys.kitchen },
+        (current) =>
+          current && {
+            ...current,
+            open: current.open.map((each) =>
+              each.id === ticket.id
+                ? {
+                    ...each,
+                    lines: each.lines.map((line) =>
+                      line.position === position ? { ...line, ticked } : line
+                    ),
+                  }
+                : each
+            ),
+          }
+      )
+    },
+    onError: (error) =>
+      toast.error(
+        error instanceof Error ? error.message : "The item was not ticked."
+      ),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.kitchen }),
+  })
   const [moving, setMoving] = useState<string | null>(null)
   const move = useMutation({
     mutationFn: ({ ticket, to }: { ticket: KitchenTicket; to: Move }) =>
@@ -139,6 +186,34 @@ export function KitchenScreen({
     </TabsList>
   )
 
+  const switches = (
+    <>
+      <Toggle
+        variant="outline"
+        size="sm"
+        pressed={totals}
+        onPressedChange={setTotals}
+        aria-label="Totals to make"
+        title="Totals to make"
+      >
+        <HugeiconsIcon icon={SummationCircleIcon} aria-hidden="true" />
+      </Toggle>
+      <Toggle
+        variant="outline"
+        size="sm"
+        pressed={sound}
+        onPressedChange={(next) => {
+          setSound(next)
+          if (next) playKitchenChime()
+        }}
+        aria-label="Sound for new tickets"
+        title="Sound for new tickets"
+      >
+        <HugeiconsIcon icon={VolumeHighIcon} aria-hidden="true" />
+      </Toggle>
+    </>
+  )
+
   return (
     <Tabs
       value={station ?? "all"}
@@ -152,7 +227,12 @@ export function KitchenScreen({
         title="Kitchen"
         titleIcon={ChefHatIcon}
         view={isMobile ? stationSwitch : undefined}
-        actions={isMobile ? undefined : stationSwitch}
+        actions={
+          <>
+            {isMobile ? null : stationSwitch}
+            {switches}
+          </>
+        }
       />
       <QueryGate
         isPending={board.isPending}
@@ -167,6 +247,8 @@ export function KitchenScreen({
             showStation={!station}
             now={now}
             moving={moving}
+            showTotals={totals}
+            onTick={canMove ? (next) => tick.mutate(next) : undefined}
             onMove={
               canMove ? (ticket, to) => move.mutate({ ticket, to }) : undefined
             }
@@ -182,17 +264,22 @@ function KitchenLanes({
   showStation,
   now,
   moving,
+  showTotals,
+  onTick,
   onMove,
 }: {
   board: KitchenBoard
   showStation: boolean
   now: number
   moving: string | null
+  showTotals: boolean
+  onTick?: (tick: Tick) => void
   /** Absent when this person only watches the tickets. */
   onMove?: (ticket: KitchenTicket, to: Move) => void
 }) {
   return (
     <DatabaseBody>
+      {showTotals ? <Totals tickets={board.open} /> : null}
       <div
         role="group"
         aria-label="Kitchen tickets"
@@ -224,6 +311,7 @@ function KitchenLanes({
                     showStation={showStation}
                     now={now}
                     pending={moving === ticket.id}
+                    onTick={onTick}
                     onMove={onMove ? (to) => onMove(ticket, to) : undefined}
                   />
                 ))
@@ -240,17 +328,57 @@ function KitchenLanes({
   )
 }
 
+function Totals({ tickets }: { tickets: readonly KitchenTicket[] }) {
+  const totals = totalsToMake(tickets)
+  return (
+    <section aria-label="Totals to make" className="pb-3">
+      {totals.length ? (
+        <ul className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+          {totals.map((total) => (
+            <li key={total.key} className="flex min-w-0 gap-2">
+              <span className="shrink-0 font-medium tabular-nums">
+                {formatQuantity(total.quantity)} ×
+              </span>
+              <span className="min-w-0 break-words">
+                <bdi dir="auto">{total.label}</bdi>
+                {total.localLabel ? (
+                  <>
+                    {" "}
+                    <bdi dir="auto" className="text-muted-foreground">
+                      {total.localLabel}
+                    </bdi>
+                  </>
+                ) : null}
+                {total.options ? (
+                  <span className="text-muted-foreground">
+                    {" · "}
+                    {total.options}
+                  </span>
+                ) : null}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-xs text-muted-foreground">Nothing to make.</p>
+      )}
+    </section>
+  )
+}
+
 function TicketCard({
   ticket,
   showStation,
   now,
   pending,
+  onTick,
   onMove,
 }: {
   ticket: KitchenTicket
   showStation: boolean
   now: number
   pending: boolean
+  onTick?: (tick: Tick) => void
   onMove?: (to: Move) => void
 }) {
   const heading = ticketHeading(ticket) || "Counter order"
@@ -294,37 +422,64 @@ function TicketCard({
           ) : null}
         </header>
         <ul className="flex flex-col gap-2">
-          {ticketChanges(ticket).map((change) => (
-            <li
-              key={change.key}
-              className={cn(
-                "flex min-w-0 flex-col text-sm",
-                change.quantity < 0 && "text-destructive-foreground"
-              )}
-            >
-              <span className="flex min-w-0 gap-2">
-                <span className="shrink-0 font-medium tabular-nums">
-                  {kitchenChangeText(change)}
+          {ticketChanges(ticket).map((change, index) => {
+            const line = ticket.lines[index]
+            const toMake = ticket.status === "new" && change.quantity > 0
+            const ticked = toMake && Boolean(line?.ticked)
+            const words = (
+              <span
+                className={cn(
+                  "flex min-w-0 flex-1 flex-col text-sm",
+                  change.quantity < 0 && "text-destructive-foreground",
+                  ticked && "text-muted-foreground line-through"
+                )}
+              >
+                <span className="flex min-w-0 gap-2">
+                  <span className="shrink-0 font-medium tabular-nums">
+                    {kitchenChangeText(change)}
+                  </span>
+                  <bdi dir="auto" className="min-w-0 break-words">
+                    {change.label}
+                  </bdi>
                 </span>
-                <bdi dir="auto" className="min-w-0 break-words">
-                  {change.label}
-                </bdi>
+                {change.localLabel ? (
+                  <bdi dir="auto" className="text-muted-foreground">
+                    {change.localLabel}
+                  </bdi>
+                ) : null}
+                {change.options ? (
+                  <span className="text-xs">{change.options}</span>
+                ) : null}
+                {change.note ? (
+                  <bdi dir="auto" className="text-xs text-muted-foreground">
+                    {change.note}
+                  </bdi>
+                ) : null}
               </span>
-              {change.localLabel ? (
-                <bdi dir="auto" className="text-muted-foreground">
-                  {change.localLabel}
-                </bdi>
-              ) : null}
-              {change.options ? (
-                <span className="text-xs">{change.options}</span>
-              ) : null}
-              {change.note ? (
-                <bdi dir="auto" className="text-xs text-muted-foreground">
-                  {change.note}
-                </bdi>
-              ) : null}
-            </li>
-          ))}
+            )
+            return (
+              <li key={change.key}>
+                {onTick && toMake && line ? (
+                  <label className="flex cursor-pointer items-start gap-2">
+                    <Checkbox
+                      className="mt-0.5"
+                      checked={ticked}
+                      onCheckedChange={(next) =>
+                        onTick({
+                          ticket,
+                          position: line.position,
+                          ticked: next,
+                        })
+                      }
+                    />
+                    {words}
+                  </label>
+                ) : (
+                  words
+                )}
+              </li>
+            )
+          })}
         </ul>
         {onMove ? (
           <TicketActions

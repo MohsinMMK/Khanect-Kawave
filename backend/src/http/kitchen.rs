@@ -15,8 +15,8 @@ use crate::AppState;
 use crate::auth::capabilities::Capability;
 use crate::auth::extract::AuthUser;
 use crate::domain::kitchen::{
-    KitchenBoard, KitchenTicketMove, KitchenTicketView, kitchen_board, move_kitchen_ticket,
-    sale_tickets,
+    KitchenBoard, KitchenLineTick, KitchenTicketMove, KitchenTicketView, kitchen_board,
+    move_kitchen_ticket, sale_tickets, tick_kitchen_line,
 };
 use crate::error::AppError;
 
@@ -73,6 +73,19 @@ pub async fn move_ticket(
     user.require_capability(Capability::KitchenUpdate)?;
     let pool = user.tenant_pool(&state)?;
     let ticket = move_kitchen_ticket(&pool, &user.id, &id, body).await?;
+    state.live.orders_changed(&user);
+    Ok(Json(ticket))
+}
+
+pub async fn tick_line(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<KitchenLineTick>,
+) -> Result<Json<KitchenTicketView>, AppError> {
+    user.require_capability(Capability::KitchenUpdate)?;
+    let pool = user.tenant_pool(&state)?;
+    let ticket = tick_kitchen_line(&pool, &user.id, &id, body).await?;
     state.live.orders_changed(&user);
     Ok(Json(ticket))
 }

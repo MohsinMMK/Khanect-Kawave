@@ -326,6 +326,10 @@ pub enum TicketSource<'a> {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct KitchenTicketLineView {
+    /// Its place on the ticket, which names it to tick.
+    pub position: i32,
+    /// A cook ticked it as made.
+    pub ticked: bool,
     pub label: String,
     pub local_label: Option<String>,
     pub options: String,
@@ -350,6 +354,8 @@ pub struct KitchenTicketView {
     /// The order and table it is at now, when they changed since.
     pub moved_order_number: Option<i32>,
     pub moved_table: Option<String>,
+    /// The order is still open; false once it is paid, closed or served.
+    pub order_open: bool,
     pub created_by_name: String,
     pub created_at: String,
     pub ready_at: Option<String>,
@@ -520,7 +526,10 @@ pub async fn write_tickets_tx(
             .iter_mut()
             .find(|slot| slot.0 == station)
             .ok_or_else(AppError::internal)?;
+        let position = i32::try_from(slot.1.len()).map_err(|_| AppError::internal())?;
         slot.1.push(KitchenTicketLineView {
+            position,
+            ticked: false,
             label,
             local_label,
             options,
@@ -604,13 +613,15 @@ macro_rules! ticket_select {
         concat!(
             "SELECT t.*, ",
             crate::staff_name_sql!("u."),
-            " AS created_by_name, now_at.moved_order_number, now_at.moved_table
+            " AS created_by_name, now_at.moved_order_number, now_at.moved_table,
+             COALESCE(now_at.order_open, FALSE) AS order_open
              FROM kitchen_tickets t JOIN users u ON u.id = t.created_by_user_id
              -- Where an open order is now, when that is not what the ticket
              -- says: its table changed, or its items all joined another order.
              LEFT JOIN LATERAL (
                 SELECT NULLIF(o.order_number, t.order_number) AS moved_order_number,
-                       NULLIF(o.table_label, t.table_label) AS moved_table
+                       NULLIF(o.table_label, t.table_label) AS moved_table,
+                       o.status = 'open' AS order_open
                 FROM pos_held_carts h
                 LEFT JOIN LATERAL (
                     SELECT m.to_held_cart_id FROM held_order_moved_items m
@@ -659,8 +670,12 @@ async fn tickets_from_rows(
         .map(|row| row.try_get("id"))
         .collect::<Result<_, _>>()?;
     let line_rows = sqlx::query(
-        "SELECT ticket_id, label, local_label, options, quantity, note, added, note_changed
-         FROM kitchen_ticket_lines WHERE ticket_id = ANY($1) ORDER BY ticket_id, position",
+        "SELECT l.ticket_id, l.position, l.label, l.local_label, l.options, l.quantity, l.note,
+                l.added, l.note_changed, k.ticket_id IS NOT NULL AS ticked
+         FROM kitchen_ticket_lines l
+         LEFT JOIN kitchen_line_ticks k
+           ON k.ticket_id = l.ticket_id AND k.position = l.position
+         WHERE l.ticket_id = ANY($1) ORDER BY l.ticket_id, l.position",
     )
     .bind(&ids)
     .fetch_all(conn)
@@ -671,6 +686,8 @@ async fn tickets_from_rows(
             .entry(row.try_get("ticket_id")?)
             .or_default()
             .push(KitchenTicketLineView {
+                position: row.try_get("position")?,
+                ticked: row.try_get("ticked")?,
                 label: row.try_get("label")?,
                 local_label: row.try_get("local_label")?,
                 options: row.try_get("options")?,
@@ -700,6 +717,7 @@ async fn tickets_from_rows(
                 customer_name: row.try_get("customer_name")?,
                 moved_order_number: row.try_get("moved_order_number")?,
                 moved_table: row.try_get("moved_table")?,
+                order_open: row.try_get("order_open")?,
                 created_by_name: row.try_get("created_by_name")?,
                 created_at: timestamp(row.try_get("created_at")?),
                 ready_at: row
@@ -818,6 +836,59 @@ pub async fn move_kitchen_ticket(
         json!({"from": status, "to": request.to}),
     )
     .await?;
+    let mut view = load_tickets(&mut tx, &[id.to_string()]).await?;
+    tx.commit().await?;
+    view.pop().ok_or_else(AppError::internal)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KitchenLineTick {
+    pub position: i32,
+    pub ticked: bool,
+}
+
+/// Ticks one line of a ticket being made, or takes its tick off. The screen
+/// says which it wants, so two taps at once agree.
+pub async fn tick_kitchen_line(
+    pool: &PgPool,
+    actor_id: &str,
+    id: &str,
+    request: KitchenLineTick,
+) -> Result<KitchenTicketView, AppError> {
+    optional_id(Some(id), "ticket_id", MAX_ID_CHARS)?;
+    let mut tx = pool.begin().await?;
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM kitchen_tickets WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| AppError::not_found("Ticket not found."))?;
+    if status != "new" {
+        return Err(AppError::conflict("This ticket is already made."));
+    }
+    let to_make: Option<bool> = sqlx::query_scalar(
+        "SELECT quantity > 0 FROM kitchen_ticket_lines WHERE ticket_id = $1 AND position = $2",
+    )
+    .bind(id)
+    .bind(request.position)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if !to_make.ok_or_else(|| AppError::not_found("This item is not on the ticket."))? {
+        return Err(AppError::validation("Only an item to make can be ticked."));
+    }
+    let statement = if request.ticked {
+        "INSERT INTO kitchen_line_ticks (ticket_id, position, ticked_by_user_id)
+         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING"
+    } else {
+        "DELETE FROM kitchen_line_ticks WHERE ticket_id = $1 AND position = $2 AND $3::text IS NOT NULL"
+    };
+    sqlx::query(statement)
+        .bind(id)
+        .bind(request.position)
+        .bind(actor_id)
+        .execute(&mut *tx)
+        .await?;
     let mut view = load_tickets(&mut tx, &[id.to_string()]).await?;
     tx.commit().await?;
     view.pop().ok_or_else(AppError::internal)

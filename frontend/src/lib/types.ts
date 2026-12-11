@@ -2589,6 +2589,10 @@ export type KitchenStation = (typeof KITCHEN_STATIONS)[number]
 export type KitchenTicketStatus = "new" | "ready" | "done"
 /** Positive quantity: make this many (more). Negative: stop. Zero: note changed. */
 export type KitchenTicketLine = {
+  /** Its place on the ticket. */
+  position: number
+  /** A cook ticked it as made. */
+  ticked: boolean
   label: string
   local_label: string | null
   options: string
@@ -2611,6 +2615,8 @@ export type KitchenTicket = {
   /** The order and table it is at now, when they changed since. */
   moved_order_number?: number | null
   moved_table?: string | null
+  /** The order is not paid or closed yet. */
+  order_open?: boolean
   created_by_name: string
   created_at: string
   ready_at: string | null

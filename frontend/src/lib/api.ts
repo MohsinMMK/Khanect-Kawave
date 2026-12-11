@@ -995,6 +995,17 @@ export function moveKitchenTicket(
   )
 }
 
+export function tickKitchenLine(
+  id: string,
+  body: { position: number; ticked: boolean }
+) {
+  return apiRequest<KitchenTicket>(
+    "POST",
+    `/api/kitchen/tickets/${encodeURIComponent(id)}/tick`,
+    { body }
+  )
+}
+
 export function fetchLabelPrinters() {
   return apiRequest<LabelPrinter[]>("GET", "/api/label-printers")
 }

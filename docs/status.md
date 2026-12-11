@@ -72,13 +72,12 @@ Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead s
 
 | Wave | Work |
 | --- | --- |
-| 2.3 | Kitchen: item ticks in a new table (tickets stay frozen), totals to make, sound, recall, ready shown to the waiter |
-| 3.1 | Migration 0130. Up to 3 option names per product with values per variant and a create-many grid; the unique index is partial, so items without options are untouched. Clothing joins sign-up |
+| 3.1 | Migration 0131. Up to 3 option names per product with values per variant and a create-many grid; the unique index is partial, so items without options are untouched. Clothing joins sign-up |
 | 3.2 | Sell by option (`groupSellProducts`, `sizePickerKind`) with filters; join the two item lookups (POS-4) |
 | 3.3 | Guided Exchange over the existing return and sale |
-| 4.1 | Migration 0131. Till tabs and one Alerts list; one shared register-query helper in place of the per-feature copies |
+| 4.1 | Migration 0132. Till tabs and one Alerts list; one shared register-query helper in place of the per-feature copies |
 | 4.2 | Opening and closing lists, handover note, sales by staff on the Dashboard |
-| 5.1 | Migration 0132. Sales and stock search (PERF-4), small photo versions, Sell item list (PERF-2), request time limit that skips the live stream |
+| 5.1 | Migration 0133. Sales and stock search (PERF-4), small photo versions, Sell item list (PERF-2), request time limit that skips the live stream |
 | 5.2 | Control 0024. Encrypted 2FA secrets with a password check (SEC-1), login limits per address (REV-6) |
 | 6.1 | Hotel design only, for owner approval before any code |
 | 6.2 | Rooms, bookings, room calendar, check-in and check-out |

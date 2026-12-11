@@ -535,6 +535,7 @@ pub(crate) fn router_with_document_dependencies(
         .route("/api/kitchen/board", get(kitchen::board))
         .route("/api/kitchen/tickets", get(kitchen::tickets))
         .route("/api/kitchen/tickets/{id}/move", post(kitchen::move_ticket))
+        .route("/api/kitchen/tickets/{id}/tick", post(kitchen::tick_line))
         .route(
             "/api/label-printers",
             get(label_printers::list).post(label_printers::create),

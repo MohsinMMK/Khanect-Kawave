@@ -45,6 +45,8 @@ describe("persisted held sales", () => {
       ready_at: null,
       done_at: null,
       lines: content.lines.map((line) => ({
+        position: 0,
+        ticked: false,
         label: "Setup",
         local_label: null,
         options: "",

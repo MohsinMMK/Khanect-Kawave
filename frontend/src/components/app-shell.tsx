@@ -14,7 +14,7 @@ import {
 } from "@/features/sell/sale-workspace-provider"
 import { OnboardingHost } from "@/components/onboarding/onboarding-host"
 import "@/components/mobile-section-dock.css"
-import { useRef, type ReactNode } from "react"
+import { lazy, Suspense, useRef, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useRouterState } from "@tanstack/react-router"
 import { useTheme } from "@/components/theme-provider"
@@ -45,6 +45,12 @@ import {
   dockVisible,
   isFullPagePath,
 } from "@/components/shell-nav"
+
+const ReadyOrderNotices = lazy(() =>
+  import("@/features/kitchen/ready-order-notices").then((module) => ({
+    default: module.ReadyOrderNotices,
+  }))
+)
 
 function ChromeControls({
   language,
@@ -181,6 +187,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <TooltipProvider>
+      {features.table_service && (job === "waiter" || job === "cashier") ? (
+        <Suspense fallback={null}>
+          <ReadyOrderNotices pathname={pathname} />
+        </Suspense>
+      ) : null}
       {(pathname === "/" && !user && !sessionLoading) ||
       isStandalonePublicPage(pathname) ||
       isConsolePage(pathname) ? (

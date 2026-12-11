@@ -135,9 +135,9 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (118 files, latest `0129_held_order_moves.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0023_invitation_job.sql`).
-- **Next free business number: 0130.** Next free control number: 0024.
-- Planned for the [business-type program](status.md#business-type-program), not yet written: business 0130–0132, control 0024.
+- `backend/migrations/` holds business migrations (119 files, latest `0130_kitchen_ticks.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0023_invitation_job.sql`).
+- **Next free business number: 0131.** Next free control number: 0024.
+- Planned for the [business-type program](status.md#business-type-program), not yet written: business 0131–0133, control 0024.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - A change that adds a business or control migration also adds a saved shop at the production release, so the [upgrade tests](development.md#upgrade-tests) prove the new migration on a shop with records. An edited applied migration fails those tests.
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
@@ -206,6 +206,7 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | 0127 | Café shop type (10 Dec 2026): `shop_settings.business_profile` accepts `cafe`, which like `restaurant` never tracks devices. No record changes |
 | 0128 | Staff jobs (11 Dec 2026): nullable `users.job`, kept in step with the role; empty means the role's own job. No record changes |
 | 0129 | Moved order items (11 Dec 2026): insert-only `held_order_moved_items`, one row per line moved between open orders with how much of it the kitchen already had and in what words; `kitchen::sent_lines_tx` adds rows in and takes rows out, so a move is neither cooked again nor stopped. Working state only; no record changes |
+| 0130 | Kitchen item ticks (11 Dec 2026): `kitchen_line_ticks`, one row per ticket line a cook ticked, deleted when unticked. Working state only; tickets stay frozen |
 | Control 0010 | External sign-in: `kawave_control.identity_links` (Google subject per identity), `kawave_control.oidc_flows` (single-use sign-in flows, indexed by identity and session for the first-password proof) |
 | Control 0011 | Shop access approval: `kawave_control.businesses` gains `access_status` (existing shops `approved`), hashed access code and approve link, failure lockout and approval time and route |
 | Control 0012 | Account security: nullable `kawave_control.sessions.user_agent`; `kawave_control.identity_two_factor` (one authenticator factor per identity, covering every shop) |

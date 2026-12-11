@@ -436,10 +436,39 @@ async fn kitchen_tickets_follow_a_held_order_to_its_sale() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
+    // A cook ticks items while the ticket is made; a stop cannot be ticked.
+    let tick = |id: &Value, position: i32, ticked: bool| {
+        (
+            format!("/api/kitchen/tickets/{}/tick", id.as_str().unwrap()),
+            json!({"position": position, "ticked": ticked}),
+        )
+    };
+    for (position, ticked, expected) in [
+        (0, true, StatusCode::OK),
+        (0, true, StatusCode::OK),
+        (99, true, StatusCode::NOT_FOUND),
+        (0, false, StatusCode::OK),
+        (0, true, StatusCode::OK),
+    ] {
+        let (path, body) = tick(&kitchen["id"], position, ticked);
+        let (status, view) = call(&router, Method::POST, &path, body, &cashier).await;
+        assert_eq!(status, expected, "{view}");
+        if status == StatusCode::OK {
+            assert_eq!(view["lines"][0]["ticked"], json!(ticked));
+            assert_eq!(view["order_open"], json!(true));
+        }
+    }
+    let (path, body) = tick(&stop["id"], 0, true);
+    let (status, _) = call(&router, Method::POST, &path, body, &cashier).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
     // Tickets move new -> ready -> done and step back; a stale screen is refused.
     let (status, ready) = move_ticket(&router, &cashier, &kitchen["id"], "new", "ready").await;
     assert_eq!(status, StatusCode::OK, "{ready}");
     assert_eq!(ready["status"], "ready");
+    let (path, body) = tick(&kitchen["id"], 0, false);
+    let (status, _) = call(&router, Method::POST, &path, body, &cashier).await;
+    assert_eq!(status, StatusCode::CONFLICT, "only while it is being made");
     let (status, stale) = move_ticket(&router, &owner, &kitchen["id"], "new", "ready").await;
     assert_eq!(status, StatusCode::CONFLICT, "{stale}");
     let (status, _) = move_ticket(&router, &cashier, &kitchen["id"], "ready", "ready").await;
