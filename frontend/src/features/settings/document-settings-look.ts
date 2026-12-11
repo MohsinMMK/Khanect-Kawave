@@ -18,7 +18,7 @@ export type DocumentLookSpacing = (typeof DOCUMENT_LOOK_SPACINGS)[number]
 /** Paper colours a document may print in: ink first, the shop's cyan second. */
 export const DOCUMENT_LOOK_ACCENTS = [
   { value: "#171717", name: "ink" },
-  { value: "#0e7490", name: "cyan" },
+  { value: "#005f7a", name: "cyan" },
   { value: "#2a6fdb", name: "blue" },
   { value: "#1f8a5b", name: "green" },
   { value: "#b03060", name: "rose" },
