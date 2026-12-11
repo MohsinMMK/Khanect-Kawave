@@ -9,7 +9,9 @@
 //! every version it had before: a stale save naming one of them is refused. The server checks
 //! each view's id, name and layout and keeps the rest of a view as the
 //! screens sent it: filters and sorts in a view are applied by the screens,
-//! not the server. Descriptive only; nothing financial reads them.
+//! not the server. A `dashboard` view (register `kawave.dashboards.v1`)
+//! also keeps its cards, each checked for shape and place on the 12-column
+//! grid. Descriptive only; nothing financial reads them.
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -42,7 +44,19 @@ const PURCHASING_REGISTER_PREFIXES: [&str; 3] = [
 const REGISTER_MAX_CHARS: usize = 120;
 const VIEW_ID_MAX_CHARS: usize = 64;
 const VIEW_NAME_MAX_CHARS: usize = 60;
-const VIEW_LAYOUTS: [&str; 4] = ["table", "list", "board", "gallery"];
+const VIEW_LAYOUTS: [&str; 5] = ["table", "list", "board", "gallery", "dashboard"];
+
+/// At most this many cards on one dashboard.
+pub const DASHBOARD_MAX_CARDS: usize = 40;
+/// Columns of the dashboard grid: a card's `x + w` never passes it.
+pub const DASHBOARD_COLUMNS: u64 = 12;
+/// The tallest card, in grid rows.
+const DASHBOARD_MAX_HEIGHT: u64 = 12;
+/// The lowest row a card may start on.
+const DASHBOARD_MAX_ROW: u64 = 999;
+const CARD_ID_MAX_CHARS: usize = 64;
+const CARD_KIND_MAX_CHARS: usize = 48;
+const CARD_PERIOD_MAX_CHARS: usize = 16;
 
 /// Whose a set of views is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -332,6 +346,9 @@ fn validate_views(views: &Value) -> Result<&[Value], AppError> {
         if !VIEW_LAYOUTS.contains(&layout) {
             return Err(invalid());
         }
+        if layout == "dashboard" {
+            validate_cards(view.get("cards"))?;
+        }
     }
     // Counts the stored JSON's size without building it; writing stops at
     // the first byte past the limit.
@@ -342,6 +359,71 @@ fn validate_views(views: &Value) -> Result<&[Value], AppError> {
         ));
     }
     Ok(list.as_slice())
+}
+
+/// A plain lowercase name: letters, figures, `_` and `-`, 1 to `max` long.
+fn plain_name(value: Option<&Value>, max: usize) -> bool {
+    value.and_then(Value::as_str).is_some_and(|text| {
+        !text.is_empty()
+            && text.chars().count() <= max
+            && text
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-'))
+    })
+}
+
+/// A whole number from `min` to `max`.
+fn grid_number(value: Option<&Value>, min: u64, max: u64) -> Option<u64> {
+    value
+        .and_then(Value::as_u64)
+        .filter(|number| (min..=max).contains(number))
+}
+
+/// A dashboard's cards: a list (empty for a new dashboard) of
+/// `{id, kind, w, h, x, y, period?}`, ids unique, each card inside the
+/// 12-column grid. The screens decide what a kind shows; the server keeps
+/// only its name.
+fn validate_cards(cards: Option<&Value>) -> Result<(), AppError> {
+    let invalid = || AppError::validation("This dashboard's cards cannot be saved.");
+    let list = cards.and_then(Value::as_array).ok_or_else(invalid)?;
+    if list.len() > DASHBOARD_MAX_CARDS {
+        return Err(AppError::validation(format!(
+            "A dashboard holds at most {DASHBOARD_MAX_CARDS} cards."
+        )));
+    }
+    let mut ids: Vec<&str> = Vec::with_capacity(list.len());
+    for card in list {
+        let card = card.as_object().ok_or_else(invalid)?;
+        if card.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "id" | "kind" | "w" | "h" | "x" | "y" | "period"
+            )
+        }) {
+            return Err(invalid());
+        }
+        let id = card.get("id").and_then(Value::as_str).ok_or_else(invalid)?;
+        if id.is_empty() || id.chars().count() > CARD_ID_MAX_CHARS || ids.contains(&id) {
+            return Err(invalid());
+        }
+        ids.push(id);
+        if !plain_name(card.get("kind"), CARD_KIND_MAX_CHARS) {
+            return Err(invalid());
+        }
+        let w = grid_number(card.get("w"), 1, DASHBOARD_COLUMNS).ok_or_else(invalid)?;
+        grid_number(card.get("h"), 1, DASHBOARD_MAX_HEIGHT).ok_or_else(invalid)?;
+        let x = grid_number(card.get("x"), 0, DASHBOARD_COLUMNS - 1).ok_or_else(invalid)?;
+        grid_number(card.get("y"), 0, DASHBOARD_MAX_ROW).ok_or_else(invalid)?;
+        if x + w > DASHBOARD_COLUMNS {
+            return Err(invalid());
+        }
+        match card.get("period") {
+            None | Some(Value::Null) => {}
+            period if plain_name(period, CARD_PERIOD_MAX_CHARS) => {}
+            _ => return Err(invalid()),
+        }
+    }
+    Ok(())
 }
 
 /// A writer that keeps nothing and fails once more than its budget of
@@ -417,6 +499,51 @@ mod tests {
             "order": "x".repeat(VIEW_SET_MAX_BYTES)
         }]);
         assert!(validate_views(&heavy).is_err());
+    }
+
+    #[test]
+    fn dashboards_keep_cards_inside_the_grid() {
+        let card = |extra: Value| {
+            let mut card =
+                json!({"id": "c1", "kind": "sales_figure", "w": 3, "h": 2, "x": 0, "y": 0});
+            for (key, value) in extra.as_object().unwrap() {
+                card[key] = value.clone();
+            }
+            json!([{"id": "overview", "name": "Overview", "layout": "dashboard", "cards": [card]}])
+        };
+        assert!(validate_views(&card(json!({}))).is_ok());
+        assert!(validate_views(&card(json!({"period": "12m", "x": 9}))).is_ok());
+        assert!(validate_views(&card(json!({"period": null}))).is_ok());
+        let empty = json!([{"id": "new", "name": "Untitled", "layout": "dashboard", "cards": []}]);
+        assert!(validate_views(&empty).is_ok());
+        for bad in [
+            json!({"w": 0}),
+            json!({"w": 13}),
+            json!({"x": 10, "w": 3}),
+            json!({"h": 0}),
+            json!({"h": 13}),
+            json!({"y": -1}),
+            json!({"y": 1.5}),
+            json!({"kind": "Sales Figure"}),
+            json!({"kind": ""}),
+            json!({"id": ""}),
+            json!({"period": "Last 12 months"}),
+            json!({"colour": "red"}),
+        ] {
+            assert!(validate_views(&card(bad.clone())).is_err(), "{bad}");
+        }
+        let no_cards = json!([{"id": "overview", "name": "Overview", "layout": "dashboard"}]);
+        assert!(validate_views(&no_cards).is_err());
+        let twice = json!([{"id": "o", "name": "O", "layout": "dashboard", "cards": [
+            {"id": "c", "kind": "k", "w": 3, "h": 2, "x": 0, "y": 0},
+            {"id": "c", "kind": "k", "w": 3, "h": 2, "x": 3, "y": 0}
+        ]}]);
+        assert!(validate_views(&twice).is_err());
+        let many: Vec<Value> = (0..=DASHBOARD_MAX_CARDS)
+            .map(|n| json!({"id": n.to_string(), "kind": "k", "w": 3, "h": 2, "x": 0, "y": n}))
+            .collect();
+        let crowded = json!([{"id": "o", "name": "O", "layout": "dashboard", "cards": many}]);
+        assert!(validate_views(&crowded).is_err());
     }
 
     #[test]

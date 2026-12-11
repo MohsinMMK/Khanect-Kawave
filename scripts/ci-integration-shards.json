@@ -168,6 +168,10 @@
           "estimated_seconds": 4.1
         },
         {
+          "name": "live_tests_database_views::dashboards_keep_their_cards_and_refuse_a_card_off_the_grid",
+          "estimated_seconds": 3.3
+        },
+        {
           "name": "live_tests_device_buyback::buying_back_a_sold_phone_takes_in_the_same_device",
           "estimated_seconds": 1.7
         },
