@@ -501,3 +501,568 @@ async fn quote_figures_follow_sending_and_approval() {
         Some(revision.quote_id.as_str())
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn quote_views_versions_and_staff_expiry() {
+    use crate::domain::document_activity::quote_activity;
+    use crate::domain::sales_work::quote_approval::tests::{fixture, issued};
+    use crate::domain::sales_work::quote_approval::{
+        QuoteBusinessScope, QuoteGrantRequest, QuoteGrantScope, QuoteIssueRequest,
+        QuoteRevisionMutation, StaffQuoteApprove, approve_staff_quote, issue_quote_revision,
+        list_quote_revisions, prepare_quote_grant_tx, revise_quote,
+    };
+    use crate::domain::sales_work::{
+        get_sales_work, list_sales_work_page, sales_work_stage_counts,
+    };
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower::ServiceExt;
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    let actor = fixture(&pool).await;
+    let scope = QuoteBusinessScope {
+        business_id: "legacy-public",
+        pool: &pool,
+    };
+    let revision = issued(&scope, &actor, "views").await;
+    let mut tx = pool.begin().await.unwrap();
+    let link = prepare_quote_grant_tx(
+        &mut tx,
+        &scope,
+        &actor,
+        &revision.quote_id,
+        &QuoteGrantRequest {
+            expected_version: revision.version,
+            revision_id: revision.revision_id.clone(),
+            snapshot_hash: revision.snapshot_hash.clone(),
+            recipient_email: "customer@example.com".into(),
+            scope: QuoteGrantScope::Approve,
+            expires_at: chrono::Utc::now() + chrono::Duration::minutes(30),
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let token = link.secret.delivery_secret().to_owned();
+    let public = |suffix: &str| {
+        Request::builder()
+            .uri(format!(
+                "/api/public/businesses/legacy-public/quotes/{}{suffix}",
+                revision.quote_id
+            ))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap()
+    };
+    // Two openings count; the logo request does not.
+    for _ in 0..2 {
+        let response = router.clone().oneshot(public("")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    let _ = router.clone().oneshot(public("/logo")).await.unwrap();
+    let versions = list_quote_revisions(&pool, &revision.quote_id)
+        .await
+        .unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].revision_number, 1);
+    assert_eq!(versions[0].view_count, 2);
+    assert_eq!(versions[0].state, "pending");
+    assert_eq!(versions[0].line_count, 1);
+    let page = list_sales_work_page(&pool, None, Some("quote"), None, None, 50)
+        .await
+        .unwrap();
+    assert_eq!(page.items[0].view_count, Some(2));
+    let events = quote_activity(&pool, &revision.quote_id, Role::Owner)
+        .await
+        .unwrap();
+    let viewed: Vec<_> = events.iter().filter(|e| e.kind == "quote_viewed").collect();
+    assert_eq!(viewed.len(), 1, "{events:?}");
+    assert!(
+        viewed[0]
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains("Opened 2 times")
+    );
+    assert!(events.windows(2).all(|pair| pair[0].at <= pair[1].at));
+
+    // Staff mark it expired: once, and again as a no-op.
+    let response = send(
+        router.clone(),
+        json_request(
+            Method::POST,
+            "/api/auth/login",
+            serde_json::json!({"username": "quote_owner", "password": "correct-horse-battery"}),
+            None,
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let owner = cookies_from(&response);
+    let path = format!("/api/sales-work/{}/mark-expired", revision.quote_id);
+    let first = send(
+        router.clone(),
+        json_request(
+            Method::POST,
+            &path,
+            serde_json::json!({}),
+            Some(&owner),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(first.status(), StatusCode::OK);
+    let marked = get_sales_work(&pool, &revision.quote_id).await.unwrap();
+    let again = send(
+        router.clone(),
+        json_request(
+            Method::POST,
+            &path,
+            serde_json::json!({}),
+            Some(&owner),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(again.status(), StatusCode::OK);
+    assert_eq!(
+        get_sales_work(&pool, &revision.quote_id)
+            .await
+            .unwrap()
+            .version,
+        marked.version
+    );
+    // The customer link has ended, staff can no longer approve or share it.
+    let response = router.clone().oneshot(public("")).await.unwrap();
+    assert_ne!(response.status(), StatusCode::OK);
+    assert!(
+        approve_staff_quote(
+            &scope,
+            &actor,
+            &revision.quote_id,
+            StaffQuoteApprove {
+                idempotency_key: "expired-accept".into(),
+                expected_version: marked.version,
+                revision_id: revision.revision_id.clone(),
+                snapshot_hash: revision.snapshot_hash.clone(),
+                reason: "Customer approved by phone".into(),
+            },
+        )
+        .await
+        .is_err()
+    );
+    let mut tx = pool.begin().await.unwrap();
+    assert!(
+        prepare_quote_grant_tx(
+            &mut tx,
+            &scope,
+            &actor,
+            &revision.quote_id,
+            &QuoteGrantRequest {
+                expected_version: marked.version,
+                revision_id: revision.revision_id.clone(),
+                snapshot_hash: revision.snapshot_hash.clone(),
+                recipient_email: "customer@example.com".into(),
+                scope: QuoteGrantScope::View,
+                expires_at: chrono::Utc::now() + chrono::Duration::minutes(30),
+            },
+        )
+        .await
+        .is_err()
+    );
+    tx.rollback().await.unwrap();
+    let counts = sales_work_stage_counts(&pool, None, Some("quote"))
+        .await
+        .unwrap();
+    assert_eq!((counts.sent, counts.expired), (0, 1));
+    let versions = list_quote_revisions(&pool, &revision.quote_id)
+        .await
+        .unwrap();
+    assert_eq!(versions[0].state, "expired");
+    assert_eq!(versions[0].view_count, 2, "views never go down");
+    let events = quote_activity(&pool, &revision.quote_id, Role::Owner)
+        .await
+        .unwrap();
+    assert!(events.iter().any(|e| e.kind == "expired"), "{events:?}");
+
+    // A new version is not expired.
+    revise_quote(
+        &scope,
+        &actor,
+        &revision.quote_id,
+        QuoteRevisionMutation {
+            idempotency_key: "expired-revise".into(),
+            expected_version: marked.version,
+            revision_id: revision.revision_id.clone(),
+            snapshot_hash: revision.snapshot_hash.clone(),
+            reason: "New prices".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let draft = get_sales_work(&pool, &revision.quote_id).await.unwrap();
+    issue_quote_revision(
+        &scope,
+        &actor,
+        &revision.quote_id,
+        QuoteIssueRequest {
+            idempotency_key: "expired-reissue".into(),
+            expected_version: draft.version,
+            revalidation_token: draft.revalidation_token,
+            price_action: "keep".into(),
+            expires_at: Some(chrono::Utc::now() + chrono::Duration::hours(1)),
+            terms: None,
+            customer_reference: None,
+        },
+    )
+    .await
+    .unwrap();
+    let counts = sales_work_stage_counts(&pool, None, Some("quote"))
+        .await
+        .unwrap();
+    assert_eq!((counts.sent, counts.expired), (1, 0));
+    let versions = list_quote_revisions(&pool, &revision.quote_id)
+        .await
+        .unwrap();
+    assert_eq!(
+        versions
+            .iter()
+            .map(|v| v.revision_number)
+            .collect::<Vec<_>>(),
+        [2, 1]
+    );
+    assert_eq!(versions[0].state, "pending");
+}
+
+async fn call_json(
+    router: &Router,
+    method: Method,
+    path: &str,
+    body: serde_json::Value,
+    cookies: &SessionCookies,
+) -> (StatusCode, serde_json::Value) {
+    let response = send(
+        router.clone(),
+        json_request(method, path, body, Some(cookies), true),
+    )
+    .await;
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or_default())
+}
+
+fn look(layout: &str, accent: &str) -> serde_json::Value {
+    serde_json::json!({
+        "layout": layout, "accent": accent, "spacing": "tight", "show_logo": true,
+        "show_line_details": true, "show_discount": false, "show_terms": true,
+    })
+}
+
+/// Posts an on-account invoice from a new draft and returns the document.
+async fn invoice_from_draft(
+    router: &Router,
+    owner: &SessionCookies,
+    key: &str,
+    content: serde_json::Value,
+) -> serde_json::Value {
+    let (status, draft) = call_json(
+        router,
+        Method::POST,
+        "/api/invoice-drafts",
+        serde_json::json!({"idempotency_key": format!("{key}-draft"), "content": content}),
+        owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{draft}");
+    let mut body = serde_json::to_value(sale(&format!("{key}-sale"), "on_account")).unwrap();
+    body["draft_id"] = draft["id"].clone();
+    body["draft_version"] = draft["version"].clone();
+    let (status, document) = call_json(router, Method::POST, "/api/sales", body, owner).await;
+    assert_eq!(status, StatusCode::CREATED, "{document}");
+    document
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn document_title_and_look_freeze_at_issue() {
+    use crate::domain::sales_work::quote_approval::{
+        QuoteBusinessScope, QuoteIssueRequest, StaffQuoteApprove, approve_staff_quote,
+        issue_quote_revision,
+    };
+    use crate::domain::sales_work::{
+        SalesWorkCreate, SalesWorkFulfillmentLine, SalesWorkFulfillmentRequest, SalesWorkLineWrite,
+        create_sales_work, fulfill_sales_work,
+    };
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    let actor = fixture(&pool).await;
+    let owner = login(&router).await;
+    let settings = get_json(&router, "/api/settings", &owner).await;
+    assert!(settings["appearance_default"].is_null());
+
+    // No look anywhere: the invoice renders as before, with no new fields.
+    let plain = invoice_from_draft(
+        &router,
+        &owner,
+        "look-plain",
+        serde_json::json!({"party_id": CUSTOMER, "lines": []}),
+    )
+    .await;
+    assert!(plain["render_document"].get("appearance").is_none());
+    assert!(plain["render_document"].get("title").is_none());
+
+    // An invalid look or title is refused on the draft.
+    for content in [
+        serde_json::json!({"lines": [], "appearance": look("split", "#ff0000")}),
+        serde_json::json!({"lines": [], "appearance": look("poster", "#2a6fdb")}),
+        serde_json::json!({"lines": [], "title": " padded "}),
+        serde_json::json!({"lines": [], "title": "x".repeat(201)}),
+    ] {
+        let (status, body) = call_json(
+            &router,
+            Method::POST,
+            "/api/invoice-drafts",
+            serde_json::json!({"idempotency_key": "look-bad", "content": content}),
+            &owner,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+
+    // The draft's own title and look are frozen into the invoice.
+    let styled = invoice_from_draft(
+        &router,
+        &owner,
+        "look-styled",
+        serde_json::json!({"party_id": CUSTOMER, "lines": [], "title": "Kitchen fit-out",
+            "appearance": look("split", "#2a6fdb")}),
+    )
+    .await;
+    let styled_id = styled["id"].as_str().unwrap().to_owned();
+    assert_eq!(styled["render_document"]["title"], "Kitchen fit-out");
+    assert_eq!(
+        styled["render_document"]["appearance"],
+        look("split", "#2a6fdb")
+    );
+    assert!(styled["render_document"].get("prepared_by").is_none());
+    let reread = get_json(&router, &format!("/api/documents/{styled_id}"), &owner).await;
+    assert_eq!(
+        reread["render_document_sha256"],
+        styled["render_document_sha256"]
+    );
+
+    // The shop default: normalized, then used by new drafts without a look.
+    let (status, saved) = call_json(
+        &router,
+        Method::PATCH,
+        "/api/settings/documents",
+        serde_json::json!({"expected_version": settings["configuration_version"],
+            "appearance_default": look("ledger", "#B03060")}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["appearance_default"], look("ledger", "#b03060"));
+    let (status, _) = call_json(
+        &router,
+        Method::PATCH,
+        "/api/settings/documents",
+        serde_json::json!({"expected_version": saved["configuration_version"],
+            "appearance_default": look("ledger", "#123456")}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let defaulted = invoice_from_draft(
+        &router,
+        &owner,
+        "look-default",
+        serde_json::json!({"party_id": CUSTOMER, "lines": []}),
+    )
+    .await;
+    assert_eq!(
+        defaulted["render_document"]["appearance"],
+        look("ledger", "#b03060")
+    );
+    assert!(defaulted["render_document"].get("title").is_none());
+    // The look already frozen on earlier invoices never follows the default.
+    let plain_again = get_json(
+        &router,
+        &format!("/api/documents/{}", plain["id"].as_str().unwrap()),
+        &owner,
+    )
+    .await;
+    assert_eq!(
+        plain_again["render_document_sha256"],
+        plain["render_document_sha256"]
+    );
+    // A counter sale without a draft keeps the classic paper.
+    let (status, counter) = call_json(
+        &router,
+        Method::POST,
+        "/api/sales",
+        serde_json::to_value(sale("look-counter", "cash")).unwrap(),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{counter}");
+    assert!(counter["render_document"].get("appearance").is_none());
+
+    // The frozen look cannot be changed afterwards.
+    let rewrite =
+        sqlx::query("UPDATE document_issue_appearances SET title = 'Other' WHERE document_id = $1")
+            .bind(&styled_id)
+            .execute(&pool)
+            .await;
+    assert!(rewrite.is_err());
+    let late = sqlx::query(
+        "INSERT INTO document_issue_appearances (document_id, title) VALUES ($1, 'Late')",
+    )
+    .bind(counter["id"].as_str().unwrap())
+    .execute(&pool)
+    .await;
+    assert!(late.is_err());
+
+    // An owner correction keeps the title and look.
+    let render = &styled["render_document"];
+    let (status, corrected) = call_json(
+        &router,
+        Method::POST,
+        &format!("/api/documents/{styled_id}/corrections"),
+        serde_json::json!({
+            "idempotency_key": "look-correction",
+            "expected_snapshot_version": render["snapshot_version"],
+            "party_id": render["party_id"],
+            "due_on": render["terms"]["due_on"],
+            "customer_reference": "PO-9",
+            "customer_notes": null,
+            "reason": "Customer asked for their order number",
+            "current_password": "correct-horse-battery",
+        }),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{corrected}");
+    let corrected = get_json(&router, &format!("/api/documents/{styled_id}"), &owner).await;
+    assert_eq!(corrected["render_document"]["snapshot_version"], 2);
+    assert_eq!(corrected["render_document"]["title"], "Kitchen fit-out");
+    assert_eq!(
+        corrected["render_document"]["appearance"],
+        look("split", "#2a6fdb")
+    );
+
+    // A quote freezes its own title and look with who signs it, and the
+    // invoice made from it carries them.
+    let scope = QuoteBusinessScope {
+        business_id: "legacy-public",
+        pool: &pool,
+    };
+    let draft = create_sales_work(
+        &pool,
+        &actor,
+        true,
+        SalesWorkCreate {
+            idempotency_key: "look-quote".into(),
+            kind: "quotation".into(),
+            party_id: Some(CUSTOMER.into()),
+            memo: None,
+            warranty_policy_id: None,
+            valid_until: None,
+            terms: None,
+            customer_reference: None,
+            title: Some("  Office move  ".into()),
+            appearance: serde_json::from_value(look("classic", "#1F8A5B")).unwrap(),
+            lines: vec![SalesWorkLineWrite {
+                id: None,
+                kind: "service".into(),
+                device_id: None,
+                variant_id: None,
+                service_id: Some(SERVICE.into()),
+                quantity: Some("1".into()),
+                unit_price: "100.00".into(),
+                pack_version_id: None,
+            }],
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(draft.title.as_deref(), Some("Office move"));
+    assert_eq!(
+        draft.appearance.as_ref().map(|look| look.accent.as_str()),
+        Some("#1f8a5b")
+    );
+    let revision = issue_quote_revision(
+        &scope,
+        &actor,
+        &draft.id,
+        QuoteIssueRequest {
+            idempotency_key: "look-quote-issue".into(),
+            expected_version: draft.version,
+            revalidation_token: draft.revalidation_token,
+            price_action: "keep".into(),
+            expires_at: Some(chrono::Utc::now() + chrono::Duration::hours(1)),
+            terms: Some("Pay within 7 days".into()),
+            customer_reference: None,
+        },
+    )
+    .await
+    .unwrap();
+    let snapshot: serde_json::Value =
+        sqlx::query_scalar("SELECT public_snapshot FROM quote_revisions WHERE id = $1")
+            .bind(&revision.revision_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(snapshot["title"], "Office move");
+    assert_eq!(snapshot["appearance"], look("classic", "#1f8a5b"));
+    assert_eq!(snapshot["prepared_by"], "owner");
+    approve_staff_quote(
+        &scope,
+        &actor,
+        &revision.quote_id,
+        StaffQuoteApprove {
+            idempotency_key: "look-quote-accept".into(),
+            expected_version: revision.version,
+            revision_id: revision.revision_id.clone(),
+            snapshot_hash: revision.snapshot_hash.clone(),
+            reason: "Customer approved by phone".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let accepted = crate::domain::sales_work::get_sales_work(&pool, &revision.quote_id)
+        .await
+        .unwrap();
+    let posted = fulfill_sales_work(
+        &pool,
+        &actor,
+        &revision.quote_id,
+        SalesWorkFulfillmentRequest {
+            credit_override_reason: None,
+            idempotency_key: "look-quote-fulfill".into(),
+            expected_version: accepted.version,
+            period_id: PERIOD.into(),
+            memo: None,
+            lines: vec![SalesWorkFulfillmentLine {
+                work_line_id: accepted.lines[0].id.clone(),
+                quantity: "1".into(),
+            }],
+            settlements: vec![SettlementInput {
+                method: "on_account".into(),
+                amount: accepted.total.clone(),
+                terminal_reference: None,
+                cash_session_id: None,
+            }],
+        },
+    )
+    .await
+    .unwrap();
+    let invoice = serde_json::to_value(&posted.document.render_document).unwrap();
+    assert_eq!(invoice["title"], "Office move");
+    assert_eq!(invoice["appearance"], look("classic", "#1f8a5b"));
+    assert!(invoice.get("prepared_by").is_none());
+}

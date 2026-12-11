@@ -634,6 +634,14 @@
           "estimated_seconds": 1.5
         },
         {
+          "name": "live_tests_document_figures::quote_views_versions_and_staff_expiry",
+          "estimated_seconds": 1.5
+        },
+        {
+          "name": "live_tests_document_figures::document_title_and_look_freeze_at_issue",
+          "estimated_seconds": 2.0
+        },
+        {
           "name": "live_tests_invoice_terms_discounts::live_tests_invoice_terms_override_is_frozen_audited_and_scoped",
           "estimated_seconds": 3.2
         },

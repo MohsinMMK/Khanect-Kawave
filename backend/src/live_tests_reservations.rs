@@ -83,6 +83,8 @@ async fn accept_order(
         actor,
         true,
         SalesWorkCreate {
+            appearance: None,
+            title: None,
             idempotency_key: key.into(),
             kind: "sales_order".into(),
             party_id: Some("rsv-customer".into()),

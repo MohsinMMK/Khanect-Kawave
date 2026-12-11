@@ -59,6 +59,12 @@ pub struct InvoiceDraftContent {
     /// only when the sale posts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_on: Option<String>,
+    /// Invoice title and look (0136), frozen into the sale when it posts.
+    /// Omitted when absent so earlier content hashes are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<super::document_appearance::DocumentAppearance>,
 }
 
 /// One possibly incomplete line. Only `kind` is required while editing.
@@ -251,6 +257,16 @@ pub fn validate_content(content: &InvoiceDraftContent) -> Result<DraftDerivedFac
         true,
     )?;
     optional_money(content.discount_amount.as_deref(), "discount_amount")?;
+    if let Some(title) = content.title.as_deref()
+        && super::document_appearance::normalized_title(Some(title))?.as_deref() != Some(title)
+    {
+        return Err(AppError::validation(
+            "Write the title without spaces at the start or end.",
+        ));
+    }
+    if let Some(look) = &content.appearance {
+        look.validate()?;
+    }
     validate_terms(content)?;
     if content.lines.len() > MAX_DRAFT_LINES {
         return Err(AppError::validation(format!(
@@ -836,6 +852,23 @@ pub async fn consume_draft_tx(
     if consumed.rows_affected() != 1 {
         return Err(draft_changed());
     }
+    // Title and look (0136): the draft's own, else the shop default, frozen
+    // before the sale's render snapshot seals at commit. Nothing is written
+    // when there is neither, so such a sale renders exactly as before.
+    sqlx::query(
+        "INSERT INTO document_issue_appearances (document_id, title, appearance)
+         SELECT $1, look.title, look.appearance
+         FROM (SELECT d.content->>'title' AS title,
+                      COALESCE(NULLIF(d.content->'appearance', 'null'::jsonb),
+                               s.document_appearance_default) AS appearance
+               FROM invoice_drafts d CROSS JOIN shop_settings s
+               WHERE d.id = $2 AND s.id = 1) look
+         WHERE look.title IS NOT NULL OR look.appearance IS NOT NULL",
+    )
+    .bind(document_id)
+    .bind(&link.draft_id)
+    .execute(&mut **tx)
+    .await?;
     audit_tx(
         tx,
         AUDIT_ENTITY,

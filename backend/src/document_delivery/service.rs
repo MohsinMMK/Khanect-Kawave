@@ -118,15 +118,16 @@ pub async fn create_artifact(
     {
         return Err(DeliveryError::VersionConflict);
     }
+    let selection = request.selection.for_snapshot(&snapshot);
     let hash = request_hash(
-        &serde_json::json!({"business_id":access.business_id,"document_id":document_id,"snapshot":snapshot,"selection":request.selection}),
+        &serde_json::json!({"business_id":access.business_id,"document_id":document_id,"snapshot":snapshot,"selection":selection}),
     )?;
     if let Some(existing) =
         artifact::replay_request(pool, access, request.idempotency_key.trim(), &hash).await?
     {
         return Ok(existing);
     }
-    if let Some(existing) = artifact::find(pool, &snapshot, &request.selection).await? {
+    if let Some(existing) = artifact::find(pool, &snapshot, &selection).await? {
         let mut tx = pool.begin().await?;
         artifact::record_request(
             &mut tx,
@@ -140,10 +141,10 @@ pub async fn create_artifact(
         return Ok(existing);
     }
     let logo = frozen_logo(pool, &snapshot).await?;
-    let html = render_html_with_logo(&snapshot, &request.selection, logo.as_ref())?;
+    let html = render_html_with_logo(&snapshot, &selection, logo.as_ref())?;
     let bytes = render_pdf(renderer, html).await?;
     let mut tx = pool.begin().await?;
-    let result = artifact::store(&mut tx, &snapshot, &request.selection, &bytes).await?;
+    let result = artifact::store(&mut tx, &snapshot, &selection, &bytes).await?;
     artifact::record_request(
         &mut tx,
         access,

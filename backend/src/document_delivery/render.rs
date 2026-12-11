@@ -67,6 +67,14 @@ pub fn render_html_with_logo(
         (Some(_), None) => return Err(DeliveryError::Validation("frozen logo unavailable")),
         (None, Some(_)) => return Err(DeliveryError::Validation("unexpected logo")),
     };
+    // Version 2 (0136) draws exactly the snapshots that froze a look;
+    // everything else keeps the version 1 output below byte for byte.
+    if (selection.template_version == 2) != snapshot.appearance.is_some() {
+        return Err(DeliveryError::Validation("template version"));
+    }
+    if selection.template_version == 2 {
+        return super::render_v2::render_html_v2(snapshot, selection, logo_data_url.as_deref());
+    }
     let img_src = if logo_data_url.is_some() {
         "data:"
     } else {

@@ -557,9 +557,15 @@ pub async fn post_sale_authorized_command(
         held_order.as_ref(),
     )
     .await?;
-    if let Some(posting) = draft.as_ref() {
-        consume_draft_tx(&mut tx, actor_id, &posting.link, &view.id).await?;
-    }
+    // A draft may freeze a title and look (0136); the reply then shows the
+    // render document as it will seal.
+    let view = match draft.as_ref() {
+        Some(posting) => {
+            consume_draft_tx(&mut tx, actor_id, &posting.link, &view.id).await?;
+            super::ledger::load_document(&mut tx, &view.id).await?
+        }
+        None => view,
+    };
     if let Some(posting) = held_cart.as_ref() {
         consume_held_cart_tx(&mut tx, actor_id, &posting.link, &view.id).await?;
     }

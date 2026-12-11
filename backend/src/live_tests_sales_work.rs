@@ -102,6 +102,8 @@ async fn accessory_order(
         actor_id,
         true,
         SalesWorkCreate {
+            appearance: None,
+            title: None,
             idempotency_key: key.into(),
             kind: "sales_order".into(),
             party_id: Some("sales-work-customer".into()),
@@ -282,6 +284,8 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
         &actor_id,
         true,
         SalesWorkCreate {
+            appearance: None,
+            title: None,
             idempotency_key: "restored-sales-work-1".into(),
             kind: "sales_order".into(),
             party_id: Some("sales-work-customer".into()),
@@ -451,6 +455,8 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
         &actor_id,
         true,
         SalesWorkCreate {
+            appearance: None,
+            title: None,
             idempotency_key: "restored-sales-work-quote".into(),
             kind: "quotation".into(),
             party_id: Some("sales-work-customer".into()),
@@ -699,6 +705,8 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
         &actor_id,
         true,
         SalesWorkCreate {
+            appearance: None,
+            title: None,
             idempotency_key: "restored-sales-work-2".into(),
             kind: "sales_order".into(),
             party_id: Some("sales-work-customer".into()),
@@ -754,6 +762,8 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
         &actor_id,
         true,
         SalesWorkCreate {
+            appearance: None,
+            title: None,
             idempotency_key: "restored-sales-work-3".into(),
             kind: "sales_order".into(),
             party_id: Some("sales-work-customer".into()),
@@ -838,6 +848,8 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
         &actor_id,
         true,
         SalesWorkCreate {
+            appearance: None,
+            title: None,
             idempotency_key: "restored-sales-work-duplicate".into(),
             kind: "sales_order".into(),
             party_id: Some("sales-work-customer".into()),
@@ -886,6 +898,8 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
         &actor_id,
         true,
         SalesWorkCreate {
+            appearance: None,
+            title: None,
             idempotency_key: "restored-sales-work-4".into(),
             kind: "sales_order".into(),
             party_id: Some("sales-work-customer".into()),
@@ -1167,6 +1181,8 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
         &actor_id,
         true,
         SalesWorkCreate {
+            appearance: None,
+            title: None,
             idempotency_key: "restored-sales-work-5".into(),
             kind: "sales_order".into(),
             party_id: Some("sales-work-customer".into()),
@@ -1376,6 +1392,8 @@ async fn promotion_acceptance_review_tokens_cover_keep_refresh_and_stale() {
         &actor_id,
         true,
         SalesWorkCreate {
+            appearance: None,
+            title: None,
             idempotency_key: "promo-token-plain".into(),
             kind: "sales_order".into(),
             party_id: Some("promo-token-customer".into()),
@@ -1432,6 +1450,8 @@ async fn promotion_acceptance_review_tokens_cover_keep_refresh_and_stale() {
         &actor_id,
         true,
         SalesWorkCreate {
+            appearance: None,
+            title: None,
             idempotency_key: "promo-token-promoted".into(),
             kind: "sales_order".into(),
             party_id: Some("promo-token-customer".into()),
@@ -1490,6 +1510,8 @@ async fn promotion_acceptance_review_tokens_cover_keep_refresh_and_stale() {
         &actor_id,
         true,
         SalesWorkCreate {
+            appearance: None,
+            title: None,
             idempotency_key: "promo-token-keep".into(),
             kind: "sales_order".into(),
             party_id: Some("promo-token-customer".into()),
@@ -1508,6 +1530,8 @@ async fn promotion_acceptance_review_tokens_cover_keep_refresh_and_stale() {
         &actor_id,
         true,
         SalesWorkCreate {
+            appearance: None,
+            title: None,
             idempotency_key: "promo-token-refresh".into(),
             kind: "sales_order".into(),
             party_id: Some("promo-token-customer".into()),

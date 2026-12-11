@@ -19,7 +19,12 @@ use crate::tenancy::resolve_registered_business;
 pub fn staff_routes() -> Router<AppState> {
     Router::new()
         .route("/api/sales-work/{id}/quote-revision", get(current))
-        .route("/api/sales-work/{id}/quote-revisions", post(issue))
+        .route(
+            "/api/sales-work/{id}/quote-revisions",
+            post(issue).get(list_revisions),
+        )
+        // ---- Lane BE-A: quote versions list and staff expiry (0136) ----
+        .route("/api/sales-work/{id}/mark-expired", post(mark_expired))
         .route(
             "/api/sales-work/{id}/quote-revisions/{revision}/send",
             post(send),
@@ -296,7 +301,37 @@ pub async fn customer_view(
         business_id: lease.business_id(),
         pool: lease.pool(),
     };
-    Ok(Json(quotes::view_customer_quote(&scope, &id, token).await?))
+    let view = quotes::view_customer_quote(&scope, &id, token).await?;
+    // Counted only once the whole link check passed (0136).
+    quotes::count_customer_quote_view(scope.pool, token).await?;
+    Ok(Json(view))
+}
+
+pub async fn list_revisions(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<QuoteRevisionSummary>>, AppError> {
+    user.require_capability(Capability::SalesDocumentRead)?;
+    let pool = user.tenant_pool(&state)?;
+    Ok(Json(quotes::list_quote_revisions(&pool, &id).await?))
+}
+
+pub async fn mark_expired(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<crate::domain::sales_work::SalesWorkView>, AppError> {
+    user.require_capability(Capability::SalesDocumentIssue)?;
+    let pool = user.tenant_pool(&state)?;
+    let scope = QuoteBusinessScope {
+        business_id: business_id(&user),
+        pool: &pool,
+    };
+    quotes::mark_quote_expired(&scope, &user.id, &id).await?;
+    Ok(Json(
+        crate::domain::sales_work::get_sales_work(&pool, &id).await?,
+    ))
 }
 
 pub async fn customer_approve(
@@ -952,6 +987,51 @@ fn render_quote_snapshot(
         transaction_date_source: None,
         issuer_presentation: document.issuer_presentation.clone(),
         service: Vec::new(),
+        title: None,
+        appearance: None,
+        prepared_by: None,
+        headline: None,
+        meta: Vec::new(),
+    };
+    // Version 2 facts (0136) only for a revision that froze a look.
+    let render = match &snapshot.appearance {
+        None => render,
+        Some(appearance) => {
+            use crate::document_delivery::contract::display_day;
+            let valid_until = snapshot.valid_until.as_deref().map(display_day);
+            let mut meta = vec![DisplayFact {
+                label: "Quote no.".into(),
+                value: format!(
+                    "{} · v{}",
+                    document.document_number, revision.revision_number
+                ),
+            }];
+            if let Some(day) = &snapshot.issued_on {
+                meta.push(DisplayFact {
+                    label: "Issued".into(),
+                    value: display_day(day),
+                });
+            }
+            if let Some(day) = &valid_until {
+                meta.push(DisplayFact {
+                    label: "Valid until".into(),
+                    value: day.clone(),
+                });
+            }
+            RenderSnapshot {
+                title: snapshot.title.clone(),
+                appearance: Some(appearance.clone()),
+                prepared_by: snapshot.prepared_by.clone(),
+                headline: Some(DisplayFact {
+                    label: valid_until
+                        .map(|day| format!("valid until {day}"))
+                        .unwrap_or_default(),
+                    value: document.amounts.total.clone(),
+                }),
+                meta,
+                ..render
+            }
+        }
     };
     render.validate().map_err(delivery_error)?;
     Ok(render)

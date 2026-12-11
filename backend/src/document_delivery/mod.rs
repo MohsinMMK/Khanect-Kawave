@@ -8,6 +8,7 @@ pub mod contract;
 pub mod provider_transport;
 pub mod reminders;
 pub mod render;
+pub mod render_v2;
 pub mod repository;
 pub mod sealed_notification;
 pub mod service;

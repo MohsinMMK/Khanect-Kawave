@@ -167,6 +167,7 @@ async fn enqueue_with_purpose(
     request.selection.validate()?;
     request.recipient.validate()?;
     validate_key(&request.idempotency_key)?;
+    let selection = request.selection.for_snapshot(snapshot);
     if access.business_id != snapshot.business_id {
         return Err(DeliveryError::Forbidden);
     }
@@ -183,7 +184,7 @@ async fn enqueue_with_purpose(
         return Err(DeliveryError::Validation("sealed notification"));
     }
     let hash = request_hash(
-        &serde_json::json!({"business_id":access.business_id,"document_id":snapshot.document_id,"snapshot_version":snapshot.snapshot_version,"snapshot_checksum":snapshot.snapshot_checksum,"input_checksum":request_hash(snapshot)?,"selection":request.selection,"recipient":request.recipient,"purpose":purpose,"grant_id":sealed.map(|s| &s.grant_id),"quote_revision":sealed.map(|s| s.revision)}),
+        &serde_json::json!({"business_id":access.business_id,"document_id":snapshot.document_id,"snapshot_version":snapshot.snapshot_version,"snapshot_checksum":snapshot.snapshot_checksum,"input_checksum":request_hash(snapshot)?,"selection":selection,"recipient":request.recipient,"purpose":purpose,"grant_id":sealed.map(|s| &s.grant_id),"quote_revision":sealed.map(|s| s.revision)}),
     )?;
     // A replay of an accepted request is never refused by the plan.
     let known: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM document_deliveries WHERE business_id=$1 AND actor_id=$2 AND idempotency_key=$3)")
@@ -201,7 +202,7 @@ async fn enqueue_with_purpose(
         .map(|notification| notification.delivery_id.clone())
         .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
     let inserted = sqlx::query("INSERT INTO document_deliveries (id,business_id,document_id,actor_id,idempotency_key,request_hash,snapshot_version,snapshot_checksum,render_snapshot,input_checksum,template,template_version,paper,recipient_email,recipient_name,purpose,quote_grant_id,quote_revision,sealed_notification) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) ON CONFLICT (business_id,actor_id,idempotency_key) DO NOTHING")
-        .bind(&id).bind(&access.business_id).bind(&snapshot.document_id).bind(&access.actor_id).bind(request.idempotency_key.trim()).bind(&hash).bind(snapshot.snapshot_version).bind(&snapshot.snapshot_checksum).bind(sqlx::types::Json(snapshot)).bind(request_hash(snapshot)?).bind(request.selection.template.as_str()).bind(request.selection.template_version).bind(request.selection.paper.as_str()).bind(&request.recipient.email).bind(&request.recipient.display_name).bind(purpose).bind(sealed.map(|s| &s.grant_id)).bind(sealed.map(|s| s.revision)).bind(sealed.map(|s| &s.envelope)).execute(&mut **tx).await?.rows_affected() == 1;
+        .bind(&id).bind(&access.business_id).bind(&snapshot.document_id).bind(&access.actor_id).bind(request.idempotency_key.trim()).bind(&hash).bind(snapshot.snapshot_version).bind(&snapshot.snapshot_checksum).bind(sqlx::types::Json(snapshot)).bind(request_hash(snapshot)?).bind(selection.template.as_str()).bind(selection.template_version).bind(selection.paper.as_str()).bind(&request.recipient.email).bind(&request.recipient.display_name).bind(purpose).bind(sealed.map(|s| &s.grant_id)).bind(sealed.map(|s| s.revision)).bind(sealed.map(|s| &s.envelope)).execute(&mut **tx).await?.rows_affected() == 1;
     let row = sqlx::query("SELECT * FROM document_deliveries WHERE business_id=$1 AND actor_id=$2 AND idempotency_key=$3").bind(&access.business_id).bind(&access.actor_id).bind(request.idempotency_key.trim()).fetch_one(&mut **tx).await?;
     if row.try_get::<String, _>("request_hash")? != hash {
         return Err(DeliveryError::IdempotencyMismatch);

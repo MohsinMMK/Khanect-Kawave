@@ -23,6 +23,8 @@ pending --staff cancel---------------> cancelled   (work -> cancelled)
 declined --staff revise--------------> declined    (kept; grants revoked; work -> draft)
 ```
 
+- Expiry (0136): a pending revision is expired once its `expires_at` has passed or staff marked it expired (`quote_revision_expiries`, one insert-only row per revision; `expires_at` itself never changes). Marking is only for an issued quotation whose current revision is pending; it revokes every grant of the quote (reason `quotation expired`), adds `quote.expire` to the history, bumps the work version once and is a no-op when repeated. An expired revision refuses customer view, approve and decline, staff approval, share links and sends; staff may still revise it, and the new revision is not expired. Lists and the Expired stage use the same rule: the earlier of `expires_at` and the marked time.
+- Title and look (0136): a revision freezes the draft's `title` and `appearance` (else the shop default) into its public snapshot; with a look it also freezes `prepared_by`, `issued_on` and `valid_until` and renders with template version 2. These members are omitted when absent, so earlier snapshot hashes are unchanged ([documents](documents.md#title-and-look-0136)).
 - No state returns to `pending`; all other states are terminal. Accepted revisions cannot be revised.
 - Declined revisions refuse approval, are no longer delivery-eligible and cannot be declined again.
 - Cancelling the work revokes all grants and cancels only a pending revision; accepted and declined evidence is kept.
@@ -88,12 +90,16 @@ Staff session, Origin and CSRF; responses carry the same private headers.
 | POST | `/api/sales-work/{id}/quote-revisions/{revision}/share-links` | `sales_document_issue` + `delivery_request` |
 | GET | `/api/sales-work/{id}/quote-links` | `sales_document_read` + `delivery_request` |
 | POST | `/api/sales-work/{id}/quote-grants/{grant}/revoke` | `sales_document_issue` |
+| GET | `/api/sales-work/{id}/quote-revisions` | `sales_document_read` |
+| POST | `/api/sales-work/{id}/mark-expired` | `sales_document_issue` |
 | GET | `/api/sales-work/{id}/quote-revisions/{revision}/deliveries` | `sales_document_read` + `delivery_request` |
 | GET | `/api/sales-work/{id}/quote-revisions/{revision}/deliveries/{delivery}` | `sales_document_read` + `delivery_request` |
 | POST | `/api/sales-work/{id}/quote-revisions/{revision}/artifacts` | `sales_document_read` + `document_export` |
 | GET | `/api/sales-work/{id}/quote-revisions/{revision}/artifacts/{artifact}` | `sales_document_read` + `document_export` |
 | GET | `/api/sales-work/{id}/quote-revisions/{revision}/artifacts/{artifact}/download` | `sales_document_read` + `document_export` |
 
+- Versions list (`GET …/quote-revisions`): every sent revision newest first, `[{revision_number, total, issued_at, line_count, line_summary, state, view_count}]`, read from the frozen snapshots; `total` is the frozen net, `line_summary` the first line's description with "and N more", `state` the revision state or `expired` for a pending revision past its expiry, `view_count` the customer openings of that revision's links.
+- Views (0136): each successful customer quote page load (`GET /api/public/…/quotes/{id}`) adds one to `quote_grant_views` for that link, after the whole link check passes; the logo, PDF, approve and decline requests never count. Counters only advance. The quote history shows one `quote_viewed` event per link at its first opening, with the revision and, after more than one opening, how often and when last.
 - `QuoteRevisionView` = revision fields plus `decline: {declined_at, reason, recipient_email}` when declined. Sales-work summaries expose `quote_state`.
 - `StaffQuoteApprove` and `QuoteRevisionMutation` (revise, revoke): `idempotency_key`, `expected_version`, `revision_id`, `snapshot_hash`, `reason` (trimmed, 1-1000 characters, no control chars). Staff evidence uses consent version `staff-frozen-quote-approval-v1`.
 - A sent quote cannot use legacy keep/refresh acceptance; staff accept the frozen revision or revise and reissue.

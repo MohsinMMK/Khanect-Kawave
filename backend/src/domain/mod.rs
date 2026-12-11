@@ -27,6 +27,7 @@ pub mod day_lists;
 pub mod devices;
 pub mod dining_tables;
 pub mod document_activity;
+pub mod document_appearance;
 pub mod document_corrections;
 pub mod document_settings;
 pub mod fulfillment;

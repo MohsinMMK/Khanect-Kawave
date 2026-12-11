@@ -135,7 +135,7 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (124 files, latest `0135_hotel.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0025_housekeeping_job.sql`).
+- `backend/migrations/` holds business migrations (125 files, latest `0136_document_figures_and_look.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0025_housekeeping_job.sql`).
 - **Next free business number: 0138** (0136 reserved by BE-A, 0137 by BE-B). Next free control number: 0026.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - A change that adds a business or control migration also adds a saved shop at the production release, so the [upgrade tests](development.md#upgrade-tests) prove the new migration on a shop with records. An edited applied migration fails those tests.

@@ -49,6 +49,9 @@ pub struct DocumentSettingsPatch {
     pub document_template_default: Option<String>,
     #[serde(default)]
     pub document_paper_default: Option<String>,
+    /// Look new invoices and quotes start with (0136); `null` clears it.
+    #[serde(default, deserialize_with = "present")]
+    pub appearance_default: Option<Option<crate::domain::document_appearance::DocumentAppearance>>,
 }
 
 /// Distinguishes an explicit JSON `null` (Some(None)) from an omitted field.
@@ -198,6 +201,7 @@ pub async fn patch_document_settings(
             "document_paper_default",
             patch.document_paper_default.is_some(),
         ),
+        ("appearance_default", patch.appearance_default.is_some()),
     ]
     .into_iter()
     .filter_map(|(name, present)| present.then_some(name))
@@ -276,13 +280,17 @@ pub async fn patch_document_settings(
             "Choose a valid document layout and paper size.",
         ));
     }
+    let appearance_default = match patch.appearance_default {
+        Some(value) => crate::domain::document_appearance::normalized_appearance(value)?,
+        None => current.appearance_default,
+    };
     sqlx::query(
         "UPDATE shop_settings SET
             quote_validity_days = $1, invoice_default_notes = $2, quote_default_terms = $3,
             payment_details_text = $4, receipt_footer_text = $5, return_policy_text = $6,
             receipt_shows_reference_notes = $7, invoice_number_prefix = $8,
             quote_number_prefix = $9, document_template_default = $10,
-            document_paper_default = $11,
+            document_paper_default = $11, document_appearance_default = $13,
             configuration_version = configuration_version + 1,
             updated_at = clock_timestamp(), updated_by_user_id = $12
          WHERE id = 1",
@@ -299,6 +307,7 @@ pub async fn patch_document_settings(
     .bind(&template)
     .bind(&paper)
     .bind(actor_id)
+    .bind(appearance_default.map(sqlx::types::Json))
     .execute(&mut *tx)
     .await?;
     // Field names and prefixes only; long customer-visible text stays in the row.
