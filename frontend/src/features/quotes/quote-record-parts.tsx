@@ -30,9 +30,9 @@ import { fetchQuoteActivity, fetchSettings } from "@/lib/api"
 import { formatShopPostedOn } from "@/lib/posted-on"
 import type { QuoteRevision } from "@/lib/quote-approval"
 import { keys } from "@/lib/query-keys"
-import { businessQueryKey } from "@/lib/session-runtime"
 import type { SalesWorkItem, SalesWorkSummary } from "@/lib/types"
 import { QuoteDeliveryHistory } from "./quote-delivery-history"
+import { quoteActivityQueryKey } from "./quote-record-api"
 import { kindLabel } from "./quote-lines"
 import { QuoteRevisionPaper } from "./quote-revision-paper"
 import { QuoteLinesTable } from "./quote-row-details"
@@ -45,11 +45,6 @@ import type { QuoteRecordActions } from "./use-quote-record-actions"
  */
 
 type QuoteSection = "details" | "preview" | "items" | "activity"
-
-/** Under the work item's key, so its refreshes also refresh the activity. */
-function quoteActivityQueryKey(workId: string) {
-  return businessQueryKey(["sales-work", workId, "activity"] as const)
-}
 
 /** Where staff choose between saved and current prices for this record. */
 function priceChoiceHint(work: SalesWorkItem, sentRevision: boolean): string {
@@ -400,20 +395,26 @@ export function QuoteSections({
  * The customer's paper: the frozen revision when one exists, otherwise the
  * saved lines, marked as not a saved version.
  */
-function QuotePreview({
+export function QuotePreview({
   work,
   actions,
+  canvas = false,
 }: {
   work: SalesWorkItem
   actions: QuoteRecordActions
+  /** The quote page's dotted canvas with zoom. */
+  canvas?: boolean
 }) {
+  const look = canvas
+    ? ({ canvas: "dots", zoomable: true } as const)
+    : ({ canvas: "plain", zoomable: false } as const)
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
   const { revision, quote } = actions
   if (revision.read.status === "pending")
     return <LoadingBlock label="Loading quote" />
   if (quote)
     return (
-      <PaperPreview label="Quote">
+      <PaperPreview label="Quote" {...look}>
         <QuoteRevisionPaper quote={quote} />
       </PaperPreview>
     )
@@ -429,7 +430,7 @@ function QuotePreview({
       <p className="text-sm text-muted-foreground">
         Not a saved version. The paper shows the saved items.
       </p>
-      <PaperPreview label={`${kindLabel(work.kind)} preview`}>
+      <PaperPreview label={`${kindLabel(work.kind)} preview`} {...look}>
         <DraftDocumentPaper
           kind="quotation"
           title={kindLabel(work.kind)}
@@ -460,12 +461,15 @@ function QuotePreview({
 }
 
 /** The record's history, then the emails sent of the current version. */
-function QuoteActivity({
+export function QuoteActivity({
   work,
   actions,
+  timeline = "icons",
 }: {
   work: SalesWorkItem
   actions: QuoteRecordActions
+  /** "dots" on the quote page's History tab. */
+  timeline?: "icons" | "dots"
 }) {
   const quote = actions.quote
   return (
@@ -474,6 +478,7 @@ function QuoteActivity({
         <ActivityTimeline
           queryKey={quoteActivityQueryKey(work.id)}
           queryFn={(signal) => fetchQuoteActivity(work.id, signal)}
+          variant={timeline}
         />
       )}
       {quote && actions.caps.send ? (

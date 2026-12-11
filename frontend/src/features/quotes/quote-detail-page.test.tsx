@@ -302,7 +302,7 @@ describe("Quote record page", () => {
     ).toBeInTheDocument()
     await user.keyboard("{Escape}")
     expect(stub.itemReads()).toBe(1)
-    await user.click(screen.getByRole("tab", { name: /^Items/ }))
+    // A quotation's page lists its items under Details, beside the paper.
     expect(screen.getByText("Only 0.0000 available")).toBeInTheDocument()
     await user.click(
       screen.getByRole("button", { name: "Check current prices and stock" })
@@ -918,12 +918,12 @@ describe("Quote record page", () => {
         expect(router.state.location.search).not.toHaveProperty("done")
       )
       expect(screen.queryByText("Quote sent")).not.toBeInTheDocument()
-      // The status property shows the decline; the details repeat it.
+      // The panel's status shows the decline; the details repeat it.
       expect(
         within(
-          screen.getByRole("list", { name: "Quote properties" })
-        ).getByText("Declined")
-      ).toBeInTheDocument()
+          screen.getByRole("complementary", { name: "Quote details" })
+        ).getAllByText("Declined").length
+      ).toBeGreaterThan(0)
       expect(
         screen.getByText("Found a better price elsewhere")
       ).toBeInTheDocument()
@@ -968,6 +968,94 @@ describe("Quote record page", () => {
       expect(
         within(details).getByText("Call before delivery")
       ).toBeInTheDocument()
+    })
+
+    it("lists versions, says when the customer viewed it, reads Remind after an email and marks it expired", async () => {
+      authMock.user = detailedUser
+      const valid = { ...revision(), expires_at: "2099-10-30T20:00:00Z" }
+      const { posts } = stubRecord(plannedSale(), (url, init) => {
+        if (url.endsWith("/quote-revision")) return json(valid)
+        if (url.endsWith("/quote-revisions"))
+          return json([
+            {
+              revision_number: 1,
+              total: "20.00",
+              issued_at: "2026-10-01T10:00:00Z",
+              line_count: 1,
+              line_summary: "1 item · USB-C Cable",
+              state: "pending",
+              view_count: 2,
+            },
+          ])
+        if (url.endsWith("/activity"))
+          return json([
+            { at: "2026-10-01T10:00:00Z", kind: "emailed", label: "Emailed" },
+            {
+              at: "2026-10-02T10:00:00Z",
+              kind: "public_link_viewed",
+              label: "Viewed",
+            },
+          ])
+        if (url.endsWith("/mark-expired") && init?.method === "POST")
+          return json({})
+        return null
+      })
+      renderQuotes("/quotes/work-1")
+      const user = userEvent.setup()
+      const panel = await screen.findByRole("complementary", {
+        name: "Quote details",
+      })
+      expect(
+        await within(panel).findByRole("button", { name: "Remind" })
+      ).toBeEnabled()
+      expect(
+        await screen.findByText(/^Viewed by the customer .*Make a new version/)
+      ).toBeInTheDocument()
+      const versions = await within(panel).findByRole("region", {
+        name: "Versions",
+      })
+      expect(within(versions).getByText("1 item · USB-C Cable")).toBeVisible()
+      await user.click(
+        within(panel).getByRole("button", { name: "Mark expired" })
+      )
+      const confirm = await screen.findByRole("alertdialog", {
+        name: "Mark QT-000001 expired?",
+      })
+      await user.click(
+        within(confirm).getByRole("button", { name: "Mark expired" })
+      )
+      await waitFor(() =>
+        expect(
+          posts().some((post) => post.url.endsWith("/work-1/mark-expired"))
+        ).toBe(true)
+      )
+    })
+
+    it("hides versions and Mark expired when the server does not list versions", async () => {
+      authMock.user = detailedUser
+      const valid = { ...revision(), expires_at: "2099-10-30T20:00:00Z" }
+      stubRecord(plannedSale(), (url) => {
+        if (url.endsWith("/quote-revision")) return json(valid)
+        if (url.endsWith("/quote-revisions"))
+          return json({ error: { code: "not_found", message: "No" } }, 404)
+        return null
+      })
+      renderQuotes("/quotes/work-1")
+      const panel = await screen.findByRole("complementary", {
+        name: "Quote details",
+      })
+      expect(
+        await within(panel).findByRole("button", {
+          name: "Send approval link",
+        })
+      ).toBeEnabled()
+      expect(
+        within(panel).queryByRole("region", { name: "Versions" })
+      ).toBeNull()
+      expect(
+        within(panel).queryByRole("button", { name: "Mark expired" })
+      ).toBeNull()
+      expect(screen.queryByText(/^Viewed by the customer/)).toBeNull()
     })
 
     it("records detailed acceptance with a reason", async () => {

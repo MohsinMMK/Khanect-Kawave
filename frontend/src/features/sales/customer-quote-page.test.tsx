@@ -185,7 +185,9 @@ function renderCustomerQuote() {
 }
 
 async function openDecline(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "Decline" }))
+  await user.click(
+    (await screen.findAllByRole("button", { name: "Decline" }))[0]
+  )
   return screen.findByRole("dialog", { name: "Decline this quote?" })
 }
 
@@ -207,6 +209,45 @@ describe("CustomerQuotePage", () => {
     await screen.findByText("USB-C Cable")
     expect(calls.some((call) => call.url.endsWith("/logo"))).toBe(false)
     expect(screen.queryByText("Payment details")).toBeNull()
+  })
+
+  it("sums the quote up in a band whose Approve moves to the form, and draws its own look", async () => {
+    const user = userEvent.setup()
+    stubPublicQuote()
+    renderCustomerQuote()
+    const band = await screen.findByRole("region", { name: "Quote summary" })
+    expect(within(band).getByText(/sent you a/)).toBeInTheDocument()
+    expect(within(band).getByText(/QAR\s?20\.00/)).toBeInTheDocument()
+    expect(within(band).getByText(/valid until/)).toBeInTheDocument()
+    await user.click(within(band).getByRole("button", { name: "Approve" }))
+    expect(screen.getByLabelText("Your name")).toHaveFocus()
+    // No look frozen: the original snapshot view, not the v2 paper.
+    expect(document.querySelector(".doc-paper")).toBeNull()
+    cleanup()
+
+    stubPublicQuote({
+      quotes: [
+        customerQuote({
+          appearance: {
+            layout: "classic",
+            accent: "#0e7490",
+            spacing: "roomy",
+            show_logo: true,
+            show_line_details: true,
+            show_discount: true,
+            show_terms: true,
+          },
+        }),
+      ],
+    })
+    renderCustomerQuote()
+    await screen.findByRole("region", { name: "Quote summary" })
+    await waitFor(() =>
+      expect(
+        document.querySelector('.doc-paper[data-template="2"]')
+      ).not.toBeNull()
+    )
+    expect(screen.getByText("Accepted by")).toBeInTheDocument()
   })
 
   it("shows a shared view link without accept or decline", async () => {
@@ -341,7 +382,8 @@ describe("CustomerQuotePage", () => {
         /This approval is for maya@example.test and quote version 3/
       )
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Decline" })).toBeEnabled()
+    for (const button of screen.getAllByRole("button", { name: "Decline" }))
+      expect(button).toBeEnabled()
   })
 
   it("retires the link when the server reports it unavailable and shows a declined quote without controls", async () => {
