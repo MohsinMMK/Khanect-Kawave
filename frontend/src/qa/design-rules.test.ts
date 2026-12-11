@@ -492,6 +492,12 @@ const NATIVE_EXCEPTIONS: readonly {
     reason: "Printed document lines, styled by the paper's own stylesheet.",
   },
   {
+    file: "features/sales-documents/look-paper.tsx",
+    control: "table",
+    reason:
+      "Printed document lines of template v2, styled by look-paper.css like the PDF.",
+  },
+  {
     file: "features/sell/sell-item-card.tsx",
     control: "button",
     reason:
