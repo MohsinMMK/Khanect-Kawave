@@ -70,7 +70,7 @@ export function LineCardTile({
       {badge ? (
         <span
           aria-hidden="true"
-          className="absolute -end-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-foreground px-1.5 text-xs font-semibold text-background tabular-nums"
+          className="absolute -end-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-foreground px-1.5 text-xs font-medium text-background tabular-nums"
         >
           {badge}
         </span>

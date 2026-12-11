@@ -109,7 +109,7 @@ export function SellCartBar({
       <div aria-live="polite" className="flex flex-col gap-1">
         <div className="flex items-baseline justify-between gap-3 px-1">
           <span className="text-sm text-muted-foreground">Subtotal</span>
-          <AmountFigure className="shrink-0 font-semibold">
+          <AmountFigure className="shrink-0">
             {draftGross ? <MoneyText value={draftGross} /> : "—"}
           </AmountFigure>
         </div>

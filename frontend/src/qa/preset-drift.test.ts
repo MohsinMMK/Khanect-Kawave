@@ -83,7 +83,6 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "buttonVariants: sm:text-base",
       "buttonVariants: sm:text-sm",
       "buttonVariants: sm:text-xs",
-      "buttonVariants: text-lg",
     ],
     reason:
       "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm, plus the app's named variants",
