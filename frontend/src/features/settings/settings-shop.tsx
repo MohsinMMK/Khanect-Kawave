@@ -33,6 +33,7 @@ import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
 import { useReportSettingsDirty } from "./settings-dirty"
 import { SHOP_NAME_MESSAGES, shopNameError } from "./settings-model"
 import { ShopLogoRow } from "./shop-logo-card"
+import { ShopMoneyGroup } from "./shop-money-group"
 
 export type ProfileFieldKey =
   | "shop_name"
@@ -408,7 +409,7 @@ export function ShopProfile({
         onSubmit={(event) => void submit(event)}
         className="flex min-w-0 flex-col gap-6"
       >
-        <SettingsGroup title={t("settings.shop.identity.legend")} hideTitle>
+        <SettingsGroup title={t("settings.shop.identity.legend")}>
           <ShopLogoRow
             settings={saved}
             canEdit={canEdit}
@@ -502,6 +503,7 @@ export function ShopProfile({
             {registrationRow("tax_number", "settings.shop.registration.tax")}
           </SettingsFieldPair>
         </SettingsGroup>
+        <ShopMoneyGroup settings={saved} />
       </form>
       <p
         ref={noticeRef}

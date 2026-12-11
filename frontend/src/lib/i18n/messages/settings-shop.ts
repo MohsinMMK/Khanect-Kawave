@@ -23,6 +23,9 @@ export const settingsShopEn = {
   "settings.shop.tryAgain": "Try again",
   "settings.shop.formLabel": "Shop profile",
   "settings.shop.identity.legend": "Shop details",
+  "settings.shop.money.title": "Money",
+  "settings.shop.money.country": "Country and currency",
+  "settings.shop.money.countryHelp": "Set when the shop was made.",
   "settings.shop.savedToast": "Shop profile saved",
   "settings.shop.savedReceipt":
     "Shop profile saved. New invoices, quotes and receipts will show these details.",

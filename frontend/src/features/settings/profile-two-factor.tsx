@@ -105,9 +105,7 @@ export function ProfileTwoFactor() {
             label={t("settings.twoFactor.switch")}
             description={
               enabled
-                ? t("settings.twoFactor.onHelp", {
-                    count: status.data.recovery_codes_left,
-                  })
+                ? t("settings.twoFactor.onShort")
                 : t("settings.twoFactor.offHelp")
             }
           >
@@ -122,15 +120,25 @@ export function ProfileTwoFactor() {
             )}
           </SettingsRow>
           {enabled ? (
-            <div>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setDialog("regenerate")}
-              >
-                {t("settings.twoFactor.newCodes")}
-              </Button>
-            </div>
+            <SettingsRow
+              inline
+              label={t("settings.twoFactor.recoveryCodes")}
+              description={t("settings.twoFactor.onHelp", {
+                count: status.data.recovery_codes_left,
+              })}
+            >
+              {(control) => (
+                <Button
+                  {...control}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setDialog("regenerate")}
+                >
+                  {t("settings.twoFactor.newCodes")}
+                </Button>
+              )}
+            </SettingsRow>
           ) : null}
         </>
       )}

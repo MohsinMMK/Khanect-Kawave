@@ -167,7 +167,7 @@ export function SessionsGroup<Data>({
         others.length ? (
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             disabled={busy !== null}
             aria-busy={busy === "others" || undefined}
             onClick={() => void signOut(others, "others")}

@@ -63,6 +63,7 @@ export const settingsProfileAr: Record<keyof typeof settingsProfileEn, string> =
     "settings.twoFactor.switch": "اطلب رمزاً عند تسجيل الدخول",
     "settings.twoFactor.offHelp": "تسجيل الدخول عبر Google لا يطلب رمزاً.",
     "settings.twoFactor.onHelp": "تبقّى {count} من رموز الاسترداد.",
+    "settings.twoFactor.onShort": "رمز من تطبيق في كل مرة تسجّل فيها الدخول.",
     "settings.twoFactor.loading": "جارٍ تحميل التحقق بخطوتين",
     "settings.twoFactor.unavailable": "تعذّر تحميل التحقق بخطوتين",
     "settings.twoFactor.failed": "لم ينجح ذلك. حاول مرة أخرى.",
