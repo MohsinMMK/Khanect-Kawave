@@ -2,6 +2,12 @@ import { translate, type MessageKey, type Translate } from "@/lib/i18n/i18n"
 import { characterCount } from "@/lib/profile-api"
 import type { DocumentSettingsPatch, ShopSettings } from "@/lib/types"
 
+import {
+  sameDocumentLook,
+  settingsDocumentLook,
+  type DocumentLook,
+} from "./document-settings-look"
+
 /** English wording when no interface translator is passed (tests, defaults). */
 const englishT: Translate = (key, values) => translate("en", key, values)
 
@@ -39,6 +45,13 @@ export type DocumentSettingsDraft = {
   quote_number_prefix: string
   document_template_default: DocumentTemplateDefault
   document_paper_default: DocumentPaperDefault
+  /** The shop's default document look; null on a server without it. */
+  appearance_default: DocumentLook | null
+}
+
+/** The patch, with the default look when the server takes it. */
+export type DocumentSettingsLookPatch = DocumentSettingsPatch & {
+  appearance_default?: DocumentLook
 }
 
 export type DocumentSettingsErrors = Partial<
@@ -61,6 +74,7 @@ export function documentSettingsDraft(
     quote_number_prefix: settings.quote_number_prefix ?? "",
     document_template_default: settings.document_template_default ?? "detailed",
     document_paper_default: settings.document_paper_default ?? "a4",
+    appearance_default: settingsDocumentLook(settings),
   }
 }
 
@@ -164,8 +178,8 @@ export function documentSettingsPatch(
   draft: DocumentSettingsDraft,
   saved: ShopSettings,
   expectedVersion: number
-): DocumentSettingsPatch {
-  const patch: DocumentSettingsPatch = { expected_version: expectedVersion }
+): DocumentSettingsLookPatch {
+  const patch: DocumentSettingsLookPatch = { expected_version: expectedVersion }
   const days = draft.quote_validity_days.trim()
   const nextDays = days ? Number(days) : null
   if (nextDays !== (saved.quote_validity_days ?? null))
@@ -195,6 +209,14 @@ export function documentSettingsPatch(
     patch.document_template_default = draft.document_template_default
   if (draft.document_paper_default !== (saved.document_paper_default ?? "a4"))
     patch.document_paper_default = draft.document_paper_default
+  // Sent whole, and only when the server keeps a look at all.
+  const savedLook = settingsDocumentLook(saved)
+  if (
+    draft.appearance_default &&
+    savedLook &&
+    !sameDocumentLook(draft.appearance_default, savedLook)
+  )
+    patch.appearance_default = draft.appearance_default
   return patch
 }
 
@@ -216,7 +238,12 @@ export function rebaseDocumentSettingsDraft(
     const untouched =
       typeof mine === "string" && typeof before === "string"
         ? mine.trim() === before.trim()
-        : mine === before
+        : key === "appearance_default"
+          ? sameDocumentLook(
+              mine as DocumentLook | null,
+              before as DocumentLook | null
+            )
+          : mine === before
     if (untouched) Object.assign(next, { [key]: latest[key] })
   }
   return next

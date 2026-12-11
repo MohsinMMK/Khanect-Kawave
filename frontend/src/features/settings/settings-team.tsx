@@ -75,6 +75,8 @@ import {
   SettingsPermissionNotice,
   SuccessMessage,
 } from "./settings-chrome"
+import { TeamJobsList } from "./settings-team-jobs"
+import { countJobs } from "./settings-team-jobs-model"
 import {
   errorMessage,
   passwordError,
@@ -144,6 +146,7 @@ export function TeamSection({
   onTaskStateChange,
   createRequested = false,
   onCreateHandled,
+  onOpenRoles,
 }: {
   canManage: boolean
   currentRole?: Role
@@ -153,6 +156,8 @@ export function TeamSection({
   /** Opens Add team member on arrival (the sidebar's Add team member). */
   createRequested?: boolean
   onCreateHandled?: () => void
+  /** Opens Roles & permissions from a job row. */
+  onOpenRoles?: () => void
 }) {
   const t = useT()
   const queryClient = useQueryClient()
@@ -436,6 +441,15 @@ export function TeamSection({
               </SettingsList>
             </QueryGate>
           </TeamListSection>
+          {users.data ? (
+            <TeamJobsList
+              counts={countJobs(
+                users.data.filter((row) => row.is_active),
+                (row) => jobOf(row)
+              )}
+              onOpenRoles={onOpenRoles}
+            />
+          ) : null}
           {permissionsUser ? (
             <StaffPermissionsSheet
               key={permissionsSession}

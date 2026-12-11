@@ -8,8 +8,6 @@ export const settingsDeviceEn = {
 
   // Appearance
   "settings.appearance.resetDefaults": "Reset defaults",
-  "settings.appearance.sidebarItems": "Sidebar items",
-  "settings.appearance.resetSidebar": "Reset sidebar",
   "settings.appearance.storageUnavailable": "Device storage is unavailable",
   "settings.appearance.storageUnavailableHelp":
     "Changes apply now but are lost when you close the page.",
@@ -17,11 +15,29 @@ export const settingsDeviceEn = {
   "settings.appearance.theme.light": "Light",
   "settings.appearance.theme.dark": "Dark",
   "settings.appearance.theme.system": "System",
-  "settings.appearance.density": "Compact lists and tables",
-  "settings.appearance.densityHelp": "Fit more rows on screen.",
-  "settings.appearance.textSize": "Larger text",
-  "settings.appearance.textSizeHelp":
-    "Bigger interface text; layouts still fit the screen.",
+  "settings.appearance.themeHelp": "Follows your device when set to System.",
+  "settings.appearance.look": "Look",
+  "settings.appearance.formats": "Formats",
+  "settings.appearance.accent": "Accent",
+  "settings.appearance.accentHelp": "Buttons, links and charts.",
+  "settings.appearance.accent.cyan": "Cyan",
+  "settings.appearance.accent.blue": "Blue",
+  "settings.appearance.accent.violet": "Violet",
+  "settings.appearance.accent.green": "Green",
+  "settings.appearance.accent.orange": "Orange",
+  "settings.appearance.accent.rose": "Rose",
+  "settings.appearance.preview.title": "Quote KW-QT-00012 approved",
+  "settings.appearance.preview.line": "Al Noor Trading · QAR 4,899",
+  "settings.appearance.preview.primary": "Make invoice",
+  "settings.appearance.preview.later": "Later",
+  "settings.appearance.preview.chart": "Collected",
+  "settings.appearance.textSize.default": "Default",
+  "settings.appearance.textSize.larger": "Large",
+  "settings.appearance.density.roomy": "Roomy",
+  "settings.appearance.density.compact": "Compact",
+  "settings.appearance.density": "Density",
+  "settings.appearance.densityHelp": "Compact fits more rows on screen.",
+  "settings.appearance.textSize": "Text size",
   "settings.appearance.motion": "Reduce motion",
   "settings.appearance.motionHelp":
     "Turns off animations. When off, your device decides.",
@@ -171,6 +187,10 @@ export const settingsDeviceEn = {
   "settings.capabilities.shopTypeHelp":
     "Choosing a type sets its usual features. Saved changes stay.",
   "settings.capabilities.features": "Features",
+  "settings.capabilities.group.selling": "Selling",
+  "settings.capabilities.group.devices": "Phones and devices",
+  "settings.capabilities.lockedOn": "On for {type}",
+  "settings.capabilities.lockedOff": "Off for {type}",
   "settings.starter.title": "Ready to start",
   "settings.starter.help":
     "Added when setup finishes. Turn off what you don’t want.",
@@ -212,7 +232,6 @@ export const settingsDeviceEn = {
 
   // Settings rows (12 Oct 2026): group names and save-bar errors for the
   // pages in this catalog, Warranty and Locations included.
-  "settings.appearance.group": "Display",
   "settings.devices.scannerGroup": "Barcode scanner",
   "settings.devices.printerGroup": "Label printer",
   "settings.system.aboutGroup": "About this shop",

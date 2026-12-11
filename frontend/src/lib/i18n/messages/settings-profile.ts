@@ -65,6 +65,7 @@ export const settingsProfileEn = {
   "settings.twoFactor.switch": "Ask for a code when I sign in",
   "settings.twoFactor.offHelp": "Signing in with Google never asks for a code.",
   "settings.twoFactor.onHelp": "{count} recovery codes left.",
+  "settings.twoFactor.onShort": "A code from an app each time you sign in.",
   "settings.twoFactor.loading": "Loading two-factor sign-in",
   "settings.twoFactor.unavailable": "Two-factor sign-in could not be loaded",
   "settings.twoFactor.failed": "That did not work. Try again.",

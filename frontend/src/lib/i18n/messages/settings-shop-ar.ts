@@ -24,6 +24,9 @@ export const settingsShopAr: Record<keyof typeof settingsShopEn, string> = {
   "settings.shop.tryAgain": "إعادة المحاولة",
   "settings.shop.formLabel": "ملف المتجر",
   "settings.shop.identity.legend": "بيانات المتجر",
+  "settings.shop.money.title": "المال",
+  "settings.shop.money.country": "الدولة والعملة",
+  "settings.shop.money.countryHelp": "حُدّدت عند إنشاء المتجر.",
   "settings.shop.savedToast": "تم حفظ ملف المتجر",
   "settings.shop.savedReceipt":
     "تم حفظ ملف المتجر. ستعرض الفواتير وعروض الأسعار والإيصالات الجديدة هذه البيانات.",

@@ -31,7 +31,12 @@ describe("appearance preference storage", () => {
     }
 
     expect(readAppearancePreferences(storage)).toEqual({
-      preferences: { ...stored, sidebarWidth: 20, sellView: "gallery" },
+      preferences: {
+        ...stored,
+        accent: "cyan",
+        sidebarWidth: 20,
+        sellView: "gallery",
+      },
       storageAvailable: true,
     })
 
@@ -51,6 +56,7 @@ describe("appearance preference storage", () => {
     expect(readAppearancePreferences(legacyStorage)).toEqual({
       preferences: {
         theme: "dark",
+        accent: "cyan",
         language: "en",
         density: "compact",
         textSize: "larger",
@@ -74,6 +80,7 @@ describe("appearance preference storage", () => {
       }).preferences
     ).toEqual({
       ...stored,
+      accent: "cyan",
       weekStart: "sunday",
       clock: "24h",
       sidebarWidth: 20,
@@ -91,6 +98,26 @@ describe("appearance preference storage", () => {
       }).preferences
     expect(read("list").sellView).toBe("list")
     expect(read("tiles")).toEqual(DEFAULT_APPEARANCE_PREFERENCES)
+  })
+
+  it("remembers an accent, and turns an unknown one into cyan without losing the rest", () => {
+    const read = (accent: unknown) =>
+      readAppearancePreferences({
+        getItem: (key: string) =>
+          key === APPEARANCE_STORAGE_KEY
+            ? JSON.stringify({
+                ...DEFAULT_APPEARANCE_PREFERENCES,
+                theme: "dark",
+                accent,
+              })
+            : null,
+      }).preferences
+    expect(read("violet").accent).toBe("violet")
+    expect(read("teal")).toEqual({
+      ...DEFAULT_APPEARANCE_PREFERENCES,
+      theme: "dark",
+    })
+    expect(read(undefined).theme).toBe("dark")
   })
 
   it("keeps a dragged sidebar width inside its range", () => {

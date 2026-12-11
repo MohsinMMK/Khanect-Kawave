@@ -106,7 +106,7 @@ async function setup(canEdit = true, initial: ShopSettings = settings) {
       <ShopSection settings={initial} canEdit={canEdit} />
     </QueryClientProvider>
   )
-  await screen.findByRole("heading", { name: "Shop profile", level: 1 })
+  await screen.findByRole("heading", { name: "General", level: 1 })
   return { client, router, user: userEvent.setup() }
 }
 

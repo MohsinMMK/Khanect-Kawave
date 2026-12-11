@@ -60,6 +60,7 @@ import {
   DocumentSettingsPreview,
   type PreviewDocumentKind,
 } from "./document-settings-preview"
+import { DocumentLookRows } from "./document-settings-look-rows"
 import { sampleDocumentSource } from "./sample-documents"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
 import { useReportSettingsDirty } from "./settings-dirty"
@@ -489,6 +490,14 @@ export function DocumentSettingsSection({
             </ToggleGroup>
           )}
         </SettingsRow>
+        {draft.appearance_default ? (
+          <DocumentLookRows
+            look={draft.appearance_default}
+            disabled={frozen}
+            error={serverErrors.appearance_default}
+            onChange={(look) => update("appearance_default", look)}
+          />
+        ) : null}
       </SettingsGroup>
 
       <SettingsGroup title={t("settings.documents.quotes.legend")}>

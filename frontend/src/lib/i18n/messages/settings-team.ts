@@ -109,6 +109,22 @@ export const settingsTeamEn = {
   "settings.team.business.unavailable": "Team is unavailable",
   "settings.team.business.membersList": "Staff",
   "settings.team.business.noStaff": "No staff were returned.",
+  "settings.team.business.summary":
+    "{people} people · {waiting} waiting to accept. Each person’s job sets what they can do.",
+  "settings.team.business.members": "Members",
+  "settings.team.business.show": "Show",
+  "settings.team.business.show.all": "All",
+  "settings.team.business.show.active": "Active",
+  "settings.team.business.show.invited": "Invited",
+  "settings.team.business.invited": "Invited",
+  "settings.team.business.searchLabel": "Search people",
+  "settings.team.business.searchPlaceholder": "Search people",
+  "settings.team.business.noMatch": "No one matches this search.",
+  "settings.team.business.noInvites": "No invitations are waiting.",
+  "settings.team.jobs.title": "Jobs",
+  "settings.team.jobs.help":
+    "What each job can do. Change the details in Roles & permissions.",
+  "settings.team.jobs.open": "{job}, {count} people. Open Roles & permissions",
   "settings.team.business.seats": "{used} of {allowed} people",
   "settings.team.business.seatsFull":
     "{used} of {allowed} people. Contact Kawave for more.",

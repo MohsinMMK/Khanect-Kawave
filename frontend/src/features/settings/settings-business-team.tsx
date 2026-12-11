@@ -24,7 +24,13 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { AccountPasswordInput } from "@/components/account-fields"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
-import { SettingsList, SettingsListItem } from "@/components/settings-rows"
+import { SearchField } from "@/components/search-field"
+import {
+  SettingsGroup,
+  SettingsList,
+  SettingsListItem,
+} from "@/components/settings-rows"
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -62,6 +68,8 @@ import type { Job } from "@/lib/types"
 import { useShop } from "@/lib/business-type"
 import { isRecord } from "@/lib/utils"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
+import { TeamJobsList } from "./settings-team-jobs"
+import { countJobs } from "./settings-team-jobs-model"
 import {
   PersonAvatar,
   PersonSummary,
@@ -69,7 +77,6 @@ import {
   RolesSheet,
   StaffPermissionsSheet,
   TeamDiscardDialog,
-  TeamListSection,
   TeamTaskSheet,
 } from "./staff-permissions-sheet"
 import { type PermissionTarget, type TeamTaskState } from "./team-access"
@@ -230,6 +237,7 @@ export function BusinessTeamSection({
   onTaskStateChange,
   createRequested = false,
   onCreateHandled,
+  onOpenRoles,
 }: {
   businessId: string
   staffId: string
@@ -239,6 +247,8 @@ export function BusinessTeamSection({
   /** Opens the invite once the team loads (the sidebar's Add team member). */
   createRequested?: boolean
   onCreateHandled?: () => void
+  /** Opens Roles & permissions from a job row. */
+  onOpenRoles?: () => void
 }) {
   const t = useT()
   const features = useShop({ enabled: canManage }).features
@@ -350,10 +360,34 @@ export function BusinessTeamSection({
     if (isCurrent()) restoreFocus()
   }
 
+  const [show, setShow] = useState<TeamShow>("all")
+  const [search, setSearch] = useState("")
   const members = team.data?.members ?? []
   const waiting = (team.data?.invitations ?? []).filter(
     (invitation) => invitation.status === "pending"
   )
+  const activeMembers = members.filter((member) => member.status === "active")
+  const query = search.trim().toLocaleLowerCase()
+  const matches = (...words: string[]) =>
+    !query || words.some((word) => word.toLocaleLowerCase().includes(query))
+  const shownMembers =
+    show === "invited"
+      ? []
+      : (show === "active" ? activeMembers : members).filter((member) =>
+          matches(member.display_name, member.email)
+        )
+  const shownInvitations =
+    show === "active"
+      ? []
+      : waiting.filter((invitation) => matches(invitation.email))
+  const nothingShown =
+    shownMembers.length === 0 && shownInvitations.length === 0
+  const headerLine = team.data
+    ? t("settings.team.business.summary", {
+        people: String(members.length),
+        waiting: String(waiting.length),
+      })
+    : undefined
 
   return (
     <section
@@ -364,6 +398,7 @@ export function BusinessTeamSection({
         section="team"
         id="business-team-heading"
         title={t("settings.section.team")}
+        description={headerLine}
         moreActions={[
           ...(canManage
             ? [
@@ -416,55 +451,83 @@ export function BusinessTeamSection({
           >
             {team.data ? (
               <>
-                <TeamListSection
-                  id="business-team-staff"
-                  title={t("settings.team.list.staff")}
-                  hideTitle
-                >
+                <SettingsGroup title={t("settings.team.business.members")}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <Tabs
+                      value={show}
+                      onValueChange={(value) => {
+                        if (isTeamShow(value)) setShow(value)
+                      }}
+                    >
+                      <TabsList aria-label={t("settings.team.business.show")}>
+                        {TEAM_SHOWS.map((value) => (
+                          <TabsTab key={value} value={value}>
+                            {t(`settings.team.business.show.${value}`)}
+                            <span className="text-muted-foreground tabular-nums">
+                              {value === "all"
+                                ? members.length + waiting.length
+                                : value === "active"
+                                  ? activeMembers.length
+                                  : waiting.length}
+                            </span>
+                          </TabsTab>
+                        ))}
+                      </TabsList>
+                    </Tabs>
+                    <SearchField
+                      type="search"
+                      className="w-full sm:w-56"
+                      aria-label={t("settings.team.business.searchLabel")}
+                      placeholder={t(
+                        "settings.team.business.searchPlaceholder"
+                      )}
+                      value={search}
+                      onValueChange={setSearch}
+                      clearLabel={t("settings.team.members.clearSearch")}
+                    />
+                  </div>
                   <SettingsList
                     aria-label={t("settings.team.business.membersList")}
                   >
-                    {members.length === 0 ? (
+                    {nothingShown ? (
                       <div
                         role="listitem"
-                        className="py-4 text-sm text-muted-foreground"
+                        className="px-4 py-4 text-sm text-muted-foreground"
                       >
-                        {t("settings.team.business.noStaff")}
+                        {query
+                          ? t("settings.team.business.noMatch")
+                          : show === "invited"
+                            ? t("settings.team.business.noInvites")
+                            : t("settings.team.business.noStaff")}
                       </div>
-                    ) : (
-                      members.map((member) => (
-                        <MemberRow
-                          key={member.identity_id}
-                          member={member}
-                          isSelf={
-                            currentEmail?.toLowerCase() ===
-                            member.email.toLowerCase()
-                          }
-                          disabled={open}
-                          onSelect={openReview}
-                        />
-                      ))
-                    )}
+                    ) : null}
+                    {shownMembers.map((member) => (
+                      <MemberRow
+                        key={member.identity_id}
+                        member={member}
+                        isSelf={
+                          currentEmail?.toLowerCase() ===
+                          member.email.toLowerCase()
+                        }
+                        disabled={open}
+                        onSelect={openReview}
+                      />
+                    ))}
+                    {shownInvitations.map((invitation) => (
+                      <InvitationRow
+                        key={invitation.invitation_id}
+                        invitation={invitation}
+                        disabled={open}
+                        onSelect={openReview}
+                      />
+                    ))}
                   </SettingsList>
                   <PeopleLimit limit={team.data.people_limit} />
-                </TeamListSection>
-                {waiting.length > 0 ? (
-                  <TeamListSection
-                    id="business-team-waiting"
-                    title={t("settings.team.list.waiting")}
-                  >
-                    <SettingsList aria-label={t("settings.team.list.waiting")}>
-                      {waiting.map((invitation) => (
-                        <InvitationRow
-                          key={invitation.invitation_id}
-                          invitation={invitation}
-                          disabled={open}
-                          onSelect={openReview}
-                        />
-                      ))}
-                    </SettingsList>
-                  </TeamListSection>
-                ) : null}
+                </SettingsGroup>
+                <TeamJobsList
+                  counts={countJobs(activeMembers, (member) => jobOf(member))}
+                  onOpenRoles={onOpenRoles}
+                />
               </>
             ) : null}
           </QueryGate>
@@ -530,6 +593,14 @@ export function BusinessTeamSection({
       />
     </section>
   )
+}
+
+/** Team's member tabs: everyone, active people, or invitations waiting. */
+const TEAM_SHOWS = ["all", "active", "invited"] as const
+type TeamShow = (typeof TEAM_SHOWS)[number]
+
+function isTeamShow(value: unknown): value is TeamShow {
+  return TEAM_SHOWS.includes(value as TeamShow)
 }
 
 function RowMenuTrigger({
@@ -750,8 +821,11 @@ function InvitationRow({
     <SettingsListItem
       media={<PersonAvatar name={invitation.email} />}
       title={
-        <span className="block truncate" title={invitation.email}>
-          <bdi dir="ltr">{invitation.email}</bdi>
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate" title={invitation.email}>
+            <bdi dir="ltr">{invitation.email}</bdi>
+          </span>
+          <Badge variant="warning">{t("settings.team.business.invited")}</Badge>
         </span>
       }
       description={t("settings.team.list.invited", {

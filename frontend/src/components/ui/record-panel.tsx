@@ -32,6 +32,11 @@ const recordPanelVariants = cva("min-w-0", {
       row: "px-4 py-3",
       // Sell List row: a 48px photo and one control row inside 8px.
       rowTight: "p-2",
+      // A Settings group's rows (owner decision, 12 Dec 2026): each direct
+      // child is a padded row; a nested list or pair (data-flush) pads its
+      // own rows; an empty live region takes no row.
+      settingsRows:
+        "*:min-w-0 *:px-4 *:py-3 *:empty:hidden [&>[data-flush]]:p-0",
       // Divided field rows (the checkout's panels): the first has no rule.
       fields: "px-4 pb-1 [&>*:first-child]:border-t-0",
       tile: "px-2 py-3 md:px-2 md:py-4",

@@ -9,6 +9,7 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useRef,
   useState,
   type ComponentProps,
   type ComponentType,
@@ -58,9 +59,12 @@ import {
 } from "@/components/ui/tooltip"
 import { usesCommandKey } from "@/features/sales-documents/use-editor-shortcuts"
 import {
+  matchSections,
   SECTION_GROUP_LABELS,
   useSettingsSections,
 } from "@/features/settings/settings-sections"
+import { SearchField } from "@/components/search-field"
+import { useSettingsSearchShortcut } from "@/components/settings-search-shortcut"
 import { useT } from "@/lib/i18n/i18n"
 import {
   PIN_TARGET_PAGE,
@@ -350,8 +354,20 @@ export function AppSidebar({
   ]
   const hasPinnedPages =
     pinnedPanelItems.length > 0 || pinnedGroupItems.length > 0
-  const { groups: settingsGroups, visible: visibleSettingsSections } =
+  const { groups: allSettingsGroups, visible: visibleSettingsSections } =
     useSettingsSections()
+  // Settings panel's Quick search (owner decision, 12 Dec 2026): filters the
+  // pages by name and description as you type.
+  const [settingsQuery, setSettingsQuery] = useState("")
+  const settingsSearchRef = useRef<HTMLInputElement>(null)
+  const settingsGroups = allSettingsGroups
+    .map((group) => ({
+      ...group,
+      sections: matchSections(group.sections, settingsQuery, t),
+    }))
+    .filter((group) => group.sections.length > 0)
+  const settingsSearchShown = shownPanel.id === "settings" && !folded
+  useSettingsSearchShortcut(settingsSearchShown && !isMobile, settingsSearchRef)
   // Profile, first under You for every role.
   const firstSettingsSection = visibleSettingsSections[0]?.value
   const railPanels = visiblePanels.filter((panel) => panel.id !== "settings")
@@ -698,9 +714,36 @@ export function AppSidebar({
               {folded ? null : searchButton}
             </HeaderBand>
             <SidebarHeader size="compact">
-              <SidebarTitle id="sidebar-panel-title" className="sr-only">
+              {/* Settings shows its name and a Quick search over its pages
+                  (owner decision, 12 Dec 2026); other panels keep the name
+                  for screen readers only. */}
+              <SidebarTitle
+                id="sidebar-panel-title"
+                className={
+                  settingsSearchShown ? "px-2 pt-1 text-lg" : "sr-only"
+                }
+              >
                 {t(shownPanel.label)}
               </SidebarTitle>
+              {settingsSearchShown ? (
+                <SearchField
+                  inputRef={settingsSearchRef}
+                  type="search"
+                  value={settingsQuery}
+                  onValueChange={setSettingsQuery}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" && settingsQuery) {
+                      event.preventDefault()
+                      setSettingsQuery("")
+                    }
+                  }}
+                  placeholder={t("settings.quickSearch")}
+                  aria-label={t("settings.quickSearchLabel")}
+                  clearLabel={t("toolbar.clearSearch")}
+                  shortcut={isMobile ? undefined : "/"}
+                  className="mb-1"
+                />
+              ) : null}
               {folded ? (
                 <div className="flex h-11 items-center justify-center">
                   {searchButton}
@@ -778,48 +821,57 @@ export function AppSidebar({
             >
               <nav aria-labelledby="sidebar-panel-title">
                 {shownPanel.id === "settings" ? (
-                  settingsGroups.map((group) => (
-                    <SidebarGroup key={group.name} size="compact">
-                      <PanelGroupLabel>
-                        {t(SECTION_GROUP_LABELS[group.name])}
-                      </PanelGroupLabel>
-                      <SidebarGroupContent>
-                        <SidebarMenu>
-                          {group.sections.map((section) => {
-                            const href = `/settings/${section.value}`
-                            const active = pathname === href
-                            return (
-                              <SidebarMenuItem key={section.value}>
-                                <SidebarMenuButton
-                                  render={
-                                    <Link
-                                      to="/settings/$section"
-                                      params={{ section: section.value }}
+                  settingsGroups.length === 0 ? (
+                    <p
+                      role="status"
+                      className="px-4 py-2 text-sm text-muted-foreground"
+                    >
+                      {t("settings.noMatches", { query: settingsQuery.trim() })}
+                    </p>
+                  ) : (
+                    settingsGroups.map((group) => (
+                      <SidebarGroup key={group.name} size="compact">
+                        <PanelGroupLabel>
+                          {t(SECTION_GROUP_LABELS[group.name])}
+                        </PanelGroupLabel>
+                        <SidebarGroupContent>
+                          <SidebarMenu>
+                            {group.sections.map((section) => {
+                              const href = `/settings/${section.value}`
+                              const active = pathname === href
+                              return (
+                                <SidebarMenuItem key={section.value}>
+                                  <SidebarMenuButton
+                                    render={
+                                      <Link
+                                        to="/settings/$section"
+                                        params={{ section: section.value }}
+                                      />
+                                    }
+                                    size="panel"
+                                    tooltip={{
+                                      children: t(section.label),
+                                      side: "inline-end",
+                                    }}
+                                    isActive={active}
+                                    aria-current={active ? "page" : undefined}
+                                    onClick={closeMobile}
+                                  >
+                                    <HugeiconsIcon
+                                      icon={section.icon}
+                                      strokeWidth={1.8}
+                                      aria-hidden="true"
                                     />
-                                  }
-                                  size="panel"
-                                  tooltip={{
-                                    children: t(section.label),
-                                    side: "inline-end",
-                                  }}
-                                  isActive={active}
-                                  aria-current={active ? "page" : undefined}
-                                  onClick={closeMobile}
-                                >
-                                  <HugeiconsIcon
-                                    icon={section.icon}
-                                    strokeWidth={1.8}
-                                    aria-hidden="true"
-                                  />
-                                  <span>{t(section.label)}</span>
-                                </SidebarMenuButton>
-                              </SidebarMenuItem>
-                            )
-                          })}
-                        </SidebarMenu>
-                      </SidebarGroupContent>
-                    </SidebarGroup>
-                  ))
+                                    <span>{t(section.label)}</span>
+                                  </SidebarMenuButton>
+                                </SidebarMenuItem>
+                              )
+                            })}
+                          </SidebarMenu>
+                        </SidebarGroupContent>
+                      </SidebarGroup>
+                    ))
+                  )
                 ) : (
                   <>
                     {pinnedPanelItems.length > 0 ? (

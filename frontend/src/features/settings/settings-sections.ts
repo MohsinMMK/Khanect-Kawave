@@ -1,22 +1,29 @@
 import {
+  AiMagicIcon,
   BedDoubleIcon,
   CustomerSupportIcon,
-  DatabaseExportIcon,
+  Delete02Icon,
   GridViewIcon,
   Invoice03Icon,
   LockPasswordIcon,
-  Mail01Icon,
   Motorbike01Icon,
+  Notification01Icon,
   PaletteIcon,
   PrinterIcon,
   RestaurantTableIcon,
   Settings01Icon,
   Shield01Icon,
+  SidebarLeftIcon,
   StoreLocation01Icon,
+  Tag01Icon,
   Task01Icon,
+  TextIcon,
   Store01Icon,
+  Upload01Icon,
   UserCircleIcon,
   UserGroupIcon,
+  UserShield01Icon,
+  WorkHistoryIcon,
   WorkflowSquare04Icon,
 } from "@hugeicons/core-free-icons"
 
@@ -28,12 +35,26 @@ import type { MessageKey } from "@/lib/i18n/i18n"
 
 import { settingsSectionVisible, type SettingsSection } from "./settings-model"
 
-/** Settings pages in display order, shared by the sidebar and `/settings`. */
-export type SectionGroupName = "You" | "Shop" | "Help"
+/**
+ * Settings pages in display order, shared by the sidebar and `/settings`.
+ * Groups (owner decision, 12 Dec 2026): You, Shop, Customise, Data, then
+ * Help at the bottom. Ids never change; deep links depend on them.
+ */
+export type SectionGroupName = "You" | "Shop" | "Customise" | "Data" | "Help"
+
+export const SECTION_GROUP_ORDER: readonly SectionGroupName[] = [
+  "You",
+  "Shop",
+  "Customise",
+  "Data",
+  "Help",
+]
 
 export type SectionOption = {
   value: SettingsSection
   label: MessageKey
+  /** The one line under the page title, also matched by Quick search. */
+  description: MessageKey
   group: SectionGroupName
   icon: typeof Store01Icon
 }
@@ -41,132 +62,86 @@ export type SectionOption = {
 export const SECTION_GROUP_LABELS: Record<SectionGroupName, MessageKey> = {
   You: "settings.group.you",
   Shop: "settings.group.shop",
+  Customise: "settings.group.customise",
+  Data: "settings.group.data",
   Help: "settings.group.help",
 }
 
+function option(
+  value: SettingsSection,
+  key: string,
+  group: SectionGroupName,
+  icon: typeof Store01Icon
+): SectionOption {
+  return {
+    value,
+    label: `settings.section.${key}` as MessageKey,
+    description: `settings.sectionHint.${key}` as MessageKey,
+    group,
+    icon,
+  }
+}
+
 export const SECTION_OPTIONS: SectionOption[] = [
-  {
-    value: "profile",
-    label: "settings.section.profile",
-    group: "You",
-    icon: UserCircleIcon,
-  },
-  {
-    value: "security",
-    label: "settings.section.security",
-    group: "You",
-    icon: LockPasswordIcon,
-  },
-  {
-    value: "communication",
-    label: "settings.section.communication",
-    group: "You",
-    icon: Mail01Icon,
-  },
-  {
-    value: "appearance",
-    label: "settings.section.appearance",
-    group: "You",
-    icon: PaletteIcon,
-  },
-  {
-    value: "devices",
-    label: "settings.section.devices",
-    group: "You",
-    icon: PrinterIcon,
-  },
-  {
-    value: "shop",
-    label: "settings.section.shop",
-    group: "Shop",
-    icon: Store01Icon,
-  },
-  {
-    value: "locations",
-    label: "settings.section.locations",
-    group: "Shop",
-    icon: StoreLocation01Icon,
-  },
-  {
-    value: "documents",
-    label: "settings.section.documents",
-    group: "Shop",
-    icon: Invoice03Icon,
-  },
-  {
-    value: "warranty",
-    label: "settings.section.warranty",
-    group: "Shop",
-    icon: Shield01Icon,
-  },
-  {
-    value: "quick-keys",
-    label: "settings.section.quickKeys",
-    group: "Shop",
-    icon: GridViewIcon,
-  },
-  {
-    value: "tables",
-    label: "settings.section.tables",
-    group: "Shop",
-    icon: RestaurantTableIcon,
-  },
-  {
-    value: "rooms",
-    label: "settings.section.rooms",
-    group: "Shop",
-    icon: BedDoubleIcon,
-  },
-  {
-    value: "delivery-apps",
-    label: "settings.section.deliveryApps",
-    group: "Shop",
-    icon: Motorbike01Icon,
-  },
-  {
-    value: "team",
-    label: "settings.section.team",
-    group: "Shop",
-    icon: UserGroupIcon,
-  },
-  {
-    value: "capabilities",
-    label: "settings.section.capabilities",
-    group: "Shop",
-    icon: WorkflowSquare04Icon,
-  },
-  {
-    value: "readiness",
-    label: "settings.section.readiness",
-    group: "Help",
-    icon: Task01Icon,
-  },
-  {
-    value: "support",
-    label: "settings.section.support",
-    group: "Help",
-    icon: CustomerSupportIcon,
-  },
-  {
-    value: "data",
-    label: "settings.section.data",
-    group: "Help",
-    icon: DatabaseExportIcon,
-  },
-  {
-    value: "system",
-    label: "settings.section.system",
-    group: "Help",
-    icon: Settings01Icon,
-  },
+  option("profile", "profile", "You", UserCircleIcon),
+  option("appearance", "appearance", "You", PaletteIcon),
+  option("communication", "communication", "You", Notification01Icon),
+  option("security", "security", "You", LockPasswordIcon),
+  option("shop", "shop", "Shop", Store01Icon),
+  option("locations", "locations", "Shop", StoreLocation01Icon),
+  option("team", "team", "Shop", UserGroupIcon),
+  option("roles", "roles", "Shop", UserShield01Icon),
+  option("documents", "documents", "Shop", Invoice03Icon),
+  option("devices", "devices", "Shop", PrinterIcon),
+  option("capabilities", "capabilities", "Customise", WorkflowSquare04Icon),
+  option("sidebar", "sidebar", "Customise", SidebarLeftIcon),
+  option("custom-fields", "customFields", "Customise", TextIcon),
+  option("tags", "tags", "Customise", Tag01Icon),
+  option("agents", "agents", "Customise", AiMagicIcon),
+  option("warranty", "warranty", "Customise", Shield01Icon),
+  option("quick-keys", "quickKeys", "Customise", GridViewIcon),
+  option("tables", "tables", "Customise", RestaurantTableIcon),
+  option("rooms", "rooms", "Customise", BedDoubleIcon),
+  option("delivery-apps", "deliveryApps", "Customise", Motorbike01Icon),
+  option("data", "data", "Data", Upload01Icon),
+  option("activity", "activity", "Data", WorkHistoryIcon),
+  option("trash", "trash", "Data", Delete02Icon),
+  option("readiness", "readiness", "Help", Task01Icon),
+  option("support", "support", "Help", CustomerSupportIcon),
+  option("system", "system", "Help", Settings01Icon),
 ]
+
+/**
+ * Sections whose name or one-line description holds every word of `query`
+ * (case and accents ignored), for the sidebar's Quick search and the phone
+ * index. An empty query keeps them all.
+ */
+export function matchSections<Section extends SectionOption>(
+  sections: readonly Section[],
+  query: string,
+  translate: (key: MessageKey) => string
+): Section[] {
+  const words = normalise(query).split(/\s+/).filter(Boolean)
+  if (words.length === 0) return [...sections]
+  return sections.filter((section) => {
+    const haystack = normalise(
+      `${translate(section.label)} ${translate(section.description)}`
+    )
+    return words.every((word) => haystack.includes(word))
+  })
+}
+
+function normalise(value: string): string {
+  return value.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase()
+}
 
 export function isSettingsSection(value: unknown): value is SettingsSection {
   return SECTION_OPTIONS.some((section) => section.value === value)
 }
 
 /**
- * The Settings pages this person may open, grouped as You, Shop and Help.
+ * The Settings pages this person may open, grouped as You, Shop, Customise,
+ * Data and Help.
  * `warrantyPending` is true until shop settings say whether warranties are on.
  */
 export function useSettingsSections() {
@@ -181,7 +156,13 @@ export function useSettingsSections() {
       if (
         section.value === "readiness" ||
         section.value === "support" ||
-        section.value === "data"
+        section.value === "data" ||
+        section.value === "roles" ||
+        section.value === "custom-fields" ||
+        section.value === "tags" ||
+        section.value === "agents" ||
+        section.value === "activity" ||
+        section.value === "trash"
       )
         return false
       if (section.value === "warranty") return features.warranties
@@ -200,13 +181,11 @@ export function useSettingsSections() {
       deliveryEnabled: features.delivery,
     })
   })
-  const sectionsIn = (group: SectionGroupName) =>
-    visible.filter((section) => section.group === group)
-  const you = { name: "You" as const, sections: sectionsIn("You") }
-  const shop = { name: "Shop" as const, sections: sectionsIn("Shop") }
-  const help = { name: "Help" as const, sections: sectionsIn("Help") }
-  // You, then Shop, then Help, always (owner decision, 21 Oct 2026).
-  const groups = [you, shop, help].filter((group) => group.sections.length > 0)
+  // You, Shop, Customise, Data, then Help, always (owner decision, 12 Dec 2026).
+  const groups = SECTION_GROUP_ORDER.map((name) => ({
+    name,
+    sections: visible.filter((section) => section.group === name),
+  })).filter((group) => group.sections.length > 0)
   return {
     groups,
     visible: groups.flatMap((group) => group.sections),

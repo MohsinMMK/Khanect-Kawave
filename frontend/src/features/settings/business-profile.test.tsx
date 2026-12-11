@@ -125,7 +125,7 @@ describe("managed Shop profile", () => {
     setup(false)
     expect(await screen.findByText("Owner access needed")).toBeInTheDocument()
     expect(
-      screen.getByRole("heading", { name: "Shop profile", level: 1 })
+      screen.getByRole("heading", { name: "General", level: 1 })
     ).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
   })
