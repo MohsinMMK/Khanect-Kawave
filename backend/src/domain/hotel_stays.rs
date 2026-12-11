@@ -515,13 +515,14 @@ pub async fn change(
     let in_house = stay.status == "in_house";
     let same_bill = write.room_id == stay.room_id
         && checked.rate == stay.nightly_rate
-        && write.departs_on == stay.departs_on;
+        && write.departs_on == stay.departs_on
+        && write.party_id == stay.party_id;
     stay.room_id = write.room_id;
-    stay.party_id = write.party_id;
+    let guest_was = std::mem::replace(&mut stay.party_id, write.party_id);
     stay.departs_on = write.departs_on;
     stay.nightly_rate = checked.rate;
     if in_house && !same_bill {
-        sync_bill_tx(&mut tx, actor_id, &stay, stay.departs_on).await?;
+        sync_bill_tx(&mut tx, actor_id, &stay, stay.departs_on, Some(&guest_was)).await?;
     }
     audit_tx(
         &mut tx,
@@ -632,10 +633,10 @@ pub async fn move_stay(
     .await
     .map_err(map_write_error)?;
     let bill = match request.change {
-        StayMove::CheckIn => sync_bill_tx(&mut tx, actor_id, &stay, stay.departs_on).await?,
+        StayMove::CheckIn => sync_bill_tx(&mut tx, actor_id, &stay, stay.departs_on, None).await?,
         StayMove::CheckOut { .. } => {
             dirty_tx(&mut tx, &stay.room_id).await?;
-            sync_bill_tx(&mut tx, actor_id, &stay, stay.departs_on).await?
+            sync_bill_tx(&mut tx, actor_id, &stay, stay.departs_on, None).await?
         }
         StayMove::Cancel | StayMove::NoShow => None,
     };
@@ -687,7 +688,7 @@ pub async fn open_bill(
             ));
         }
     };
-    let bill = sync_bill_tx(&mut tx, actor_id, &stay, until).await?;
+    let bill = sync_bill_tx(&mut tx, actor_id, &stay, until, None).await?;
     // Nothing to bill leaves everything as it was.
     let bill =
         bill.ok_or_else(|| AppError::conflict("Every night up to then is already billed."))?;
@@ -733,12 +734,14 @@ async fn open_bill_tx(
 }
 
 /// Puts the nights up to `until` that no sale has billed on the stay's open
-/// bill, opening one when there is none, and leaves everything else on it.
+/// bill, opening one when there is none, and leaves everything else on it. A
+/// bill still in the name of `guest_was` moves to the stay's guest.
 async fn sync_bill_tx(
     tx: &mut Transaction<'_, Postgres>,
     actor_id: &str,
     stay: &Locked,
     until: NaiveDate,
+    guest_was: Option<&str>,
 ) -> Result<Option<String>, AppError> {
     let nights = (until - stay.arrives_on).num_days() - nights_billed_tx(tx, &stay.id).await?;
     let (variant_id, room): (String, String) =
@@ -795,6 +798,9 @@ async fn sync_bill_tx(
         return Ok(Some(cart_id));
     };
     let before = content.clone();
+    if guest_was.is_some() && content.party_id.as_deref() == guest_was {
+        content.party_id = Some(stay.party_id.clone());
+    }
     set_nights(
         &mut content,
         &sold_as,

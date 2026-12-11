@@ -961,6 +961,28 @@ async fn a_guest_stays_from_booking_to_check_out(
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "a guest's bill stays: {kept}");
 
+    // The bill follows the stay to another guest, and back.
+    sqlx::query(
+        "INSERT INTO parties (id, display_name, is_customer, is_supplier, is_active)
+         VALUES ('other-guest', 'Other Guest', TRUE, FALSE, TRUE)",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    for (version, guest) in [(2, "other-guest"), (3, "kitchen-customer")] {
+        let mut stay = booking("stay-1", 0, 3);
+        stay["party_id"] = json!(guest);
+        stay["expected_version"] = json!(version);
+        let response = send(
+            router.clone(),
+            json_request(Method::PUT, "/api/stays/stay-1", stay, Some(cashier), true),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let (_, cart) = call(router, Method::GET, &cart_path, Value::Null, cashier).await;
+        assert_eq!(cart["content"]["party_id"], guest, "{cart}");
+    }
+
     // One night is paid on the way; the rest is billed later.
     let bill_path = "/api/stays/stay-1/bill";
     let through = |through: &str| json!({ "through": through });
@@ -1007,7 +1029,7 @@ async fn a_guest_stays_from_booking_to_check_out(
     assert_eq!(listed["stays"][0]["open_bill_id"], rest["held_cart_id"]);
 
     // Leaving after the night already paid leaves nothing to bill.
-    let leave = json!({"expected_version": 2, "to": "check_out", "charge": "stayed"});
+    let leave = json!({"expected_version": 4, "to": "check_out", "charge": "stayed"});
     let (status, left) = call(router, Method::POST, move_path, leave, cashier).await;
     assert_eq!(status, StatusCode::OK, "{left}");
     assert_eq!(left["held_cart_id"], Value::Null);
