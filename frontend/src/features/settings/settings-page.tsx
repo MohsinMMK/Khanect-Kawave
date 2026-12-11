@@ -7,7 +7,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useBlocker, useNavigate } from "@tanstack/react-router"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 
 import { QueryGate } from "@/components/query-state"
 import {
@@ -25,10 +25,12 @@ import {
   Item,
   ItemActions,
   ItemContent,
-  ItemGroup,
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item"
+import { SearchField } from "@/components/search-field"
+import { SettingsList } from "@/components/settings-rows"
+import { useOptionalAppearance } from "@/lib/appearance-context"
 import { SectionTitle } from "@/components/workspace-heading"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import {
@@ -37,7 +39,7 @@ import {
   fetchUsers,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { useT } from "@/lib/i18n/i18n"
+import { useT, type MessageKey } from "@/lib/i18n/i18n"
 import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole, isOwner } from "@/lib/roles"
@@ -54,10 +56,7 @@ import {
 } from "./settings-business-team"
 import { CapabilitiesSection } from "./settings-capabilities"
 import { DeviceInputSection } from "./settings-device-input"
-import {
-  SettingsBackLinkContext,
-  SettingsHeaderSlotContext,
-} from "./settings-back-link"
+import { SettingsBackLinkContext } from "./settings-back-link"
 import { SectionHeader } from "./settings-chrome"
 import { SettingsDirtyContext } from "./settings-dirty"
 import { DocumentSettingsSection } from "./settings-documents"
@@ -72,6 +71,7 @@ import { SecuritySection } from "./settings-security"
 import { CommunicationSection } from "./settings-communication"
 import { ReadinessSection } from "./settings-readiness"
 import {
+  matchSections,
   SECTION_GROUP_LABELS,
   SECTION_OPTIONS,
   useSettingsSections,
@@ -86,11 +86,51 @@ import { SalesChannelsSection } from "./settings-sales-channels"
 import { RoomsSection } from "./settings-rooms"
 import { TablesSection } from "./settings-tables"
 import { WarrantySection } from "./settings-warranty"
+import { SettingsPageSkeleton } from "./settings-states"
+
+// The pages added on 12 Dec 2026 load on first open.
+const RolesSection = lazy(() =>
+  import("./settings-roles").then((module) => ({
+    default: module.RolesSection,
+  }))
+)
+const SidebarSettingsSection = lazy(() =>
+  import("./settings-sidebar").then((module) => ({
+    default: module.SidebarSettingsSection,
+  }))
+)
+const CustomFieldsSection = lazy(() =>
+  import("./settings-custom-fields").then((module) => ({
+    default: module.CustomFieldsSection,
+  }))
+)
+const TagsSection = lazy(() =>
+  import("./settings-tags").then((module) => ({
+    default: module.TagsSection,
+  }))
+)
+const ActivityLogSection = lazy(() =>
+  import("./settings-activity").then((module) => ({
+    default: module.ActivityLogSection,
+  }))
+)
+const TrashSection = lazy(() =>
+  import("./settings-trash").then((module) => ({
+    default: module.TrashSection,
+  }))
+)
+// Built by the Agents lane; this page only places it.
+const SettingsAgentsSection = lazy(() =>
+  import("./settings-agents").then((module) => ({
+    default: module.SettingsAgentsSection,
+  }))
+)
 
 /**
- * Profile comes from the signed-in session, Appearance and devices live on
- * this device, and Contact support and Your data talk to Khanect, so none of
- * them waits for shop data.
+ * Pages that do not wait for shop settings: Profile comes from the session,
+ * Preferences, devices and Sidebar live on this device or person, Contact
+ * support and Imports & exports talk to Khanect, and the 12 Dec 2026 pages
+ * load their own data.
  */
 const PERSONAL_SECTIONS: ReadonlySet<SettingsSection> = new Set([
   "profile",
@@ -100,14 +140,30 @@ const PERSONAL_SECTIONS: ReadonlySet<SettingsSection> = new Set([
   "devices",
   "support",
   "data",
+  "sidebar",
+  "roles",
+  "custom-fields",
+  "tags",
+  "agents",
+  "activity",
+  "trash",
 ])
 
 /**
- * Pages that use the full content width (a settings column beside a live
- * preview). Every other page is one centered column (`max-w-2xl`), as in the
- * Settings reference (owner decision, 20 Oct 2026).
+ * Page widths. Most pages are one centered column (`max-w-2xl`); lists of
+ * people, the permission grid, the activity log and Sidebar's list beside its
+ * preview are wider (owner decision, 12 Dec 2026); Invoices & quotes uses the
+ * full width for its settings beside the live paper.
  */
-const WIDE_SECTIONS: ReadonlySet<SettingsSection> = new Set(["documents"])
+const SECTION_WIDTHS: Partial<
+  Record<SettingsSection, "column" | "wide" | "full">
+> = {
+  documents: "full",
+  team: "wide",
+  roles: "wide",
+  activity: "wide",
+  sidebar: "wide",
+}
 
 function UnsavedChangesDialog({
   open,
@@ -139,10 +195,30 @@ function UnsavedChangesDialog({
   )
 }
 
-/** `/settings`: every Settings page this person may open, by group. */
+/**
+ * `/settings` (the phone Settings list, owner decision 12 Dec 2026): a
+ * search over every page name and description, then each group as one
+ * outlined list of rows with the page's icon, name, a short current value
+ * where one is known, and a chevron.
+ */
 export function SettingsIndexPage() {
   const t = useT()
   const { groups } = useSettingsSections()
+  const appearance = useOptionalAppearance()
+  const [query, setQuery] = useState("")
+  const shown = groups
+    .map((group) => ({
+      ...group,
+      sections: matchSections(group.sections, query, t),
+    }))
+    .filter((group) => group.sections.length > 0)
+  const themeValue: Partial<Record<SettingsSection, string>> = appearance
+    ? {
+        appearance: t(
+          `settings.appearance.theme.${appearance.preferences.theme}` as MessageKey
+        ),
+      }
+    : {}
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <WorkspaceToolbar
@@ -150,55 +226,80 @@ export function SettingsIndexPage() {
         title={t("settings.title")}
         titleIcon={Settings01Icon}
       />
-      <nav
-        aria-label={t("settings.sectionsNav")}
-        className="flex max-w-2xl min-w-0 flex-col gap-6"
-      >
-        {groups.map((group) => (
-          <section
-            key={group.name}
-            aria-labelledby={`settings-group-${group.name}`}
-            className="flex flex-col gap-2"
-          >
-            <SectionTitle
-              id={`settings-group-${group.name}`}
-              level={2}
-              size="sm"
+      <div className="mx-auto flex w-full max-w-2xl min-w-0 flex-col gap-4">
+        <SearchField
+          type="search"
+          value={query}
+          onValueChange={setQuery}
+          placeholder={t("settings.searchSettings")}
+          aria-label={t("settings.quickSearchLabel")}
+        />
+        <nav
+          aria-label={t("settings.sectionsNav")}
+          className="flex min-w-0 flex-col gap-4"
+        >
+          {shown.length === 0 ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t("settings.noMatches", { query: query.trim() })}
+            </p>
+          ) : null}
+          {shown.map((group) => (
+            <section
+              key={group.name}
+              aria-labelledby={`settings-group-${group.name}`}
+              className="flex flex-col gap-1.5"
             >
-              {t(SECTION_GROUP_LABELS[group.name])}
-            </SectionTitle>
-            <ItemGroup>
-              {group.sections.map((section) => (
-                <Item
-                  key={section.value}
-                  variant="outline"
-                  size="sm"
-                  render={
-                    <Link
-                      to="/settings/$section"
-                      params={{ section: section.value }}
-                    />
-                  }
-                >
-                  <ItemMedia variant="icon">
-                    <HugeiconsIcon icon={section.icon} aria-hidden="true" />
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle>{t(section.label)}</ItemTitle>
-                  </ItemContent>
-                  <ItemActions>
-                    <HugeiconsIcon
-                      icon={ArrowRight01Icon}
-                      className="size-4 rtl:rotate-180"
-                      aria-hidden="true"
-                    />
-                  </ItemActions>
-                </Item>
-              ))}
-            </ItemGroup>
-          </section>
-        ))}
-      </nav>
+              <SectionTitle
+                id={`settings-group-${group.name}`}
+                level={2}
+                size="sm"
+                className="text-muted-foreground"
+              >
+                {t(SECTION_GROUP_LABELS[group.name])}
+              </SectionTitle>
+              <SettingsList>
+                {group.sections.map((section) => (
+                  <div key={section.value} role="listitem" className="flex">
+                    <Item
+                      variant="list-row"
+                      size="row"
+                      className="flex-1"
+                      render={
+                        <Link
+                          to="/settings/$section"
+                          params={{ section: section.value }}
+                        />
+                      }
+                    >
+                      <ItemMedia variant="icon">
+                        <HugeiconsIcon icon={section.icon} aria-hidden="true" />
+                      </ItemMedia>
+                      <ItemContent>
+                        <ItemTitle>{t(section.label)}</ItemTitle>
+                      </ItemContent>
+                      <ItemActions>
+                        {themeValue[section.value] ? (
+                          <span
+                            aria-hidden="true"
+                            className="text-sm text-muted-foreground"
+                          >
+                            {themeValue[section.value]}
+                          </span>
+                        ) : null}
+                        <HugeiconsIcon
+                          icon={ArrowRight01Icon}
+                          className="size-4 rtl:rotate-180"
+                          aria-hidden="true"
+                        />
+                      </ItemActions>
+                    </Item>
+                  </div>
+                ))}
+              </SettingsList>
+            </section>
+          ))}
+        </nav>
+      </div>
     </div>
   )
 }
@@ -239,7 +340,6 @@ export function SettingsPage({
     locked: false,
   })
   const [dirtyCards, setDirtyCards] = useState<Record<string, boolean>>({})
-  const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null)
   const cardsDirtyRef = useRef(false)
   // A retained team command has no discard option: it must finish first.
   useBlocker({
@@ -319,10 +419,118 @@ export function SettingsPage({
   }, [allowed, waiting, fallback, navigate])
 
   const isPersonalSection = PERSONAL_SECTIONS.has(section)
+  const width = SECTION_WIDTHS[section] ?? "column"
   const sectionLabel = SECTION_OPTIONS.find(
     (option) => option.value === section
   )?.label
   const sectionTitle = sectionLabel ? t(sectionLabel) : t("settings.title")
+
+  function renderPersonalSection(current: SettingsSection) {
+    switch (current) {
+      case "profile":
+        return <ProfileSection />
+      case "security":
+        return <SecuritySection />
+      case "communication":
+        return <CommunicationSection />
+      case "appearance":
+        return <AppearanceSection />
+      case "support":
+        return <SupportSection />
+      case "data":
+        return <DataSection />
+      case "devices":
+        return <DeviceInputSection />
+      case "sidebar":
+        return <SidebarSettingsSection />
+      case "roles":
+        return <RolesSection />
+      case "custom-fields":
+        return <CustomFieldsSection />
+      case "tags":
+        return <TagsSection />
+      case "agents":
+        return <SettingsAgentsSection />
+      case "activity":
+        return <ActivityLogSection />
+      case "trash":
+        return <TrashSection />
+      default:
+        return null
+    }
+  }
+
+  function renderShopSection(data: NonNullable<typeof settings.data>) {
+    const configures =
+      user?.role === "owner" ||
+      Boolean(user?.capabilities?.includes("business_configure"))
+    switch (section) {
+      case "shop":
+        return managedBusiness && isOwnerUser ? (
+          <BusinessProfileSection
+            canConfigure={Boolean(
+              user?.capabilities?.includes("business_configure")
+            )}
+          />
+        ) : (
+          <ShopSection settings={data} canEdit={isOwnerUser} />
+        )
+      case "locations":
+        return (
+          <LocationsSection
+            locations={locations}
+            canManage={can(user, "stock_manage")}
+          />
+        )
+      case "warranty":
+        return <WarrantySection settings={data} canEdit={isOwnerUser} />
+      case "quick-keys":
+        return <QuickKeysSection canEdit={can(user, "catalog_write")} />
+      case "tables":
+        return <TablesSection settings={data} canManage={configures} />
+      case "rooms":
+        return <RoomsSection />
+      case "delivery-apps":
+        return <SalesChannelsSection canManage={configures} />
+      case "documents":
+        return (
+          <DocumentSettingsSection
+            settings={data}
+            canEdit={Boolean(user && isBooksRole(user.role))}
+          />
+        )
+      case "team":
+        return managedBusiness && user ? (
+          <BusinessTeamSection
+            key={`${managedBusiness.business_id}:${user.id}`}
+            onTaskStateChange={reportTeamTask}
+            businessId={managedBusiness.business_id}
+            staffId={user.id}
+            currentEmail={user.identity?.email ?? null}
+            canManage={user.capabilities?.includes("member_manage") ?? false}
+            createRequested={createRequested}
+            onCreateHandled={onCreateHandled}
+          />
+        ) : (
+          <TeamSection
+            onTaskStateChange={reportTeamTask}
+            canManage={isOwnerUser}
+            currentRole={user?.role}
+            users={users}
+            createRequested={createRequested}
+            onCreateHandled={onCreateHandled}
+          />
+        )
+      case "capabilities":
+        return <CapabilitiesSection settings={data} canEdit={isOwnerUser} />
+      case "readiness":
+        return isOwnerUser ? <ReadinessSection readiness={readiness} /> : null
+      case "system":
+        return <SystemSection settings={data} />
+      default:
+        return null
+    }
+  }
 
   function discardAndLeave() {
     if (!isCurrent()) return
@@ -349,156 +557,48 @@ export function SettingsPage({
           </Link>
         }
       >
-        <SettingsHeaderSlotContext.Provider value={headerSlot}>
-          {/* The section's header spans the page like every workspace header;
-            the page itself stays one centered column. */}
-          <div className="flex min-w-0 flex-col gap-4">
-            <div
-              ref={setHeaderSlot}
-              data-slot="settings-header"
-              className="contents"
-            />
-            <div
-              data-settings-width={
-                WIDE_SECTIONS.has(section) ? "wide" : "column"
-              }
-              className={cn(
-                "@container/settings flex w-full min-w-0 flex-col gap-4",
-                !WIDE_SECTIONS.has(section) && "mx-auto max-w-2xl"
-              )}
+        {/* One centered column: the page's own header (24px title and one
+            line) leads it (owner decision, 12 Dec 2026). */}
+        <div
+          data-settings-width={width}
+          className={cn(
+            "@container/settings mx-auto flex w-full min-w-0 flex-col gap-6 pt-2 md:pt-6",
+            width === "column" && "max-w-2xl",
+            width === "wide" && "max-w-4xl",
+            width === "full" && "max-w-none"
+          )}
+        >
+          {/* Each section titles the page; this covers loading and errors. */}
+          {!allowed || (!isPersonalSection && !settings.data) ? (
+            <SectionHeader section={section} title={sectionTitle} />
+          ) : null}
+          {!allowed ? null : isPersonalSection ? (
+            <Suspense fallback={<SettingsPageSkeleton />}>
+              {renderPersonalSection(section)}
+            </Suspense>
+          ) : (
+            <QueryGate
+              isPending={settings.isPending}
+              error={settings.error}
+              errorTitle={t("settings.unavailable")}
+              recovery={errorMessage(settings.error)}
+              onRetry={() => void settings.refetch()}
+              isRetrying={settings.isFetching}
             >
-              {/* Each section titles the page; this covers loading and errors. */}
-              {!allowed || (!isPersonalSection && !settings.data) ? (
-                <SectionHeader section={section} title={sectionTitle} />
-              ) : null}
-              {!allowed ? null : isPersonalSection ? (
-                section === "profile" ? (
-                  <ProfileSection />
-                ) : section === "security" ? (
-                  <SecuritySection />
-                ) : section === "communication" ? (
-                  <CommunicationSection />
-                ) : section === "appearance" ? (
-                  <AppearanceSection />
-                ) : section === "support" ? (
-                  <SupportSection />
-                ) : section === "data" ? (
-                  <DataSection />
-                ) : (
-                  <DeviceInputSection />
-                )
-              ) : (
-                <QueryGate
-                  isPending={settings.isPending}
-                  error={settings.error}
-                  errorTitle={t("settings.unavailable")}
-                  recovery={errorMessage(settings.error)}
-                  onRetry={() => void settings.refetch()}
-                  isRetrying={settings.isFetching}
-                >
-                  {settings.data ? (
-                    section === "shop" ? (
-                      managedBusiness && isOwnerUser ? (
-                        <BusinessProfileSection
-                          canConfigure={Boolean(
-                            user?.capabilities?.includes("business_configure")
-                          )}
-                        />
-                      ) : (
-                        <ShopSection
-                          settings={settings.data}
-                          canEdit={isOwnerUser}
-                        />
-                      )
-                    ) : section === "locations" ? (
-                      <LocationsSection
-                        locations={locations}
-                        canManage={can(user, "stock_manage")}
-                      />
-                    ) : section === "warranty" ? (
-                      <WarrantySection
-                        settings={settings.data}
-                        canEdit={isOwnerUser}
-                      />
-                    ) : section === "quick-keys" ? (
-                      <QuickKeysSection canEdit={can(user, "catalog_write")} />
-                    ) : section === "tables" ? (
-                      <TablesSection
-                        settings={settings.data}
-                        canManage={
-                          user?.role === "owner" ||
-                          Boolean(
-                            user?.capabilities?.includes("business_configure")
-                          )
-                        }
-                      />
-                    ) : section === "rooms" ? (
-                      <RoomsSection />
-                    ) : section === "delivery-apps" ? (
-                      <SalesChannelsSection
-                        canManage={
-                          user?.role === "owner" ||
-                          Boolean(
-                            user?.capabilities?.includes("business_configure")
-                          )
-                        }
-                      />
-                    ) : section === "documents" ? (
-                      <DocumentSettingsSection
-                        settings={settings.data}
-                        canEdit={Boolean(user && isBooksRole(user.role))}
-                      />
-                    ) : section === "team" ? (
-                      managedBusiness && user ? (
-                        <BusinessTeamSection
-                          key={`${managedBusiness.business_id}:${user.id}`}
-                          onTaskStateChange={reportTeamTask}
-                          businessId={managedBusiness.business_id}
-                          staffId={user.id}
-                          currentEmail={user.identity?.email ?? null}
-                          canManage={
-                            user.capabilities?.includes("member_manage") ??
-                            false
-                          }
-                          createRequested={createRequested}
-                          onCreateHandled={onCreateHandled}
-                        />
-                      ) : (
-                        <TeamSection
-                          onTaskStateChange={reportTeamTask}
-                          canManage={isOwnerUser}
-                          currentRole={user?.role}
-                          users={users}
-                          createRequested={createRequested}
-                          onCreateHandled={onCreateHandled}
-                        />
-                      )
-                    ) : section === "capabilities" ? (
-                      <CapabilitiesSection
-                        settings={settings.data}
-                        canEdit={isOwnerUser}
-                      />
-                    ) : section === "readiness" && isOwnerUser ? (
-                      <ReadinessSection readiness={readiness} />
-                    ) : (
-                      <SystemSection settings={settings.data} />
-                    )
-                  ) : null}
-                </QueryGate>
-              )}
-              <div aria-live="polite">
-                {section === "team" && teamTaskState.locked ? (
-                  <p
-                    id="settings-team-lock-reason"
-                    className="text-sm text-muted-foreground"
-                  >
-                    {t("settings.team.lockReason")}
-                  </p>
-                ) : null}
-              </div>
-            </div>
+              {settings.data ? renderShopSection(settings.data) : null}
+            </QueryGate>
+          )}
+          <div aria-live="polite">
+            {section === "team" && teamTaskState.locked ? (
+              <p
+                id="settings-team-lock-reason"
+                className="text-sm text-muted-foreground"
+              >
+                {t("settings.team.lockReason")}
+              </p>
+            ) : null}
           </div>
-        </SettingsHeaderSlotContext.Provider>
+        </div>
       </SettingsBackLinkContext.Provider>
       <TeamDiscardDialog
         open={leaving && teamTaskState.dirty}

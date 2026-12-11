@@ -1,13 +1,15 @@
 import { InformationCircleIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Children, useId, type ComponentProps, type ReactNode } from "react"
-
 import {
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-  FieldTitle,
-} from "@/components/ui/field"
+  Children,
+  createContext,
+  useContext,
+  useId,
+  type ComponentProps,
+  type ReactNode,
+} from "react"
+
+import { FieldError, FieldLabel, FieldTitle } from "@/components/ui/field"
 import { Button } from "@/components/ui/button"
 import {
   Item,
@@ -23,17 +25,22 @@ import { useT } from "@/lib/i18n/i18n"
 import { cn } from "@/lib/utils"
 
 /**
- * Settings pages (owner decisions, 20 and 21 Oct 2026, after the Settings
- * reference): one centered column under the shared workspace header (title
- * only, owner decision 21 Oct 2026). Every setting puts its label straight above its control. A
- * hint under the control is only for what a person could get wrong (a
+ * Settings pages (owner decision, 12 Dec 2026, replacing the 20 and 21 Oct
+ * rows): one centered column under the page's own 24px title and one-line
+ * description. Each `SettingsGroup` is a heading (and optional one-line
+ * description and action) over one outlined, rounded panel whose rows are
+ * divided by hairlines. A `SettingsRow` puts its label and hint on the start
+ * side and its control on the end side; in a narrow column (phones, the
+ * documents column beside its preview) and for a textarea the control drops
+ * under the label. A hint is only for what a person could get wrong (a
  * format, a limit, a consequence); plain fields such as names and emails
- * have none. Two short settings can sit side by side in a
- * `SettingsFieldPair`. A Switch or Checkbox row (`inline`) puts the control
- * first with its label and a one-line hint beside it. Groups are separated by
- * space and open with a heading; a group description is optional.
- * Fields and buttons are the stock preset controls, as everywhere else.
+ * have none. A Switch or Checkbox row (`inline`) keeps the label and hint
+ * first and the switch at the end. Fields and buttons are the stock preset
+ * controls, as everywhere else.
  */
+
+/** True inside a `SettingsGroup`'s framed panel: lists drop their own frame. */
+const SettingsFramedContext = createContext(false)
 
 /**
  * A text field's length counter, shown only once the text nears its limit
@@ -99,12 +106,12 @@ export function SettingsGroup({
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       data-slot="settings-group"
-      className={cn("flex min-w-0 flex-col gap-6 not-first:mt-6", className)}
+      className={cn("flex min-w-0 flex-col gap-2 not-first:mt-6", className)}
       {...props}
     >
       <div
         className={cn(
-          "flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between",
+          "flex min-w-0 flex-col gap-3 px-0.5 sm:flex-row sm:items-end sm:justify-between",
           hideTitle && "sr-only"
         )}
       >
@@ -112,7 +119,7 @@ export function SettingsGroup({
           <h2
             id={titleId}
             data-slot="settings-group-title"
-            className="font-heading text-sm font-medium"
+            className="font-heading text-sm font-medium text-foreground"
           >
             {title}
           </h2>
@@ -120,7 +127,7 @@ export function SettingsGroup({
             <p
               id={descriptionId}
               data-slot="settings-group-description"
-              className="text-sm text-muted-foreground"
+              className="text-xs text-muted-foreground"
             >
               {description}
             </p>
@@ -138,15 +145,25 @@ export function SettingsGroup({
           <div className="flex shrink-0 flex-wrap gap-2">{action}</div>
         ) : null}
       </div>
-      <FieldGroup layout="rows">{children}</FieldGroup>
+      <SettingsFramedContext.Provider value={true}>
+        <RecordPanel
+          data-slot="settings-group-panel"
+          divided
+          scroll="none"
+          padding="settingsRows"
+          className="group/field-group @container/field-group flex w-full flex-col"
+        >
+          {children}
+        </RecordPanel>
+      </SettingsFramedContext.Provider>
     </div>
   )
 }
 
 /**
- * Two short settings side by side on wide columns (First name, Last name;
- * Time zone, Language), stacked on phones. Each half measures its own rows,
- * so a `compact` row inside fills its half.
+ * Two related settings kept together (First name, Last name; Time zone,
+ * Language). Inside a group panel each is its own divided row, like every
+ * other row (owner decision, 12 Dec 2026); outside one they stack.
  */
 export function SettingsFieldPair({
   children,
@@ -156,8 +173,9 @@ export function SettingsFieldPair({
   return (
     <div
       data-slot="settings-field-pair"
+      data-flush=""
       className={cn(
-        "grid min-w-0 gap-6 @md/field-group:grid-cols-2 @md/field-group:gap-x-4",
+        "flex min-w-0 flex-col divide-y divide-border *:px-4 *:py-3",
         className
       )}
       {...props}
@@ -250,11 +268,13 @@ export type SettingsRowProps = Omit<
   /** Shown under the note, announced, and linked to the control. */
   error?: ReactNode
   /**
-   * `wide` (the default) fills the column; `compact` fits a short select or
-   * input into half of a wide column, in line with a `SettingsFieldPair`.
+   * Where the control sits in a wide column: `compact` (a short field, 240px)
+   * and `wide` (the default, at least 240px and up to two thirds of the row)
+   * sit at the end of the row beside the label; `stack` puts it under the
+   * label at full width (a long text, a picker of many tiles).
    */
-  control?: "compact" | "wide"
-  /** A Switch or Checkbox placed first, with the label and help beside it. */
+  control?: "compact" | "wide" | "stack"
+  /** A Switch or Checkbox at the end of the row, after the label and hint. */
   inline?: boolean
   disabled?: boolean
   /**
@@ -336,7 +356,7 @@ export function SettingsRow({
     typeof children === "function" ? children(controlProps) : children
   return (
     // A plain group rather than `Field`, which owns its own flex layout and
-    // spacing; the stack below is the layout of this composition.
+    // spacing; the row below is the layout of this composition.
     <div
       role="group"
       data-slot="settings-row"
@@ -347,46 +367,37 @@ export function SettingsRow({
       data-invalid={error ? true : undefined}
       data-disabled={disabled ? true : undefined}
       className={cn(
-        "group/field flex w-full min-w-0 flex-col gap-1.5 data-[invalid=true]:text-destructive",
-        inline && "flex-row items-start gap-3",
+        "group/field flex w-full min-w-0 flex-col gap-2 data-[invalid=true]:text-destructive",
+        inline
+          ? "flex-row items-center justify-between gap-4"
+          : control !== "stack" &&
+              "@md/field-group:not-has-[textarea]:flex-row @md/field-group:not-has-[textarea]:items-center @md/field-group:not-has-[textarea]:justify-between @md/field-group:not-has-[textarea]:gap-6",
         className
       )}
       {...props}
     >
-      {inline ? (
-        <>
-          <div
-            data-slot="settings-row-control"
-            className="flex shrink-0 items-center pt-px"
-          >
-            {rendered}
-          </div>
-          <div
-            data-slot="settings-row-label"
-            className="flex min-w-0 flex-col gap-0.5"
-          >
-            {labelNode}
-            {notes}
-          </div>
-        </>
-      ) : (
-        <>
-          <div data-slot="settings-row-label" className="flex min-w-0">
-            {labelNode}
-          </div>
-          <div
-            data-slot="settings-row-control"
-            className={cn(
-              "flex min-w-0 flex-col gap-2",
-              control === "compact" &&
-                "@md/field-group:w-1/2 @md/field-group:pe-2"
-            )}
-          >
-            {rendered}
-          </div>
-          {notes}
-        </>
-      )}
+      <div
+        data-slot="settings-row-label"
+        className="flex min-w-0 flex-1 flex-col gap-0.5"
+      >
+        {labelNode}
+        {notes}
+      </div>
+      <div
+        data-slot="settings-row-control"
+        className={cn(
+          "flex min-w-0 flex-col gap-2",
+          inline && "shrink-0 items-end",
+          !inline &&
+            control === "compact" &&
+            "@md/field-group:w-60 @md/field-group:shrink-0",
+          !inline &&
+            control === "wide" &&
+            "@md/field-group:max-w-2/3 @md/field-group:min-w-60 @md/field-group:shrink-0 @md/field-group:items-end @md/field-group:*:w-full"
+        )}
+      >
+        {rendered}
+      </div>
     </div>
   )
 }
@@ -525,6 +536,17 @@ export function SettingsList({
   className,
   ...props
 }: Omit<ComponentProps<"div">, "role">) {
+  const framed = useContext(SettingsFramedContext)
+  if (framed)
+    return (
+      <div
+        role="list"
+        data-slot="settings-list"
+        data-flush=""
+        className={cn("flex w-full flex-col divide-y divide-border", className)}
+        {...props}
+      />
+    )
   return (
     <RecordPanel
       role="list"
@@ -541,6 +563,15 @@ export function SettingsList({
  * content that is not a list (a table, a preview).
  */
 export function SettingsPanel({ className, ...props }: ComponentProps<"div">) {
+  const framed = useContext(SettingsFramedContext)
+  if (framed)
+    return (
+      <div
+        data-slot="settings-panel"
+        className={cn("w-full", className)}
+        {...props}
+      />
+    )
   return (
     <RecordPanel
       data-slot="settings-panel"

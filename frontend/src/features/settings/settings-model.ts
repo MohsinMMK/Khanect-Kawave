@@ -25,6 +25,13 @@ export type SettingsSection =
   | "readiness"
   | "support"
   | "data"
+  | "roles"
+  | "sidebar"
+  | "custom-fields"
+  | "tags"
+  | "agents"
+  | "activity"
+  | "trash"
 
 /**
  * Who is looking at Settings. `capabilities` are the session strings
@@ -77,7 +84,19 @@ export function settingsSectionVisible(
     case "appearance":
     case "devices":
     case "system":
+    case "sidebar":
       return true
+    case "roles":
+      return allows(audience, "member_manage")
+    case "custom-fields":
+    case "tags":
+      return allows(audience, "schema_manage")
+    case "agents":
+      return allows(audience, "agents_manage")
+    case "trash":
+      return allows(audience, "business_configure")
+    case "activity":
+      return audience.role === "owner" || audience.role === "accountant"
     case "shop":
     case "capabilities":
       return allows(audience, "business_configure")

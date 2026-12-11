@@ -674,10 +674,10 @@ describe("AppShell role nav", () => {
     await user.click(screen.getByRole("button", { name: "Settings" }))
     const settingsPanel = screen.getByRole("navigation", { name: "Settings" })
     expect(
-      within(settingsPanel).getByRole("link", { name: "Appearance" })
+      within(settingsPanel).getByRole("link", { name: "Preferences" })
     ).toHaveAttribute("href", "/settings/appearance")
     expect(
-      within(settingsPanel).queryByRole("link", { name: "Shop profile" })
+      within(settingsPanel).queryByRole("link", { name: "General" })
     ).not.toBeInTheDocument()
   })
 
@@ -1330,7 +1330,7 @@ describe("AppShell rail and panel", () => {
     ).toHaveAttribute("aria-current", "page")
 
     // Choosing Settings again while a Settings page is open keeps that page.
-    await user.click(within(panel).getByRole("link", { name: "Appearance" }))
+    await user.click(within(panel).getByRole("link", { name: "Preferences" }))
     expect(
       await screen.findByText("appearance settings page")
     ).toBeInTheDocument()

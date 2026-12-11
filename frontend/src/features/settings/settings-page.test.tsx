@@ -326,9 +326,14 @@ function settingsList() {
 }
 
 function sectionLinkNames(list: HTMLElement) {
+  // The page name only; a row may also show its current value (Preferences).
   return within(list)
     .getAllByRole("link")
-    .map((link) => link.textContent)
+    .map(
+      (link) =>
+        link.querySelector('[data-slot="item-title"]')?.textContent ??
+        link.textContent
+    )
 }
 
 /** Goes back to the Settings list, then opens one page from it. */
@@ -361,21 +366,28 @@ describe("Settings pages", () => {
     expect(
       within(list).getByRole("heading", { name: "Help" })
     ).toBeInTheDocument()
-    // You, then Shop, then Help, even while setup is unfinished.
+    // You, Shop, Customise, Data, then Help, even while setup is unfinished.
     await waitFor(() => {
       expect(sectionLinkNames(list)).toEqual([
         "Profile",
-        "Security",
-        "Communication",
-        "Appearance",
-        "Printer and scanner",
-        "Shop profile",
+        "Preferences",
+        "Notifications",
+        "Sign-in & security",
+        "General",
         "Locations",
+        "Team",
+        "Roles & permissions",
         "Invoices & quotes",
+        "Printers & scanners",
+        "Features",
+        "Sidebar",
+        "Custom fields",
+        "Tags",
+        "Agents",
         "Warranty",
         "Quick keys",
-        "Team",
-        "Features",
+        "Activity log",
+        "Trash",
         "Setup checklist",
         "About & checks",
       ])
@@ -384,16 +396,11 @@ describe("Settings pages", () => {
       .getByRole("heading", { name: "You" })
       .closest("section")
     if (!you) throw new Error("The You group is unavailable.")
-    expect(
-      within(you)
-        .getAllByRole("link")
-        .map((link) => link.textContent)
-    ).toEqual([
+    expect(sectionLinkNames(you)).toEqual([
       "Profile",
-      "Security",
-      "Communication",
-      "Appearance",
-      "Printer and scanner",
+      "Preferences",
+      "Notifications",
+      "Sign-in & security",
     ])
     expect(within(list).getByRole("link", { name: "Team" })).toHaveAttribute(
       "href",
@@ -404,9 +411,9 @@ describe("Settings pages", () => {
     ).toHaveAttribute("href", "/settings/documents")
     expect(history.location.pathname).toBe("/settings")
 
-    await user.click(within(list).getByRole("link", { name: "Appearance" }))
+    await user.click(within(list).getByRole("link", { name: "Preferences" }))
     expect(
-      await screen.findByRole("heading", { name: "Appearance" })
+      await screen.findByRole("heading", { name: "Preferences" })
     ).toBeVisible()
     expect(history.location.pathname).toBe("/settings/appearance")
     expect(
@@ -610,14 +617,15 @@ describe("Settings page sections", () => {
     renderSettings({ path: "/settings/appearance" })
 
     expect(
-      await screen.findByRole("heading", { name: "Appearance" })
+      await screen.findByRole("heading", { name: "Preferences" })
     ).toBeInTheDocument()
-    // The shared workspace header, title only (owner decision, 21 Oct 2026).
+    // The page's own header: a 24px title and one line (owner decision,
+    // 12 Dec 2026).
     expect(
       screen
-        .getByRole("heading", { name: "Appearance" })
-        .closest("[data-slot=workspace-header]")
-    ).toHaveAttribute("data-layout", "title-band")
+        .getByRole("heading", { name: "Preferences" })
+        .closest("[data-slot=settings-section-header]")
+    ).toHaveTextContent("Only changes this browser for you.")
     expect(
       screen.getByRole("button", { name: "Reset defaults" })
     ).toBeDisabled()
@@ -720,13 +728,13 @@ describe("Settings page sections", () => {
       await screen.findByRole("heading", { name: "Profile" })
     ).toBeVisible()
     expect(screen.queryByText("Settings data is unavailable")).toBeNull()
-    await openSection(user, "Appearance")
+    await openSection(user, "Preferences")
     expect(
-      await screen.findByRole("heading", { name: "Appearance" })
+      await screen.findByRole("heading", { name: "Preferences" })
     ).toBeInTheDocument()
-    await openSection(user, "Printer and scanner")
+    await openSection(user, "Printers & scanners")
     expect(
-      await screen.findByRole("heading", { name: "Printer and scanner" })
+      await screen.findByRole("heading", { name: "Printers & scanners" })
     ).toBeInTheDocument()
   })
 
@@ -740,7 +748,7 @@ describe("Settings page sections", () => {
     renderSettings()
 
     expect(
-      await screen.findByRole("heading", { name: "Shop profile", level: 1 })
+      await screen.findByRole("heading", { name: "General", level: 1 })
     ).toBeVisible()
     expect(await screen.findByLabelText("Shop name")).toBeInTheDocument()
     expect(urls.some((url) => url.endsWith("/api/users"))).toBe(false)
@@ -779,7 +787,7 @@ describe("Settings page sections", () => {
     await screen.findByText("Owner access needed")
     // Every Shop profile state keeps the page title and the way back.
     expect(
-      screen.getByRole("heading", { name: "Shop profile", level: 1 })
+      screen.getByRole("heading", { name: "General", level: 1 })
     ).toBeVisible()
     expect(allSettingsLink()).toBeInTheDocument()
     await openSection(user, "Team")
@@ -1247,17 +1255,16 @@ describe("Settings page sections", () => {
     await waitFor(() =>
       expect(sectionLinkNames(list)).toEqual([
         "Profile",
-        "Security",
-        "Communication",
-        "Appearance",
-        "Printer and scanner",
+        "Preferences",
+        "Notifications",
+        "Sign-in & security",
+        "Printers & scanners",
+        "Sidebar",
         "About & checks",
       ])
     )
     expect(within(list).queryByRole("link", { name: "Team" })).toBeNull()
-    expect(
-      within(list).queryByRole("link", { name: "Shop profile" })
-    ).toBeNull()
+    expect(within(list).queryByRole("link", { name: "General" })).toBeNull()
     expect(within(list).queryByRole("link", { name: "Warranty" })).toBeNull()
     expect(within(list).queryByRole("link", { name: "Features" })).toBeNull()
     expect(
@@ -1293,13 +1300,15 @@ describe("Settings visibility and guards", () => {
     await waitFor(() => {
       expect(sectionLinkNames(list)).toEqual([
         "Profile",
-        "Security",
-        "Communication",
-        "Appearance",
-        "Printer and scanner",
+        "Preferences",
+        "Notifications",
+        "Sign-in & security",
         "Locations",
         "Invoices & quotes",
+        "Printers & scanners",
+        "Sidebar",
         "Warranty",
+        "Activity log",
         "About & checks",
       ])
     })
@@ -1401,7 +1410,7 @@ describe("Settings visibility and guards", () => {
     ).toBeVisible()
     expect(history.location.pathname).toBe("/settings/capabilities")
     // The discarded edit is gone when the shop page opens again.
-    await openSection(user, "Shop profile")
+    await openSection(user, "General")
     expect(await screen.findByLabelText("Shop name")).toHaveValue("Khanect POS")
   })
 
@@ -1884,7 +1893,7 @@ describe("Settings managed Team task ownership", () => {
     ).toBeChecked()
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("heading", { name: "Appearance" })
+      screen.queryByRole("heading", { name: "Preferences" })
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("navigation", { name: "Settings sections" })
