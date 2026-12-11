@@ -18,9 +18,10 @@ export const STARTER_LABELS: Record<StarterPart, MessageKey> = {
   sections: "settings.starter.sections",
   tables: "settings.starter.tables",
   options: "settings.starter.options",
+  rooms: "settings.starter.rooms",
 }
 
-/** What a shop can start with: no tables where table service is off. */
+/** What a shop can start with: no tables or rooms where those are off. */
 export function starterOffers(
   offers: readonly StarterOffer[] | undefined,
   features: RetailCapabilities
@@ -28,7 +29,8 @@ export function starterOffers(
   return (offers ?? []).filter(
     (offer) =>
       offer.part in STARTER_LABELS &&
-      (offer.part !== "tables" || features.table_service)
+      (offer.part !== "tables" || features.table_service) &&
+      (offer.part !== "rooms" || features.rooms)
   )
 }
 

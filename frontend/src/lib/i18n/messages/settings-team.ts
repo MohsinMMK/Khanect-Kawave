@@ -202,6 +202,8 @@ export const settingsTeamEn = {
   "settings.team.role.waiter.description":
     "Takes orders and sends them to the kitchen. No payments.",
   "settings.team.role.kitchen.description": "Sees the kitchen screen only.",
+  "settings.team.role.housekeeping.description":
+    "Sees which rooms to clean, and nothing else.",
   "settings.team.role.cashier.description":
     "Sells, takes payments and sends quotes. No costs or books.",
   "settings.team.roles.title": "What each role can do",

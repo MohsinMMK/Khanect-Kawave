@@ -201,6 +201,8 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
   "settings.team.role.waiter.description":
     "يأخذ الطلبات ويرسلها إلى المطبخ. دون المدفوعات.",
   "settings.team.role.kitchen.description": "يرى شاشة المطبخ فقط.",
+  "settings.team.role.housekeeping.description":
+    "يرى الغرف التي تحتاج إلى تنظيف فقط.",
   "settings.team.role.cashier.description":
     "يبيع ويستلم المدفوعات ويرسل عروض الأسعار. دون التكاليف أو الدفاتر.",
   "settings.team.roles.title": "ما يمكن لكل دور فعله",

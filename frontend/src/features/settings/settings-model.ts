@@ -14,6 +14,7 @@ export type SettingsSection =
   | "warranty"
   | "quick-keys"
   | "tables"
+  | "rooms"
   | "delivery-apps"
   | "documents"
   | "team"
@@ -39,6 +40,8 @@ type SettingsAudience = {
   managed?: boolean
   /** The shop serves tables (Features). Tables shows only when true. */
   tableServiceEnabled?: boolean
+  /** The shop lets rooms (Features). Rooms shows only when true. */
+  roomsEnabled?: boolean
   /** The shop delivers orders (Features). Delivery apps shows only when true. */
   deliveryEnabled?: boolean
 }
@@ -86,6 +89,10 @@ export function settingsSectionVisible(
       return (
         audience.tableServiceEnabled === true &&
         allows(audience, "business_configure")
+      )
+    case "rooms":
+      return (
+        audience.roomsEnabled === true && allows(audience, "business_configure")
       )
     case "delivery-apps":
       // Sell offers channels on delivery orders, which need table service.

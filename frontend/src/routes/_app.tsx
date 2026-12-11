@@ -1,4 +1,4 @@
-import { kitchenMayOpen, kitchenOnly } from "@/lib/jobs"
+import { onlyPage, onlyPageAllows } from "@/lib/jobs"
 import { Outlet, createFileRoute, redirect } from "@tanstack/react-router"
 
 import { RoutePending } from "@/components/route-pending"
@@ -34,8 +34,9 @@ export const Route = createFileRoute("/_app")({
     if (waitingForAccess(user)) {
       throw redirect({ to: "/access" })
     }
-    if (kitchenOnly(user) && !kitchenMayOpen(location.pathname)) {
-      throw redirect({ to: "/kitchen" })
+    const page = onlyPage(user.job)
+    if (page && !onlyPageAllows(page, location.pathname)) {
+      throw redirect({ to: page })
     }
     return { user }
   },

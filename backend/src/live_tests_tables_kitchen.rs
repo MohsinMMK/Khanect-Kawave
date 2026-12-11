@@ -840,6 +840,8 @@ async fn kitchen_tickets_follow_a_held_order_to_its_sale() {
     )
     .await;
 
+    a_guest_stays_from_booking_to_check_out(&router, &pool, &owner, &cashier, &cook).await;
+
     // Tickets keep what they say and are never removed.
     for statement in [
         "UPDATE kitchen_tickets SET table_label = 'T9'",
@@ -858,6 +860,208 @@ async fn kitchen_tickets_follow_a_held_order_to_its_sale() {
         .execute(&pool)
         .await;
     assert!(held_number.is_err(), "a held order keeps its number");
+}
+
+/// A room is booked once, its nights are billed once, and whoever cleans it
+/// sees rooms and nothing else (0135).
+async fn a_guest_stays_from_booking_to_check_out(
+    router: &axum::Router,
+    pool: &PgPool,
+    owner: &SessionCookies,
+    cashier: &SessionCookies,
+    cook: &SessionCookies,
+) {
+    let room = |label: &str| json!({"label": label, "new_type": {"name": "Deluxe room", "nightly_price": "100.00"}});
+    let (status, off) = call(router, Method::POST, "/api/rooms", room("101"), owner).await;
+    assert_eq!(status, StatusCode::CONFLICT, "rooms are off: {off}");
+    sqlx::query("UPDATE shop_settings SET capability_rooms = TRUE WHERE id = 1")
+        .execute(pool)
+        .await
+        .unwrap();
+    let (status, _) = call(router, Method::POST, "/api/rooms", room("101"), cashier).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, rooms) = call(router, Method::POST, "/api/rooms", room("101"), owner).await;
+    assert_eq!(status, StatusCode::CREATED, "{rooms}");
+    let room_id = rooms["rooms"][0]["id"].as_str().unwrap().to_owned();
+    let nights = rooms["rooms"][0]["variant_id"].clone();
+    let (status, _) = call(
+        router,
+        Method::POST,
+        "/api/rooms",
+        json!({"label": "101", "variant_id": nights}),
+        owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "one room 101");
+
+    let today: chrono::NaiveDate =
+        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    let day = |days: u64| (today + chrono::Days::new(days)).to_string();
+    let booking = |id: &str, from: u64, to: u64| {
+        json!({"id": id, "room_id": room_id, "party_id": "kitchen-customer",
+               "arrives_on": day(from), "departs_on": day(to),
+               "nightly_rate": "100.00", "guests": 2})
+    };
+    for (id, from, to, expected) in [
+        ("stay-1", 0, 3, StatusCode::NO_CONTENT),
+        ("stay-1", 0, 3, StatusCode::NO_CONTENT),
+        ("stay-2", 2, 4, StatusCode::CONFLICT),
+        ("stay-2", 3, 3, StatusCode::BAD_REQUEST),
+        ("stay-2", 3, 4, StatusCode::NO_CONTENT),
+    ] {
+        let response = send(
+            router.clone(),
+            json_request(
+                Method::POST,
+                "/api/stays",
+                booking(id, from, to),
+                Some(cashier),
+                true,
+            ),
+        )
+        .await;
+        assert_eq!(response.status(), expected, "{id} {from} {to}");
+    }
+    let move_to = |version: i32, to: &str| json!({"expected_version": version, "to": to});
+    let move_path = "/api/stays/stay-1/move";
+    let (status, _) = call(
+        router,
+        Method::POST,
+        move_path,
+        move_to(2, "check_in"),
+        cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "another version");
+    let (status, bill) = call(
+        router,
+        Method::POST,
+        move_path,
+        move_to(1, "check_in"),
+        cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{bill}");
+    let cart_path = format!(
+        "/api/pos-held-carts/{}",
+        bill["held_cart_id"].as_str().unwrap()
+    );
+    let (_, cart) = call(router, Method::GET, &cart_path, Value::Null, cashier).await;
+    assert_eq!(cart["content"]["lines"][0]["quantity"], "3", "{cart}");
+    let (status, kept) = call(
+        router,
+        Method::DELETE,
+        &format!("{cart_path}?expected_version=1"),
+        Value::Null,
+        cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "a guest's bill stays: {kept}");
+
+    // One night is paid on the way; the rest is billed later.
+    let bill_path = "/api/stays/stay-1/bill";
+    let through = |through: &str| json!({ "through": through });
+    let (status, so_far) = call(router, Method::POST, bill_path, through("today"), cashier).await;
+    assert_eq!(status, StatusCode::OK, "{so_far}");
+    let (_, cart) = call(router, Method::GET, &cart_path, Value::Null, cashier).await;
+    assert_eq!(cart["content"]["lines"][0]["quantity"], "1", "{cart}");
+    let (status, sold) = call(
+        router,
+        Method::POST,
+        "/api/sales",
+        json!({"idempotency_key": "stay-sale", "period_id": "kitchen-period",
+               "party_id": "kitchen-customer",
+               "held_cart_id": cart["id"], "held_cart_version": cart["version"],
+               "lines": [{"kind": "accessory", "variant_id": nights,
+                          "quantity": "1", "unit_price": "100.00"}],
+               "settlements": [{"method": "bank_transfer", "amount": "100.00"}]}),
+        owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{sold}");
+    let (status, again) = call(router, Method::POST, bill_path, through("today"), cashier).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{again}");
+    let (status, rest) = call(
+        router,
+        Method::POST,
+        bill_path,
+        through("departure"),
+        cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{rest}");
+    let rest_path = format!(
+        "/api/pos-held-carts/{}",
+        rest["held_cart_id"].as_str().unwrap()
+    );
+    let (_, cart) = call(router, Method::GET, &rest_path, Value::Null, cashier).await;
+    assert_eq!(cart["content"]["lines"][0]["quantity"], "2", "{cart}");
+    let range = format!("/api/stays?from={}&to={}", day(0), day(14));
+    let (status, listed) = call(router, Method::GET, &range, Value::Null, cashier).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["stays"].as_array().unwrap().len(), 2, "{listed}");
+    assert_eq!(listed["stays"][0]["nights_billed"], json!(1));
+    assert_eq!(listed["stays"][0]["open_bill_id"], rest["held_cart_id"]);
+
+    // Leaving after the night already paid leaves nothing to bill.
+    let leave = json!({"expected_version": 2, "to": "check_out", "charge": "stayed"});
+    let (status, left) = call(router, Method::POST, move_path, leave, cashier).await;
+    assert_eq!(status, StatusCode::OK, "{left}");
+    assert_eq!(left["held_cart_id"], Value::Null);
+    let (status, _) = call(
+        router,
+        Method::DELETE,
+        &format!("/api/rooms/{room_id}"),
+        Value::Null,
+        owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "a room with stays is kept");
+
+    let (status, created) = call(
+        router,
+        Method::POST,
+        "/api/users",
+        json!({"username": "a_cleaner", "password": "kitchen-password-1",
+               "role": "cashier", "job": "housekeeping"}),
+        owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let cleaner = login(router, "a_cleaner", "kitchen-password-1").await;
+    for path in [
+        range.as_str(),
+        "/api/rooms",
+        "/api/kitchen/board",
+        "/api/parties",
+    ] {
+        let (status, _) = call(router, Method::GET, path, Value::Null, &cleaner).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+    }
+    let (status, _) = call(router, Method::GET, "/api/housekeeping", Value::Null, cook).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, to_clean) = call(
+        router,
+        Method::GET,
+        "/api/housekeeping",
+        Value::Null,
+        &cleaner,
+    )
+    .await;
+    assert_eq!(to_clean[0]["housekeeping"], "dirty", "{to_clean}");
+    let (status, clean) = call(
+        router,
+        Method::PUT,
+        &format!("/api/housekeeping/{room_id}"),
+        json!({"status": "clean"}),
+        &cleaner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{clean}");
+    assert_eq!(clean[0]["housekeeping"], "clean");
 }
 
 /// Splitting an order and joining it again never makes the kitchen cook an

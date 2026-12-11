@@ -3,6 +3,7 @@
 //! what they may see; the job sets which permissions they start with and
 //! where they land. `users.job` is NULL for a role's own job, so people from
 //! before jobs keep exactly what they had.
+use crate::auth::capabilities::Capability;
 use crate::auth::extract::Role;
 use crate::error::AppError;
 use serde::Serialize;
@@ -33,16 +34,18 @@ pub enum Job {
     Cashier,
     Waiter,
     Kitchen,
+    Housekeeping,
 }
 
 impl Job {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Owner,
         Self::Manager,
         Self::Accountant,
         Self::Cashier,
         Self::Waiter,
         Self::Kitchen,
+        Self::Housekeeping,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -53,6 +56,7 @@ impl Job {
             Self::Cashier => "cashier",
             Self::Waiter => "waiter",
             Self::Kitchen => "kitchen",
+            Self::Housekeeping => "housekeeping",
         }
     }
 
@@ -65,7 +69,16 @@ impl Job {
         match self {
             Self::Owner => Role::Owner,
             Self::Manager | Self::Accountant => Role::Accountant,
-            Self::Cashier | Self::Waiter | Self::Kitchen => Role::Cashier,
+            Self::Cashier | Self::Waiter | Self::Kitchen | Self::Housekeeping => Role::Cashier,
+        }
+    }
+
+    /// The one permission a person who works on a single screen has.
+    pub fn only(self) -> Option<Capability> {
+        match self {
+            Self::Kitchen => Some(Capability::KitchenUpdate),
+            Self::Housekeeping => Some(Capability::RoomsUpdate),
+            _ => None,
         }
     }
 

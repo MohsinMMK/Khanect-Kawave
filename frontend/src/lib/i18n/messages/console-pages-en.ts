@@ -60,6 +60,7 @@ export const consolePagesEn = {
   "console.businessType.restaurant": "Restaurant",
   "console.businessType.cafe": "Café",
   "console.businessType.clothing": "Clothing",
+  "console.businessType.hotel": "Hotel",
   "console.approvedVia.code": "Access code",
   "console.approvedVia.link": "Emailed link",
   "console.approvedVia.command": "Direct approval",

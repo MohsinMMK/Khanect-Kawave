@@ -21,6 +21,7 @@ const NONE = {
   immediate_services: false,
   delivery: false,
   table_service: false,
+  rooms: false,
 }
 
 describe("shop types", () => {
@@ -40,6 +41,7 @@ describe("shop types", () => {
       ...NONE,
       delivery: true,
       table_service: false,
+      rooms: false,
     })
   })
 

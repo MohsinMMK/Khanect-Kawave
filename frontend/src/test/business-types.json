@@ -7,7 +7,8 @@
       "warranties": true,
       "immediate_services": true,
       "delivery": false,
-      "table_service": false
+      "table_service": false,
+      "rooms": false
     },
     "locked": ["device_identity"],
     "starter": [
@@ -25,7 +26,8 @@
       "warranties": false,
       "immediate_services": true,
       "delivery": false,
-      "table_service": false
+      "table_service": false,
+      "rooms": false
     },
     "locked": [],
     "starter": []
@@ -38,7 +40,8 @@
       "warranties": false,
       "immediate_services": false,
       "delivery": false,
-      "table_service": true
+      "table_service": true,
+      "rooms": false
     },
     "locked": ["device_identity", "trade_ins", "warranties"],
     "starter": [
@@ -60,7 +63,8 @@
       "warranties": false,
       "immediate_services": false,
       "delivery": false,
-      "table_service": true
+      "table_service": true,
+      "rooms": false
     },
     "locked": ["device_identity", "trade_ins", "warranties"],
     "starter": [
@@ -88,13 +92,37 @@
       "warranties": false,
       "immediate_services": true,
       "delivery": false,
-      "table_service": false
+      "table_service": false,
+      "rooms": false
     },
     "locked": ["device_identity", "trade_ins", "warranties"],
     "starter": [
       {
         "part": "sections",
         "names": ["Women", "Men", "Kids"]
+      }
+    ]
+  },
+  {
+    "value": "hotel",
+    "defaults": {
+      "device_identity": false,
+      "trade_ins": false,
+      "warranties": false,
+      "immediate_services": true,
+      "delivery": false,
+      "table_service": false,
+      "rooms": true
+    },
+    "locked": ["device_identity", "trade_ins", "warranties"],
+    "starter": [
+      {
+        "part": "sections",
+        "names": ["Rooms", "Food and drink", "Extras"]
+      },
+      {
+        "part": "rooms",
+        "names": ["101", "102", "103", "104", "105", "106"]
       }
     ]
   }

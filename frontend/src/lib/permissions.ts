@@ -27,6 +27,7 @@ export const PERMISSION_KEYS = [
   "party_write",
   "schema_manage",
   "kitchen_update",
+  "rooms_update",
 ] as const
 
 export type PermissionKey = (typeof PERMISSION_KEYS)[number]
@@ -68,6 +69,12 @@ export const PERMISSION_GROUP_LABELS: Readonly<
   tables: "permissions.group.tables",
 }
 
+/** The one thing each of these jobs does. */
+const ONLY_PERMISSION: Partial<Record<Job, PermissionKey>> = {
+  kitchen: "kitchen_update",
+  housekeeping: "rooms_update",
+}
+
 /** What a waiter starts without: they take orders, not money. */
 const NOT_WAITER: readonly PermissionKey[] = [
   "sales_document_issue",
@@ -95,13 +102,15 @@ function permission(
     label: `permissions.${key}.label`,
     description: `permissions.${key}.description`,
     defaults: perJob((job) => {
-      if (job === "kitchen") return key === "kitchen_update"
+      const only = ONLY_PERMISSION[job]
+      if (only) return key === only
       if (job === "waiter" && NOT_WAITER.includes(key)) return false
       return jobRole(job) === "cashier" ? cashierDefault : true
     }),
     adjustable: perJob((job) => {
       if (job === "owner") return false
-      if (job === "kitchen") return key === "kitchen_update"
+      const only = ONLY_PERMISSION[job]
+      if (only) return key === only
       return jobRole(job) === "cashier" ? cashierAdjustable : true
     }),
   }
@@ -116,7 +125,8 @@ function permission(
  * Changing a table's fields and shared views (owner decision, 15 Nov 2026)
  * is never a cashier's. A manager starts as an accountant does. A waiter
  * starts as a cashier without completing sales, customer payments, returns
- * or sending documents; a kitchen person only moves kitchen tickets.
+ * or sending documents; a kitchen person only moves kitchen tickets and
+ * housekeeping only marks rooms.
  */
 export const PERMISSIONS: readonly PermissionDefinition[] = [
   permission("sales_document_issue", "sales", true, true),
@@ -127,6 +137,7 @@ export const PERMISSIONS: readonly PermissionDefinition[] = [
   permission("correction_issue", "sales", false, false),
   permission("document_reverse", "sales", false, false),
   permission("kitchen_update", "sales", true, true),
+  permission("rooms_update", "sales", true, true),
   permission("customer_payment_record", "payments", true, true),
   permission("supplier_payment_record", "payments", false, false),
   permission("purchase_record", "stock", false, false),

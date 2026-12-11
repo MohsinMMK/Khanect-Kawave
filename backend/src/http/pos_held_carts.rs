@@ -12,7 +12,7 @@ use crate::domain::held_order_moves::{MoveItems, MovedItems, move_held_items};
 use crate::domain::pos_held_carts::{
     HeldCartActor, PosHeldCartCreate, PosHeldCartPage, PosHeldCartUpdate, PosHeldCartView,
     create_pos_held_cart, discard_pos_held_cart, get_pos_held_cart, list_pos_held_cart_page,
-    table_service_on, update_pos_held_cart,
+    orders_are_shared, update_pos_held_cart,
 };
 use crate::error::AppError;
 
@@ -21,10 +21,10 @@ fn staff(user: &AuthUser) -> Result<(), AppError> {
 }
 
 /// Owners, managers and accountants see every open order; so does everyone
-/// who sells in a shop with tables (owner decision, 10 Dec 2026), where one
+/// who sells in a shop with tables or rooms (owner decision, 10 Dec 2026), where one
 /// person takes the order and another the payment.
 pub(super) async fn sees_all(user: &AuthUser, pool: &PgPool) -> Result<bool, AppError> {
-    Ok(user.role != Role::Cashier || table_service_on(pool).await?)
+    Ok(user.role != Role::Cashier || orders_are_shared(pool).await?)
 }
 
 async fn actor<'a>(user: &'a AuthUser, pool: &PgPool) -> Result<HeldCartActor<'a>, AppError> {

@@ -995,6 +995,20 @@ pub fn sale_kitchen_items(lines: &[super::sale::SaleLineInput]) -> Vec<KitchenIt
         .collect()
 }
 
+/// The items without hotel nights (0135), which nobody prepares.
+pub async fn without_rooms_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    items: Vec<KitchenItem>,
+) -> Result<Vec<KitchenItem>, AppError> {
+    let rooms: Vec<String> = sqlx::query_scalar("SELECT DISTINCT variant_id FROM rooms")
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(items
+        .into_iter()
+        .filter(|item| !rooms.contains(&item.variant_id))
+        .collect())
+}
+
 /// Tickets for a table-service sale as it posts: what its held order did
 /// not send (or the whole order for a direct sale), and stops for what the
 /// sale left out.
@@ -1013,7 +1027,7 @@ pub async fn sale_tickets_tx(
         Some(id) => sent_lines_tx(tx, id).await?,
         None => Vec::new(),
     };
-    let changes = posting_changes(&sent, items);
+    let changes = posting_changes(&sent, &without_rooms_tx(tx, items.to_vec()).await?);
     if changes.is_empty() {
         return Ok(Vec::new());
     }

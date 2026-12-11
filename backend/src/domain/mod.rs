@@ -32,6 +32,8 @@ pub mod document_settings;
 pub mod fulfillment;
 pub mod held_order_moves;
 pub mod home_summary;
+pub mod hotel_rooms;
+pub mod hotel_stays;
 pub mod invoice_drafts;
 pub mod invoice_links;
 pub mod invoice_reminders;

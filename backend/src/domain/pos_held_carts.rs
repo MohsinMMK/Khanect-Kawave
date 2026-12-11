@@ -639,13 +639,14 @@ async fn require_table_service_tx(
     }
 }
 
-/// Whether this shop has tables turned on (Settings › Features).
-pub async fn table_service_on(pool: &PgPool) -> Result<bool, AppError> {
-    Ok(
-        sqlx::query_scalar("SELECT capability_table_service FROM shop_settings WHERE id=1")
-            .fetch_one(pool)
-            .await?,
+/// Whether everyone who sells shares every open order: in a shop with tables
+/// or rooms (Settings › Features).
+pub async fn orders_are_shared(pool: &PgPool) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT capability_table_service OR capability_rooms FROM shop_settings WHERE id=1",
     )
+    .fetch_one(pool)
+    .await?)
 }
 
 pub(super) async fn table_service_on_tx(
@@ -719,7 +720,10 @@ async fn plan_kitchen_send_tx(
         }
         None => (Vec::new(), false),
     };
-    let changes = kitchen::held_changes(&sent, &kitchen_items(content));
+    let changes = kitchen::held_changes(
+        &sent,
+        &kitchen::without_rooms_tx(tx, kitchen_items(content)).await?,
+    );
     if changes.is_empty() {
         return Ok(None);
     }
@@ -1019,6 +1023,19 @@ pub async fn discard_pos_held_cart(
     if row.try_get::<i32, _>("version")? != expected_version {
         return Err(held_cart_changed());
     }
+    super::hotel_stays::refuse_guest_bill_tx(&mut tx, id).await?;
+    discard_open_tx(&mut tx, actor, id, expected_version).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Discards an open held cart the caller has locked.
+pub(super) async fn discard_open_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: HeldCartActor<'_>,
+    id: &str,
+    expected_version: i32,
+) -> Result<(), AppError> {
     let discarded = sqlx::query(
         "UPDATE pos_held_carts
          SET status = 'discarded', version = version + 1, updated_by_user_id = $2,
@@ -1029,23 +1046,21 @@ pub async fn discard_pos_held_cart(
     .bind(id)
     .bind(actor.user_id)
     .bind(expected_version)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     if discarded.rows_affected() != 1 {
         return Err(held_cart_changed());
     }
-    stop_sent_tx(&mut tx, actor, id, expected_version + 1).await?;
+    stop_sent_tx(tx, actor, id, expected_version + 1).await?;
     audit_tx(
-        &mut tx,
+        tx,
         AUDIT_ENTITY,
         actor.user_id,
         "pos_held_cart.discard",
         id,
         json!({"version": i64::from(expected_version) + 1}),
     )
-    .await?;
-    tx.commit().await?;
-    Ok(())
+    .await
 }
 
 /// A discarded held order tells the kitchen to stop everything it was sent.

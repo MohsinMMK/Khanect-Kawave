@@ -422,5 +422,10 @@ mod tests {
                 .checklist_line()
                 .starts_with("Set to clothing.")
         );
+        assert!(
+            BusinessType::Hotel
+                .checklist_line()
+                .starts_with("Set to hotel.")
+        );
     }
 }

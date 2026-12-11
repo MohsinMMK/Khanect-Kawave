@@ -57,6 +57,11 @@ export const CAPABILITY_ROWS: ReadonlyArray<{
     label: "settings.capabilities.tableService",
     description: "settings.capabilities.tableServiceHelp",
   },
+  {
+    key: "rooms",
+    label: "settings.capabilities.rooms",
+    description: "settings.capabilities.roomsHelp",
+  },
 ]
 
 /** True when the shop type fixes this switch, so nobody can turn it. */

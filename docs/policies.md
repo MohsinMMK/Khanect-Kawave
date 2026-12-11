@@ -172,6 +172,15 @@ Owner decision of 18 October 2026:
 - A table and guests (1 to 99) belong to dine in only. Order facts are refused while table service is off and on a sale that fulfils an accepted quotation.
 - Order facts are display only: no ledger, stock or report rule reads them.
 
+## Hotel stays
+
+- Owner decision (11 Dec 2026): a stay is working state and posts nothing. Its bill is an ordinary held sale with the nights as lines of the room type's item; room income, like any sale, is recorded when that bill is completed, not night by night.
+- A night counts as billed once its held sale becomes a sale. A stay has at most one open bill; that bill cannot be discarded, its nights cannot be moved to another order, and billing never charges a night twice.
+- A room holds one guest on a night. A guest past their leaving date still holds tonight. A stay with billed nights cannot be cancelled; return the sale instead.
+- Leaving early, staff choose the nights stayed or all nights booked. Checking out marks the room for cleaning.
+- A deposit is an ordinary customer deposit. A night at a price other than the room type's needs the price-change permission to bill.
+- No room tax and no passport or identity numbers are kept.
+
 ## Tips, service charge and Z reports
 
 - Owner decision D4 (2 Dec 2026): a tip is money owed to staff (Tips owed to staff, a liability), never income; a service charge is its own income line (Service charge income).

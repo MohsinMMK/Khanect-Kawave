@@ -114,6 +114,7 @@ describe("persisted held sales", () => {
                   immediate_services: options.services ?? true,
                   delivery: false,
                   table_service: true,
+                  rooms: false,
                 },
               })
             : shopSettingsFixture()

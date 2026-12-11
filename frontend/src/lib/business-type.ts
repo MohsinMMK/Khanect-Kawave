@@ -1,4 +1,5 @@
 import {
+  BedDoubleIcon,
   ClothesIcon,
   Coffee02Icon,
   Restaurant01Icon,
@@ -106,6 +107,18 @@ const BUSINESS_TYPES: Record<BusinessProfile, BusinessType> = {
     sampleLines: "clothes",
     variationNames: ["Size", "Color"],
   },
+  hotel: {
+    label: "settings.capabilities.profile.hotel",
+    description: "settings.capabilities.profile.hotelHelp",
+    icon: BedDoubleIcon,
+    consoleLabel: "console.businessType.hotel",
+    lockedReason: "settings.capabilities.hotelNoDevices",
+    brandOptional: true,
+    menuCatalog: true,
+    categoryExample: "Rooms or Extras",
+    sampleLines: "menu",
+    variationNames: ["Size"],
+  },
 }
 
 /** Undefined for a type this version does not know. */
@@ -124,7 +137,7 @@ export type Shop = {
 /**
  * The shop behind a settings answer. Before settings load, the features most
  * shops use read as on, so no screen hides something the shop uses; delivery
- * and tables read as off. The server refuses anything switched off.
+ * tables and rooms read as off. The server refuses anything switched off.
  */
 export function shopFrom(settings: ShopSettings | undefined): Shop {
   const saved = settings?.capabilities
@@ -139,6 +152,7 @@ export function shopFrom(settings: ShopSettings | undefined): Shop {
       immediate_services: saved?.immediate_services !== false,
       delivery: saved?.delivery === true,
       table_service: saved?.table_service === true,
+      rooms: saved?.rooms === true,
     },
   }
 }

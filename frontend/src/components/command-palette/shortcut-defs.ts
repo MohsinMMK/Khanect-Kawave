@@ -158,6 +158,7 @@ export function settingDefs(
     { value: "warranty", label: "Warranty" },
     { value: "quick-keys", label: "Quick keys" },
     { value: "tables", label: "Tables" },
+    { value: "rooms", label: "Rooms" },
     { value: "delivery-apps", label: "Delivery apps" },
     { value: "team", label: "Team" },
     { value: "capabilities", label: "Features" },
@@ -174,6 +175,7 @@ export function settingDefs(
         warrantiesEnabled: features.warranties,
         managed,
         tableServiceEnabled: features.table_service,
+        roomsEnabled: features.rooms,
         deliveryEnabled: features.delivery,
       })
     )

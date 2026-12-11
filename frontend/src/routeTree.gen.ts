@@ -33,6 +33,8 @@ import { Route as AppCalendarRouteImport } from './routes/_app/calendar'
 import { Route as AppCatalogRouteImport } from './routes/_app/catalog'
 import { Route as AppCheckRouteImport } from './routes/_app/check'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
+import { Route as AppFrontDeskRouteImport } from './routes/_app/front-desk'
+import { Route as AppHousekeepingRouteImport } from './routes/_app/housekeeping'
 import { Route as AppKitchenRouteImport } from './routes/_app/kitchen'
 import { Route as AppLotsRouteImport } from './routes/_app/lots'
 import { Route as AppMoneyRouteImport } from './routes/_app/money'
@@ -204,6 +206,16 @@ const AppCheckRoute = AppCheckRouteImport.update({
 const AppDashboardRoute = AppDashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppFrontDeskRoute = AppFrontDeskRouteImport.update({
+  id: '/front-desk',
+  path: '/front-desk',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppHousekeepingRoute = AppHousekeepingRouteImport.update({
+  id: '/housekeeping',
+  path: '/housekeeping',
   getParentRoute: () => AppRoute,
 } as any)
 const AppKitchenRoute = AppKitchenRouteImport.update({
@@ -497,6 +509,8 @@ export interface FileRoutesByFullPath {
   '/catalog': typeof AppCatalogRoute
   '/check': typeof AppCheckRoute
   '/dashboard': typeof AppDashboardRoute
+  '/front-desk': typeof AppFrontDeskRoute
+  '/housekeeping': typeof AppHousekeepingRoute
   '/kitchen': typeof AppKitchenRoute
   '/lots': typeof AppLotsRoute
   '/money': typeof AppMoneyRoute
@@ -574,6 +588,8 @@ export interface FileRoutesByTo {
   '/catalog': typeof AppCatalogRoute
   '/check': typeof AppCheckRoute
   '/dashboard': typeof AppDashboardRoute
+  '/front-desk': typeof AppFrontDeskRoute
+  '/housekeeping': typeof AppHousekeepingRoute
   '/kitchen': typeof AppKitchenRoute
   '/lots': typeof AppLotsRoute
   '/money': typeof AppMoneyRoute
@@ -654,6 +670,8 @@ export interface FileRoutesById {
   '/_app/catalog': typeof AppCatalogRoute
   '/_app/check': typeof AppCheckRoute
   '/_app/dashboard': typeof AppDashboardRoute
+  '/_app/front-desk': typeof AppFrontDeskRoute
+  '/_app/housekeeping': typeof AppHousekeepingRoute
   '/_app/kitchen': typeof AppKitchenRoute
   '/_app/lots': typeof AppLotsRoute
   '/_app/money': typeof AppMoneyRoute
@@ -734,6 +752,8 @@ export interface FileRouteTypes {
     | '/catalog'
     | '/check'
     | '/dashboard'
+    | '/front-desk'
+    | '/housekeeping'
     | '/kitchen'
     | '/lots'
     | '/money'
@@ -811,6 +831,8 @@ export interface FileRouteTypes {
     | '/catalog'
     | '/check'
     | '/dashboard'
+    | '/front-desk'
+    | '/housekeeping'
     | '/kitchen'
     | '/lots'
     | '/money'
@@ -890,6 +912,8 @@ export interface FileRouteTypes {
     | '/_app/catalog'
     | '/_app/check'
     | '/_app/dashboard'
+    | '/_app/front-desk'
+    | '/_app/housekeeping'
     | '/_app/kitchen'
     | '/_app/lots'
     | '/_app/money'
@@ -1140,6 +1164,20 @@ declare module '@tanstack/react-router' {
       path: '/dashboard'
       fullPath: '/dashboard'
       preLoaderRoute: typeof AppDashboardRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/front-desk': {
+      id: '/_app/front-desk'
+      path: '/front-desk'
+      fullPath: '/front-desk'
+      preLoaderRoute: typeof AppFrontDeskRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/housekeeping': {
+      id: '/_app/housekeeping'
+      path: '/housekeeping'
+      fullPath: '/housekeeping'
+      preLoaderRoute: typeof AppHousekeepingRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/kitchen': {
@@ -1523,6 +1561,8 @@ interface AppRouteChildren {
   AppCatalogRoute: typeof AppCatalogRoute
   AppCheckRoute: typeof AppCheckRoute
   AppDashboardRoute: typeof AppDashboardRoute
+  AppFrontDeskRoute: typeof AppFrontDeskRoute
+  AppHousekeepingRoute: typeof AppHousekeepingRoute
   AppKitchenRoute: typeof AppKitchenRoute
   AppLotsRoute: typeof AppLotsRoute
   AppMoneyRoute: typeof AppMoneyRoute
@@ -1565,6 +1605,8 @@ const AppRouteChildren: AppRouteChildren = {
   AppCatalogRoute: AppCatalogRoute,
   AppCheckRoute: AppCheckRoute,
   AppDashboardRoute: AppDashboardRoute,
+  AppFrontDeskRoute: AppFrontDeskRoute,
+  AppHousekeepingRoute: AppHousekeepingRoute,
   AppKitchenRoute: AppKitchenRoute,
   AppLotsRoute: AppLotsRoute,
   AppMoneyRoute: AppMoneyRoute,

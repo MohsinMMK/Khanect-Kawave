@@ -18,6 +18,7 @@ pub enum BusinessType {
     Restaurant,
     Cafe,
     Clothing,
+    Hotel,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -29,6 +30,8 @@ pub struct RetailCapabilities {
     pub delivery: bool,
     /// Tables and kitchen tickets on the till (0115).
     pub table_service: bool,
+    /// Rooms, stays and housekeeping (0135).
+    pub rooms: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -41,10 +44,12 @@ pub struct RetailCapabilitiesPatch {
     pub delivery: Option<bool>,
     #[serde(default)]
     pub table_service: Option<bool>,
+    #[serde(default)]
+    pub rooms: Option<bool>,
 }
 
 /// Whether a type of business tracks devices by IMEI or serial number. The
-/// database holds the same rule (0010, 0127 and 0131).
+/// database holds the same rule (0010, 0127, 0131 and 0135).
 enum DeviceTracking {
     /// The owner decides.
     Optional,
@@ -60,12 +65,13 @@ enum DeviceTracking {
 
 impl BusinessType {
     /// Every type, in the order the owner is offered them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Electronics,
         Self::GeneralRetail,
         Self::Restaurant,
         Self::Cafe,
         Self::Clothing,
+        Self::Hotel,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -75,6 +81,7 @@ impl BusinessType {
             Self::Restaurant => "restaurant",
             Self::Cafe => "cafe",
             Self::Clothing => "clothing",
+            Self::Hotel => "hotel",
         }
     }
 
@@ -91,6 +98,7 @@ impl BusinessType {
                 immediate_services: true,
                 delivery: false,
                 table_service: false,
+                rooms: false,
             },
             // Alterations are a service.
             Self::GeneralRetail | Self::Clothing => RetailCapabilities {
@@ -100,6 +108,7 @@ impl BusinessType {
                 immediate_services: true,
                 delivery: false,
                 table_service: false,
+                rooms: false,
             },
             Self::Restaurant | Self::Cafe => RetailCapabilities {
                 device_identity: false,
@@ -108,6 +117,17 @@ impl BusinessType {
                 immediate_services: false,
                 delivery: false,
                 table_service: true,
+                rooms: false,
+            },
+            // Laundry and the like are services.
+            Self::Hotel => RetailCapabilities {
+                device_identity: false,
+                trade_ins: false,
+                warranties: false,
+                immediate_services: true,
+                delivery: false,
+                table_service: false,
+                rooms: true,
             },
         }
     }
@@ -130,6 +150,10 @@ impl BusinessType {
                 refusal: "Clothing shops don't track IMEI or serial numbers. Choose another shop type to turn it on.",
                 becoming: "make this shop a clothing shop",
             },
+            Self::Hotel => DeviceTracking::Never {
+                refusal: "Hotels don't track IMEI or serial numbers. Choose another shop type to turn it on.",
+                becoming: "make this shop a hotel",
+            },
         }
     }
 
@@ -142,9 +166,13 @@ impl BusinessType {
         }
     }
 
-    /// Menu items need no brand (owner decision D5), and neither do clothes.
+    /// Menu items need no brand (owner decision D5), and neither do clothes or
+    /// rooms.
     pub fn brand_optional(self) -> bool {
-        matches!(self, Self::Restaurant | Self::Cafe | Self::Clothing)
+        matches!(
+            self,
+            Self::Restaurant | Self::Cafe | Self::Clothing | Self::Hotel
+        )
     }
 
     /// The setup checklist asks for a device first, not a counted item.
@@ -160,6 +188,7 @@ impl BusinessType {
             Self::Restaurant => "Set to restaurant. You can change it in Features.",
             Self::Cafe => "Set to café. You can change it in Features.",
             Self::Clothing => "Set to clothing. You can change it in Features.",
+            Self::Hotel => "Set to hotel. You can change it in Features.",
         }
     }
 }
@@ -248,6 +277,7 @@ fn capabilities_after(
         ),
         delivery: pick(current.delivery, old.delivery, new.delivery),
         table_service: pick(current.table_service, old.table_service, new.table_service),
+        rooms: pick(current.rooms, old.rooms, new.rooms),
     }
 }
 
@@ -267,6 +297,7 @@ pub fn change(
             immediate_services: capabilities.immediate_services,
             delivery: capabilities.delivery.unwrap_or(current.delivery),
             table_service: capabilities.table_service.unwrap_or(current.table_service),
+            rooms: capabilities.rooms.unwrap_or(current.rooms),
         },
         None => capabilities_after(current_type, current, business_profile),
     };
@@ -328,6 +359,7 @@ mod tests {
                 immediate_services: true,
                 delivery: false,
                 table_service: false,
+                rooms: false,
             }
         );
     }
@@ -347,9 +379,9 @@ mod tests {
         }
     }
 
-    /// Every mix of the six switches.
+    /// Every mix of the seven switches.
     fn every_mix() -> Vec<RetailCapabilities> {
-        (0..64u8)
+        (0..128u8)
             .map(|bits| RetailCapabilities {
                 device_identity: bits & 1 != 0,
                 trade_ins: bits & 2 != 0,
@@ -357,6 +389,7 @@ mod tests {
                 immediate_services: bits & 8 != 0,
                 delivery: bits & 16 != 0,
                 table_service: bits & 32 != 0,
+                rooms: bits & 64 != 0,
             })
             .collect()
     }
@@ -379,6 +412,9 @@ mod tests {
             ),
             BusinessType::Clothing if tracked => Some(
                 "Clothing shops don't track IMEI or serial numbers. Choose another shop type to turn it on.",
+            ),
+            BusinessType::Hotel if tracked => Some(
+                "Hotels don't track IMEI or serial numbers. Choose another shop type to turn it on.",
             ),
             _ if !tracked && (capabilities.trade_ins || capabilities.warranties) => {
                 Some("Trade-ins and warranties need IMEI or serial number tracking turned on.")
@@ -470,12 +506,19 @@ mod tests {
                     let action = match (current_profile, profile) {
                         // Neither ever held a device.
                         (
-                            BusinessType::Restaurant | BusinessType::Cafe | BusinessType::Clothing,
-                            BusinessType::Restaurant | BusinessType::Cafe | BusinessType::Clothing,
+                            BusinessType::Restaurant
+                            | BusinessType::Cafe
+                            | BusinessType::Clothing
+                            | BusinessType::Hotel,
+                            BusinessType::Restaurant
+                            | BusinessType::Cafe
+                            | BusinessType::Clothing
+                            | BusinessType::Hotel,
                         ) => None,
                         (_, BusinessType::Restaurant) => Some("make this shop a restaurant"),
                         (_, BusinessType::Cafe) => Some("make this shop a café"),
                         (_, BusinessType::Clothing) => Some("make this shop a clothing shop"),
+                        (_, BusinessType::Hotel) => Some("make this shop a hotel"),
                         _ if stops_tracking => Some("turn off IMEI and serial number tracking"),
                         _ => None,
                     };
@@ -499,14 +542,16 @@ mod tests {
                         immediate_services: wanted.immediate_services,
                         delivery: later.then_some(wanted.delivery),
                         table_service: later.then_some(wanted.table_service),
+                        rooms: later.then_some(wanted.rooms),
                     };
                     check(Some(patch(true)), wanted.clone());
-                    // An older client leaves out delivery and tables.
+                    // An older client leaves out delivery, tables and rooms.
                     check(
                         Some(patch(false)),
                         RetailCapabilities {
                             delivery: current.delivery,
                             table_service: current.table_service,
+                            rooms: current.rooms,
                             ..wanted.clone()
                         },
                     );
@@ -544,6 +589,7 @@ mod tests {
                 immediate_services: on.contains(&"immediate_services"),
                 delivery: on.contains(&"delivery"),
                 table_service: on.contains(&"table_service"),
+                rooms: on.contains(&"rooms"),
             }
         };
         let cases = cases.as_array().expect("a list");
@@ -608,6 +654,7 @@ mod tests {
                 immediate_services: true,
                 delivery: false,
                 table_service: false,
+                rooms: false,
             },
         );
         assert!(error.is_err());

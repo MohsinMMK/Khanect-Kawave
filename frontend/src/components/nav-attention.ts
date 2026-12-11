@@ -1,4 +1,4 @@
-import { kitchenOnly } from "@/lib/jobs"
+import { onlyPage } from "@/lib/jobs"
 import { useQuery } from "@tanstack/react-query"
 import { useMemo } from "react"
 
@@ -64,7 +64,7 @@ export function useNavAttention(): ReadonlySet<string> {
   const { user } = useAuth()
   const signedIn =
     Boolean(user) &&
-    !kitchenOnly(user) &&
+    !onlyPage(user?.job) &&
     !waitingForAccess(user) &&
     !needsFirstPassword(user)
   const { features } = useShop({ enabled: signedIn })

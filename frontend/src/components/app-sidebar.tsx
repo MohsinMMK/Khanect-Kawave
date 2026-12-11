@@ -1,4 +1,4 @@
-import { jobLabel, jobRole } from "@/lib/jobs"
+import { jobLabel, jobRole, onlyPage } from "@/lib/jobs"
 import { flushSync } from "react-dom"
 import { SidebarAccountMenu } from "@/components/sidebar-account-menu"
 import { SidebarShopMenu } from "@/components/sidebar-shop-menu"
@@ -375,28 +375,27 @@ export function AppSidebar({
     requestPaletteOpen(returnFocus)
   }
 
-  // Search finds records a kitchen person cannot open.
-  const searchButton =
-    role === "kitchen" ? null : (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={searchLabel}
-              data-tour="search"
-              onClick={openSearch}
-            />
-          }
-        >
-          <HugeiconsIcon icon={SearchIcon} strokeWidth={2} />
-        </TooltipTrigger>
-        <TooltipContent side={folded ? "inline-end" : "bottom"}>
-          {searchLabel}
-        </TooltipContent>
-      </Tooltip>
-    )
+  // Search finds records a person with one page cannot open.
+  const searchButton = onlyPage(role) ? null : (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={searchLabel}
+            data-tour="search"
+            onClick={openSearch}
+          />
+        }
+      >
+        <HugeiconsIcon icon={SearchIcon} strokeWidth={2} />
+      </TooltipTrigger>
+      <TooltipContent side={folded ? "inline-end" : "bottom"}>
+        {searchLabel}
+      </TooltipContent>
+    </Tooltip>
+  )
 
   const panelAction: {
     label: string
@@ -404,55 +403,51 @@ export function AppSidebar({
     warm?: boolean
     /** The rest of what this section can start, under the row's ▾. */
     menu?: ReactNode
-  } | null =
-    role === "kitchen"
-      ? null
-      : shownPanel.id === "home" || shownPanel.id === "sales"
+  } | null = onlyPage(role)
+    ? null
+    : shownPanel.id === "home" || shownPanel.id === "sales"
+      ? {
+          label: t("shell.newSale"),
+          warm: true,
+          menu: (
+            <SalesCreateItems
+              canAddParty={can(user, "party_write")}
+              onChosen={closeMobile}
+            />
+          ),
+          onSelect: () => {
+            openSale()
+            closeMobile()
+          },
+        }
+      : shownPanel.id === "purchasing" && books && can(user, "purchase_record")
         ? {
-            label: t("shell.newSale"),
-            warm: true,
-            menu: (
-              <SalesCreateItems
-                canAddParty={can(user, "party_write")}
-                onChosen={closeMobile}
-              />
-            ),
+            label: t("shell.newPurchase"),
             onSelect: () => {
-              openSale()
               closeMobile()
+              void navigate({ to: "/purchases", search: { create: true } })
             },
           }
-        : shownPanel.id === "purchasing" &&
-            books &&
-            can(user, "purchase_record")
+        : shownPanel.id === "inventory" && books && can(user, "catalog_write")
           ? {
-              label: t("shell.newPurchase"),
+              label: t("shell.addItem"),
               onSelect: () => {
                 closeMobile()
-                void navigate({ to: "/purchases", search: { create: true } })
+                void navigate({ to: "/catalog", search: { create: true } })
               },
             }
-          : shownPanel.id === "inventory" && books && can(user, "catalog_write")
+          : shownPanel.id === "finance" && can(user, "customer_payment_record")
             ? {
-                label: t("shell.addItem"),
+                label: t("shell.takePayment"),
                 onSelect: () => {
                   closeMobile()
-                  void navigate({ to: "/catalog", search: { create: true } })
+                  void navigate({
+                    to: "/money",
+                    search: { task: "customer-payment", party: undefined },
+                  })
                 },
               }
-            : shownPanel.id === "finance" &&
-                can(user, "customer_payment_record")
-              ? {
-                  label: t("shell.takePayment"),
-                  onSelect: () => {
-                    closeMobile()
-                    void navigate({
-                      to: "/money",
-                      search: { task: "customer-payment", party: undefined },
-                    })
-                  },
-                }
-              : null
+            : null
 
   /** Hide is offered on every shown page but the open one and the last. */
   function canHidePage(item: NavDestination): boolean {

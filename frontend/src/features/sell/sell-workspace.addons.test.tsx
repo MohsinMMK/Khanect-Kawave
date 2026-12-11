@@ -99,6 +99,7 @@ function stubCafe({
                 immediate_services: false,
                 delivery: false,
                 table_service: true,
+                rooms: false,
               },
             })
           : shopSettingsFixture()

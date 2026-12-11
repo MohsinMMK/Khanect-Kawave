@@ -58,6 +58,7 @@ const STATES: State[] = [
   "restaurant",
   "cafe",
   "clothing",
+  "hotel",
 ]
 const SWITCHES = [
   "device_identity",
@@ -66,6 +67,7 @@ const SWITCHES = [
   "immediate_services",
   "delivery",
   "table_service",
+  "rooms",
 ] as const
 
 function settingsFor(state: State): ShopSettings | undefined {
@@ -79,9 +81,9 @@ function settingsFor(state: State): ShopSettings | undefined {
 
 const choices = shopTypeChoices(businessTypesFixture)
 
-/** Every mix of the six switches. */
+/** Every mix of the seven switches. */
 const everyMix = Array.from(
-  { length: 64 },
+  { length: 128 },
   (_, bits) =>
     Object.fromEntries(
       SWITCHES.map((key, place) => [key, (bits & (1 << place)) !== 0])
@@ -164,18 +166,41 @@ function problem(profile: Profile, capabilities: RetailCapabilities) {
 
 /** Pages a role could open but this shop type leaves out. */
 const HIDDEN_PAGES: Record<State, string[]> = {
-  loading: ["/kitchen", "/tables"],
-  electronics: ["/kitchen", "/tables"],
+  loading: ["/front-desk", "/housekeeping", "/kitchen", "/tables"],
+  electronics: ["/front-desk", "/housekeeping", "/kitchen", "/tables"],
   general_retail: [
     "/devices",
+    "/front-desk",
+    "/housekeeping",
     "/kitchen",
     "/tables",
     "/trade-ins",
     "/warranties",
   ],
-  restaurant: ["/devices", "/trade-ins", "/warranties"],
-  cafe: ["/devices", "/trade-ins", "/warranties"],
-  clothing: ["/devices", "/kitchen", "/tables", "/trade-ins", "/warranties"],
+  restaurant: [
+    "/devices",
+    "/front-desk",
+    "/housekeeping",
+    "/trade-ins",
+    "/warranties",
+  ],
+  cafe: [
+    "/devices",
+    "/front-desk",
+    "/housekeeping",
+    "/trade-ins",
+    "/warranties",
+  ],
+  clothing: [
+    "/devices",
+    "/front-desk",
+    "/housekeeping",
+    "/kitchen",
+    "/tables",
+    "/trade-ins",
+    "/warranties",
+  ],
+  hotel: ["/devices", "/kitchen", "/tables", "/trade-ins", "/warranties"],
 }
 const BOOKS_ONLY_PAGES = ["/trade-ins"]
 
@@ -208,6 +233,7 @@ describe("shop types", () => {
       restaurant: ["/kitchen"],
       cafe: ["/kitchen"],
       clothing: ["/kitchen"],
+      hotel: ["/kitchen"],
     }[state]
     for (const role of ROLES)
       expect(attentionPaths(role, state), role).toEqual(expected)
@@ -218,7 +244,9 @@ describe("shop types", () => {
     expect(
       everyShortcut.filter((id) => !shortcutIds("owner", state).includes(id))
     ).toEqual(
-      ["general_retail", "restaurant", "cafe", "clothing"].includes(state)
+      ["general_retail", "restaurant", "cafe", "clothing", "hotel"].includes(
+        state
+      )
         ? ["start-trade-in"]
         : []
     )
@@ -229,6 +257,7 @@ describe("shop types", () => {
     expect(owner.includes("settings-tables")).toBe(
       state === "restaurant" || state === "cafe"
     )
+    expect(owner.includes("settings-rooms")).toBe(state === "hotel")
     expect(owner).not.toContain("settings-delivery-apps")
     expect(settingIds("accountant", state).includes("settings-warranty")).toBe(
       state === "loading" || state === "electronics"
@@ -294,8 +323,9 @@ describe("shop types", () => {
         immediate_services: true,
         delivery: false,
         table_service: false,
+        rooms: false,
       },
-      menu: state === "restaurant" || state === "cafe",
+      menu: ["restaurant", "cafe", "hotel"].includes(state),
     })
   })
 
@@ -333,6 +363,9 @@ describe("shop types", () => {
       )
       expect(problem("clothing", mix), context).toBe(
         mix.device_identity ? "clothingNoDevices" : dangling
+      )
+      expect(problem("hotel", mix), context).toBe(
+        mix.device_identity ? "hotelNoDevices" : dangling
       )
     }
   })

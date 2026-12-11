@@ -539,6 +539,7 @@ pub fn role_label(role: &str) -> &'static str {
         "accountant" => "Accountant",
         "waiter" => "Waiter",
         "kitchen" => "Kitchen",
+        "housekeeping" => "Housekeeping",
         _ => "Cashier",
     }
 }

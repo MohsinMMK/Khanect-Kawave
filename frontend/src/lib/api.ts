@@ -91,6 +91,13 @@ import type {
   DayTask,
   DiningTable,
   DiningTableWrite,
+  HousekeepingRoom,
+  Rooms,
+  RoomState,
+  RoomWrite,
+  StayMove,
+  Stays,
+  StayWrite,
   SalesChannel,
   SalesChannelWrite,
   KitchenBoard,
@@ -981,6 +988,60 @@ export function removeDiningTable(id: string) {
   return apiRequest<void>(
     "DELETE",
     `/api/dining-tables/${encodeURIComponent(id)}`
+  )
+}
+
+export function fetchRooms() {
+  return apiRequest<Rooms>("GET", "/api/rooms")
+}
+
+export function saveRoom(id: string | null, body: RoomWrite) {
+  return id
+    ? apiRequest<Rooms>("PUT", `/api/rooms/${encodeURIComponent(id)}`, { body })
+    : apiRequest<Rooms>("POST", "/api/rooms", { body })
+}
+
+export function removeRoom(id: string) {
+  return apiRequest<Rooms>("DELETE", `/api/rooms/${encodeURIComponent(id)}`)
+}
+
+export function fetchHousekeeping() {
+  return apiRequest<HousekeepingRoom[]>("GET", "/api/housekeeping")
+}
+
+export function setRoomState(id: string, status: RoomState) {
+  return apiRequest<HousekeepingRoom[]>(
+    "PUT",
+    `/api/housekeeping/${encodeURIComponent(id)}`,
+    { body: { status } }
+  )
+}
+
+export function fetchStays(from: string, to: string) {
+  return apiRequest<Stays>("GET", `/api/stays?from=${from}&to=${to}`)
+}
+
+/** Books a stay, or changes the one whose id is given. */
+export function saveStay(id: string | null, body: StayWrite) {
+  return id
+    ? apiRequest<void>("PUT", `/api/stays/${encodeURIComponent(id)}`, { body })
+    : apiRequest<void>("POST", "/api/stays", { body })
+}
+
+/** Answers the open order to complete in Sell, when there is one. */
+export function moveStay(id: string, expectedVersion: number, move: StayMove) {
+  return apiRequest<{ held_cart_id: string | null }>(
+    "POST",
+    `/api/stays/${encodeURIComponent(id)}/move`,
+    { body: { expected_version: expectedVersion, ...move } }
+  )
+}
+
+export function billStay(id: string, through: "today" | "departure") {
+  return apiRequest<{ held_cart_id: string }>(
+    "POST",
+    `/api/stays/${encodeURIComponent(id)}/bill`,
+    { body: { through } }
   )
 }
 

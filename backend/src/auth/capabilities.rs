@@ -43,6 +43,8 @@ pub enum Capability {
     SchemaManage,
     /// Move kitchen tickets between their lanes.
     KitchenUpdate,
+    /// Mark rooms clean, dirty or out of use.
+    RoomsUpdate,
 }
 
 /// One stored per-person adjustment, already parsed. Rows with unknown keys
@@ -51,7 +53,7 @@ pub enum Capability {
 pub type PermissionOverride = (Capability, bool);
 
 impl Capability {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::SalesDocumentRead,
         Self::SalesDocumentWrite,
         Self::SalesDocumentIssue,
@@ -74,11 +76,12 @@ impl Capability {
         Self::PartyWrite,
         Self::SchemaManage,
         Self::KitchenUpdate,
+        Self::RoomsUpdate,
     ];
 
     /// Per-person permissions in the order the owner sees them. Every other
     /// capability is fixed by role.
-    pub const PERSONAL: [Self; 15] = [
+    pub const PERSONAL: [Self; 16] = [
         Self::SalesDocumentIssue,
         Self::PriceOverride,
         Self::Backdate,
@@ -94,6 +97,7 @@ impl Capability {
         Self::PartyWrite,
         Self::SchemaManage,
         Self::KitchenUpdate,
+        Self::RoomsUpdate,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -120,6 +124,7 @@ impl Capability {
             Self::PartyWrite => "party_write",
             Self::SchemaManage => "schema_manage",
             Self::KitchenUpdate => "kitchen_update",
+            Self::RoomsUpdate => "rooms_update",
         }
     }
 
@@ -140,7 +145,8 @@ impl Capability {
             | Self::DeliveryRequest
             | Self::SaleReturn
             | Self::PartyWrite
-            | Self::KitchenUpdate => true,
+            | Self::KitchenUpdate
+            | Self::RoomsUpdate => true,
             Self::SupplierPaymentRecord
             | Self::CorrectionIssue
             | Self::FinancialExport
@@ -171,7 +177,7 @@ impl Capability {
                         | Self::SaleReturn
                         | Self::DeliveryRequest
                 ),
-                Job::Kitchen => self == Self::KitchenUpdate,
+                Job::Kitchen | Job::Housekeeping => job.only() == Some(self),
             }
     }
 
@@ -179,14 +185,14 @@ impl Capability {
     /// never for owners/admins or role-fixed capabilities; whatever the role
     /// allows may be turned off, or back on; a cashier or waiter may
     /// additionally be granted price changes and earlier-date posting.
-    /// Kitchen stays kitchen: more than that is another job.
+    /// Kitchen and Housekeeping stay as they are: more than that is another job.
     pub fn adjustable(self, job: Job) -> bool {
         if !Self::PERSONAL.contains(&self) {
             return false;
         }
         match job {
             Job::Owner => false,
-            Job::Kitchen => self.allowed(job),
+            Job::Kitchen | Job::Housekeeping => self.allowed(job),
             Job::Manager | Job::Accountant => self.role_allows(job.role()),
             Job::Cashier | Job::Waiter => {
                 self.role_allows(job.role()) || matches!(self, Self::PriceOverride | Self::Backdate)
@@ -273,6 +279,7 @@ mod tests {
             (Capability::SchemaManage, true, true, false),
             (Capability::SalesDocumentIssue, true, true, true),
             (Capability::KitchenUpdate, true, true, true),
+            (Capability::RoomsUpdate, true, true, true),
         ];
         assert_eq!(table.len(), Capability::PERSONAL.len());
         for (key, owner, accountant, cashier) in table {
@@ -317,6 +324,7 @@ mod tests {
                 Capability::DeliveryRequest,
                 Capability::PartyWrite,
                 Capability::KitchenUpdate,
+                Capability::RoomsUpdate,
             ]
         );
     }
@@ -388,7 +396,7 @@ mod tests {
     #[test]
     fn permission_views_report_effective_default_and_adjustable() {
         let views = permission_views(Job::Cashier, &[(Capability::PriceOverride, true)]);
-        assert_eq!(views.len(), 15);
+        assert_eq!(views.len(), 16);
         assert_eq!(
             views[1],
             PermissionView {
@@ -430,13 +438,15 @@ mod tests {
     }
 
     #[test]
-    fn kitchen_only_moves_tickets_whatever_is_stored() {
+    fn kitchen_and_housekeeping_do_one_thing_whatever_is_stored() {
         let all_on: Vec<_> = Capability::ALL.into_iter().map(|key| (key, true)).collect();
         for stored in [&[] as &[PermissionOverride], &all_on] {
-            assert_eq!(
-                Capability::effective_for(Job::Kitchen, stored),
-                vec![Capability::KitchenUpdate]
-            );
+            for job in [Job::Kitchen, Job::Housekeeping] {
+                assert_eq!(
+                    Capability::effective_for(job, stored),
+                    vec![job.only().unwrap()]
+                );
+            }
         }
     }
 

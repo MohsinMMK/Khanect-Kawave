@@ -143,6 +143,15 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
   "settings.capabilities.profile.restaurant": "مطعم",
   "settings.capabilities.profile.cafe": "مقهى",
   "settings.capabilities.profile.clothing": "ملابس",
+  "settings.capabilities.profile.hotel": "فندق",
+  "settings.capabilities.profile.hotelHelp":
+    "غرف ونزلاء، مع الطعام والخدمات الإضافية.",
+  "settings.capabilities.hotelNoDevices":
+    "الفنادق لا تتتبع أرقام IMEI أو الأرقام التسلسلية.",
+  "settings.capabilities.rooms": "الغرف والنزلاء",
+  "settings.capabilities.roomsHelp":
+    "احجز الغرف وسجّل وصول النزلاء ومغادرتهم وتابع النظافة.",
+  "settings.starter.rooms": "الغرف",
   "settings.capabilities.profile.electronicsHelp":
     "هواتف وأجهزة بأرقام IMEI أو أرقام تسلسلية.",
   "settings.capabilities.profile.generalRetailHelp": "أصناف تُحسب بالكمية.",

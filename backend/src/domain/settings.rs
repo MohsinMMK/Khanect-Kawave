@@ -163,7 +163,7 @@ const SETTINGS_SELECT: &str =
     allow_retrospective_recosting, allow_backdated_posting,
     business_profile, capability_device_identity, capability_trade_ins,
     capability_warranties, capability_immediate_services, capability_delivery,
-    capability_table_service,
+    capability_table_service, capability_rooms,
     warranty_terms_text, warranty_duration_days, updated_at,
     business_address, business_phone, business_email, document_template_default, document_paper_default,
     business_website, commercial_registration, tax_number,
@@ -230,6 +230,7 @@ fn map_settings(row: sqlx::postgres::PgRow) -> Result<ShopSettings, AppError> {
             immediate_services: row.try_get("capability_immediate_services")?,
             delivery: row.try_get("capability_delivery")?,
             table_service: row.try_get("capability_table_service")?,
+            rooms: row.try_get("capability_rooms")?,
         },
         warranty_terms_text: row.try_get("warranty_terms_text")?,
         warranty_duration_days: row.try_get("warranty_duration_days")?,
@@ -426,6 +427,7 @@ pub async fn patch_settings_tx(
             capability_immediate_services = $10,
             capability_delivery = $11,
             capability_table_service = $25,
+            capability_rooms = $26,
             configuration_version = configuration_version + 1,
             updated_at = clock_timestamp(),
             updated_by_user_id = $12
@@ -456,6 +458,7 @@ pub async fn patch_settings_tx(
     .bind(&locale.base_currency)
     .bind(i16::try_from(locale.money_scale).map_err(|_| AppError::internal())?)
     .bind(capabilities.table_service)
+    .bind(capabilities.rooms)
     .execute(&mut **tx)
     .await?;
 

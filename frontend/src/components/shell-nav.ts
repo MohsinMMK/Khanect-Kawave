@@ -27,12 +27,14 @@ import {
   DeliveryTruck01Icon,
   DashboardCircleIcon,
   Restaurant01Icon,
+  BedDoubleIcon,
+  CleaningBucketIcon,
 } from "@hugeicons/core-free-icons"
 import { type MoneyActionId } from "@/features/money/money-model"
 import { type MessageKey, type Translate } from "@/lib/i18n/i18n"
 import { type NavMemoryEntry } from "@/components/nav-memory"
 import { pinLabel } from "@/components/nav-pin-actions"
-import { kitchenMayOpen } from "@/lib/jobs"
+import { onlyPage, onlyPageAllows } from "@/lib/jobs"
 import { ALL_ROLES, BOOKS_ROLES, canRole } from "@/lib/roles"
 import type { Job, RetailCapabilities, Role } from "@/lib/types"
 
@@ -45,6 +47,8 @@ type AppPath =
   | "/quotes"
   | "/tables"
   | "/kitchen"
+  | "/front-desk"
+  | "/housekeeping"
   | "/catalog"
   | "/stock-movements"
   | "/stocktakes"
@@ -168,6 +172,20 @@ export const NAV_PANELS: NavPanel[] = [
         label: "nav.quotes",
         icon: FileDollarIcon,
         roles: ALL_ROLES,
+      },
+      {
+        to: "/front-desk",
+        label: "nav.frontDesk",
+        icon: BedDoubleIcon,
+        roles: ALL_ROLES,
+        feature: "rooms",
+      },
+      {
+        to: "/housekeeping",
+        label: "nav.housekeeping",
+        icon: CleaningBucketIcon,
+        roles: ALL_ROLES,
+        feature: "rooms",
       },
       {
         to: "/tables",
@@ -378,8 +396,8 @@ export function dockDestinations(
   features: RetailCapabilities
 ): NavDestination[] {
   const panel = NAV_PANELS.find((entry) => entry.id === section)
-  // Kitchen has one page, so no dock.
-  if (!panel || !role || role === "kitchen") return []
+  // A job with one page has no dock.
+  if (!panel || !role || onlyPage(role)) return []
   return panelDestinations(panel).filter(
     (item) => item.dock !== false && canAccessDestination(item, role, features)
   )
@@ -573,8 +591,9 @@ export function canAccessDestination(
   role: Job,
   features: RetailCapabilities
 ): boolean {
-  // The kitchen always has its own page, whatever the shop's features.
-  if (role === "kitchen") return kitchenMayOpen(destination.to)
+  // Such a job always has its own page, whatever the shop's features.
+  const page = onlyPage(role)
+  if (page) return onlyPageAllows(page, destination.to)
   return (
     canRole(role, destination.roles) &&
     (!destination.feature || features[destination.feature])

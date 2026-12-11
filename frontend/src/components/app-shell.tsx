@@ -1,5 +1,5 @@
 import { useLiveOrders } from "@/lib/live-orders"
-import { jobOf, kitchenOnly } from "@/lib/jobs"
+import { jobOf, onlyPage } from "@/lib/jobs"
 import {
   isConsolePage,
   isPublicEntry,
@@ -138,6 +138,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     pathname === "/till" ||
     pathname === "/tables" ||
     pathname === "/kitchen" ||
+    pathname === "/front-desk" ||
+    pathname === "/housekeeping" ||
     pathname === "/accounting" ||
     pathname === "/reports" ||
     pathname === "/lots" ||
@@ -159,10 +161,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const dark = resolvedTheme === "dark"
   const { features } = shopFrom(settings.data)
   const job = user ? jobOf(user) : undefined
-  // A kitchen person has only their tickets: no search, sale or alerts.
-  const kitchen = kitchenOnly(user)
+  // A job with one page has no search, sale or alerts.
+  const onePage = Boolean(onlyPage(job))
   useLiveOrders(
-    user && features.table_service
+    user && (features.table_service || features.rooms) && job !== "housekeeping"
       ? `${user.current_business?.business_id}:${user.id}:${user.business_context?.context_key}`
       : null
   )
@@ -214,7 +216,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </main>
         </div>
       ) : user ? (
-        <SaleWorkspaceProvider separateMount disabled={kitchen}>
+        <SaleWorkspaceProvider separateMount disabled={onePage}>
           <RecordPeekProvider>
             <SkipLink />
             <AppFrame
@@ -277,7 +279,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     role={user.role}
                     rtl={rtl}
                   />
-                  {kitchen ? null : <CommandPaletteMount />}
+                  {onePage ? null : <CommandPaletteMount />}
                   <OnboardingHost
                     name={
                       user.identity?.display_name?.trim().split(/\s+/)[0] ||

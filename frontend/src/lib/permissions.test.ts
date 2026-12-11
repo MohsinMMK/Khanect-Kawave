@@ -16,6 +16,7 @@ import {
 const CASHIER_DEFAULTS: PermissionKey[] = [
   "sales_document_issue",
   "kitchen_update",
+  "rooms_update",
   "sale_return",
   "delivery_request",
   "customer_payment_record",
@@ -23,8 +24,8 @@ const CASHIER_DEFAULTS: PermissionKey[] = [
 ]
 
 describe("permissions", () => {
-  it("lists the fifteen permissions once each", () => {
-    expect(PERMISSION_KEYS).toHaveLength(15)
+  it("lists the sixteen permissions once each", () => {
+    expect(PERMISSION_KEYS).toHaveLength(16)
     expect(PERMISSIONS.map((definition) => definition.key).sort()).toEqual(
       [...PERMISSION_KEYS].sort()
     )
@@ -56,10 +57,11 @@ describe("permissions", () => {
       expect(isAdjustable("waiter", key)).toBe(isAdjustable("cashier", key))
       expect(jobDefault("kitchen", key)).toBe(key === "kitchen_update")
       expect(isAdjustable("kitchen", key)).toBe(key === "kitchen_update")
+      expect(jobDefault("housekeeping", key)).toBe(key === "rooms_update")
     }
     expect(
       PERMISSION_KEYS.filter((key) => jobDefault("waiter", key)).sort()
-    ).toEqual(["kitchen_update", "party_write"])
+    ).toEqual(["kitchen_update", "party_write", "rooms_update"])
     expect(can({ role: "cashier", job: "waiter" }, "sale_return")).toBe(false)
   })
 

@@ -111,11 +111,11 @@ impl AuthUser {
         }
     }
 
-    /// Kitchen is refused everywhere a role is asked for: it reaches only
-    /// the routes that name a capability it holds, and the signed-in routes
+    /// Kitchen and Housekeeping are refused everywhere a role is asked for:
+    /// they reach only the routes that name a capability they hold, and the signed-in routes
     /// every page needs.
     pub fn require_role(&self, allowed: &[Role]) -> Result<(), AppError> {
-        if self.job != crate::auth::job::Job::Kitchen && allowed.contains(&self.role) {
+        if self.job.only().is_none() && allowed.contains(&self.role) {
             Ok(())
         } else {
             Err(AppError::forbidden())

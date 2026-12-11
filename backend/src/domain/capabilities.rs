@@ -12,6 +12,7 @@ use crate::error::AppError;
 pub enum Capability {
     DeviceIdentity,
     TradeIns,
+    Rooms,
 }
 
 impl Capability {
@@ -30,6 +31,10 @@ impl Capability {
             (Self::TradeIns, true) => {
                 "SELECT capability_trade_ins FROM shop_settings WHERE id = 1 FOR SHARE"
             }
+            (Self::Rooms, false) => "SELECT capability_rooms FROM shop_settings WHERE id = 1",
+            (Self::Rooms, true) => {
+                "SELECT capability_rooms FROM shop_settings WHERE id = 1 FOR SHARE"
+            }
         }
     }
 
@@ -37,6 +42,7 @@ impl Capability {
     fn when_unset(self) -> bool {
         match self {
             Self::DeviceIdentity | Self::TradeIns => true,
+            Self::Rooms => false,
         }
     }
 
@@ -49,6 +55,7 @@ impl Capability {
             Self::TradeIns => {
                 "Trade-ins are turned off. An owner can turn them on in Settings, Features."
             }
+            Self::Rooms => "Rooms are turned off. An owner can turn them on in Settings, Features.",
         }
     }
 }

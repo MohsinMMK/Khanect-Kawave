@@ -34,6 +34,7 @@ export function shopSettingsFixture(
       immediate_services: true,
       delivery: false,
       table_service: false,
+      rooms: false,
     },
     business_types: businessTypesFixture,
     warranty_terms_text: "",

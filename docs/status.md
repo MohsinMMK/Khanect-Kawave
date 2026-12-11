@@ -70,11 +70,7 @@ Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead s
 - **After each phase:** full verify; whole journey in the browser at desktop and phone size; security review and a full read against production; with a migration, the saved-shop upgrade test; then stop for the owner to decide on a push.
 - **Always:** lists on `DatabaseRegisterPage`, shared record sheet and page, coss controls; money and stock actions wait for the server; new facts go in new tables; each new route has a test that one shop cannot read another's.
 
-| Wave | Work |
-| --- | --- |
-| 6.1 | Hotel design only, for owner approval before any code |
-| 6.2 | Rooms, bookings, room calendar, check-in and check-out |
-| 6.3 | Guest bill, nightly charge, housekeeping |
+All seven phases are built and wait for one release.
 
 ### Needs an owner decision
 

@@ -135,7 +135,7 @@ Roles and effective capabilities are enforced on the server. `GET /api/auth/me` 
 | `financial_export` | Y | Y | N | no |
 | `member_manage`, `business_configure`, `credit_override` | Y | N | N | no |
 
-A person also has a `job` (owner, manager, accountant, cashier, waiter or kitchen), which sets where these start: a manager starts as an accountant; a waiter as a cashier without `sales_document_issue`, `customer_payment_record`, `sale_return` and `delivery_request`; a kitchen person has `kitchen_update` alone, and every route that asks for a role answers `403`. `/api/auth/me`, team members, invitations and `/api/users` rows carry `job`.
+A person also has a `job` (owner, manager, accountant, cashier, waiter, kitchen or housekeeping; housekeeping has `rooms_update` alone), which sets where these start: a manager starts as an accountant; a waiter as a cashier without `sales_document_issue`, `customer_payment_record`, `sale_return` and `delivery_request`; a kitchen person has `kitchen_update` alone, and every route that asks for a role answers `403`. `/api/auth/me`, team members, invitations and `/api/users` rows carry `job`.
 
 In the action table below, a Y can be narrowed per person by the capability named in brackets. Per-person permissions never widen visibility: cost, profit and document-kind redaction follow the role.
 
@@ -994,6 +994,15 @@ Tables and kitchen (café step P3, migration 0121):
 | GET | `/api/kitchen/board?station=` | `sales_document_read` or `kitchen_update`; `{open, done}`: up to 200 new and ready tickets oldest first, and the 30 most recently done; `station` (`kitchen`, `bar`, `counter`) narrows both, anything else `400` "Choose kitchen, bar or counter." |
 | GET | `/api/kitchen/tickets?document_id=` | `sales_document_read` or `kitchen_update`; the tickets that sale made, to reprint |
 | GET | `/api/live/orders` | `sales_document_read` or `kitchen_update`; server-sent events for the caller's shop: `ready` on opening, then `changed` after a held cart, ticket or sale changes. Events carry no data: screens read the ordinary routes again. A stream ends within 55 seconds (open another; the session is checked again), and at once on sign-out, shop switch or restart. `429 live_streams_full` past 200 streams a shop |
+| GET/POST | `/api/rooms` | GET every sales role; `{rooms, types}`. POST and the two below need the `rooms` feature and `business_configure`; `{label, area?, variant_id \| new_type: {name, nightly_price}}`. All answer `{rooms, types}` |
+| PUT/DELETE | `/api/rooms/{id}` | Same body replaces the room; a room with stays to come is not removed |
+| GET | `/api/housekeeping` | Rooms with `housekeeping`, `occupied`, `leaving_today` and `arriving_today`; no guest or amount |
+| PUT | `/api/housekeeping/{id}` | `rooms_update`; `{status: clean\|dirty\|out_of_use}` |
+| GET | `/api/stays?from=&to=` | `{today, stays}`: stays touching those dates, guests in house, and departed guests with an open bill |
+| POST | `/api/stays` | `{id?, room_id, party_id, arrives_on, departs_on, nightly_rate, guests, nationality?, note?}` → 204; a room taken on those nights → `409`. `id` makes a retry safe |
+| PUT | `/api/stays/{id}` | Same body with `expected_version` → 204 |
+| POST | `/api/stays/{id}/move` | `{expected_version, to: check_in\|check_out\|cancel\|no_show, charge?: stayed\|booked}` → `{held_cart_id}`, the bill to complete in Sell |
+| POST | `/api/stays/{id}/bill` | `{through: today\|departure}` → `{held_cart_id}`: puts the unbilled nights on the guest's one open held cart |
 | POST | `/api/kitchen/tickets/{id}/tick` | `kitchen_update`; `{position, ticked}` → `KitchenTicket`: ticks a line as made or takes the tick off, only while the ticket is new (`409` "This ticket is already made.") and only an item to make (`400`); a line not on it `404` |
 | POST | `/api/kitchen/tickets/{id}/move` | `kitchen_update`; `{from, to}` → `KitchenTicket`. `to` is `ready` (from new), `done` (from new or ready) or `back` (ready → new; done → ready if it had been ready, else new). `from` must be the ticket's current status, else `409` "Someone else already moved this ticket."; any other move `400` "This ticket cannot move there."; missing `404` |
 

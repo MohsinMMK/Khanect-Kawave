@@ -11,6 +11,7 @@ use crate::error::AppError;
 use super::business_type::BusinessType;
 use super::catalog::{CatalogCategoryWrite, create_category_tx};
 use super::dining_tables::{DiningTableWrite, create_dining_table_tx};
+use super::hotel_rooms::{RoomWrite, create_room_tx, create_room_type_tx};
 use super::item_options::{OptionChoiceWrite, OptionGroupWrite, save_option_group_tx};
 
 /// One part of the starter setup, as the owner keeps it.
@@ -23,6 +24,8 @@ pub enum StarterPart {
     Tables,
     /// Option groups, such as the milk in a coffee.
     Options,
+    /// Hotel rooms, with the room type they are sold as.
+    Rooms,
 }
 
 /// A section's name and its icon (`MENU_SECTION_ICONS` in the browser).
@@ -53,6 +56,11 @@ fn sections(kind: BusinessType) -> &'static [Section] {
             ("Desserts", Some("cake-slice")),
         ],
         BusinessType::Clothing => &[("Women", None), ("Men", None), ("Kids", None)],
+        BusinessType::Hotel => &[
+            ("Rooms", None),
+            ("Food and drink", Some("meal")),
+            ("Extras", None),
+        ],
     }
 }
 
@@ -63,7 +71,8 @@ fn tables(kind: BusinessType) -> &'static [&'static str] {
         BusinessType::Electronics
         | BusinessType::GeneralRetail
         | BusinessType::Cafe
-        | BusinessType::Clothing => &[],
+        | BusinessType::Clothing
+        | BusinessType::Hotel => &[],
     }
 }
 
@@ -86,9 +95,21 @@ fn option_groups(kind: BusinessType) -> &'static [OptionGroup] {
         BusinessType::Electronics
         | BusinessType::GeneralRetail
         | BusinessType::Restaurant
-        | BusinessType::Clothing => &[],
+        | BusinessType::Clothing
+        | BusinessType::Hotel => &[],
     }
 }
+
+fn rooms(kind: BusinessType) -> &'static [&'static str] {
+    match kind {
+        BusinessType::Hotel => &["101", "102", "103", "104", "105", "106"],
+        _ => &[],
+    }
+}
+
+/// The room type the starter rooms share. Its price starts at nothing,
+/// because it depends on the hotel and its currency.
+const ROOM_TYPE: &str = "Standard room";
 
 /// A part this type can start with, and the names of what it adds.
 #[derive(Debug, Clone, Serialize)]
@@ -109,6 +130,7 @@ pub fn offers(kind: BusinessType) -> Vec<StarterOffer> {
             StarterPart::Options,
             option_groups(kind).iter().map(|group| group.name).collect(),
         ),
+        (StarterPart::Rooms, rooms(kind).to_vec()),
     ]
     .into_iter()
     .map(|(part, names): (_, Vec<_>)| StarterOffer { part, names })
@@ -175,6 +197,26 @@ pub async fn add_tx(
                     product_ids: Vec::new(),
                 };
                 save_option_group_tx(tx, actor_id, None, write).await?;
+            }
+        }
+    }
+    if kept.contains(&StarterPart::Rooms) && !rooms(kind).is_empty() {
+        let taken = "SELECT EXISTS(SELECT 1 FROM rooms WHERE lower(label) = lower($1))";
+        let mut free = Vec::new();
+        for label in rooms(kind) {
+            if !name_taken(tx, taken, label).await? {
+                free.push(*label);
+            }
+        }
+        if !free.is_empty() {
+            let variant_id = create_room_type_tx(tx, actor_id, ROOM_TYPE, None).await?;
+            for label in free {
+                let write = RoomWrite {
+                    label: label.to_owned(),
+                    area: None,
+                    variant_id: variant_id.clone(),
+                };
+                create_room_tx(tx, actor_id, write).await?;
             }
         }
     }

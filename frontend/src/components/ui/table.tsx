@@ -129,8 +129,11 @@ export function TableHead({
   className,
   variant = "default",
   numeric = false,
+  pinned = false,
   ...props
 }: React.ComponentProps<"th"> & {
+  /** Stays in sight while the table scrolls sideways. */
+  pinned?: boolean
   variant?: "default" | "records"
   /** With `records`: the heading of a figures column, end-aligned. */
   numeric?: boolean
@@ -140,6 +143,7 @@ export function TableHead({
       className={cn(
         "h-10 px-2.5 text-start align-middle leading-none font-medium whitespace-nowrap text-muted-foreground has-[[role=checkbox]]:w-px first:has-[[role=checkbox]]:pe-0 last:has-[[role=checkbox]]:ps-0 max-md:h-11",
         variant === "records" && numeric && "text-end tabular-nums",
+        pinned && "sticky start-0 z-1 bg-background",
         className
       )}
       data-slot="table-head"
@@ -153,9 +157,13 @@ export function TableCell({
   className,
   variant = "default",
   wrap = false,
+  pinned = false,
   ...props
 }: React.ComponentProps<"td"> & {
-  variant?: "default" | "numeric"
+  /** `slot`: a button fills the cell, as in the room calendar. */
+  variant?: "default" | "numeric" | "slot"
+  /** Stays in sight while the table scrolls sideways. */
+  pinned?: boolean
   /** Let long text wrap instead of staying on one line. */
   wrap?: boolean
 }): React.ReactElement {
@@ -165,6 +173,8 @@ export function TableCell({
         // A row is 44px below 768px, a cell the height of it.
         "bg-clip-padding p-2.5 align-middle whitespace-nowrap in-data-[slot=table-footer]:py-3.5 in-data-[variant=card]:first:ps-[calc(--spacing(2.5)-1px)] in-data-[variant=card]:last:pe-[calc(--spacing(2.5)-1px)] has-[[role=checkbox]]:w-px first:has-[[role=checkbox]]:pe-0 last:has-[[role=checkbox]]:ps-0 max-md:h-11",
         variant === "numeric" && "text-end tabular-nums",
+        variant === "slot" && "p-1",
+        pinned && "sticky start-0 z-1 bg-background",
         wrap && "whitespace-normal",
         className
       )}

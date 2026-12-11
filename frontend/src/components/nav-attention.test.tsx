@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
     immediate_services: true,
     delivery: false,
     table_service: false,
+    rooms: false,
   } as RetailCapabilities,
 }))
 
@@ -79,6 +80,7 @@ const allOn: RetailCapabilities = {
   immediate_services: true,
   delivery: false,
   table_service: true,
+  rooms: false,
 }
 
 describe("navAttentionPaths", () => {

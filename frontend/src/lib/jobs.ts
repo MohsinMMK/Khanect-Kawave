@@ -1,6 +1,6 @@
 import type { MessageKey } from "@/lib/i18n/i18n"
 import type { BusinessRole } from "@/lib/business-access"
-import type { Job, Role } from "@/lib/types"
+import type { Job, RetailCapabilities, Role } from "@/lib/types"
 
 /**
  * A person's job (owner decision, 11 Dec 2026): what they start with on top
@@ -39,6 +39,11 @@ const JOB_FACTS: Readonly<
     role: "cashier",
     label: "shell.role.kitchen",
     description: "settings.team.role.kitchen.description",
+  },
+  housekeeping: {
+    role: "cashier",
+    label: "shell.role.housekeeping",
+    description: "settings.team.role.housekeeping.description",
   },
 }
 
@@ -80,25 +85,42 @@ export function jobOf(person: {
   return person.role === "admin" ? "owner" : person.role
 }
 
+/** The shop feature a job is for; the other jobs suit every shop. */
+const JOB_FEATURES: Partial<Record<Job, keyof RetailCapabilities>> = {
+  waiter: "table_service",
+  kitchen: "table_service",
+  housekeeping: "rooms",
+}
+
 /**
- * The jobs a shop can give: Waiter and Kitchen need table service, unless
- * the person already has one.
+ * The jobs a shop can give: a job for a feature needs it on, unless the
+ * person already has that job.
  */
-export function jobChoices(tableService: boolean, current?: Job): Job[] {
-  return JOBS.filter(
-    (job) =>
-      tableService || (job !== "waiter" && job !== "kitchen") || job === current
+export function jobChoices(features: RetailCapabilities, current?: Job): Job[] {
+  return JOBS.filter((job) => {
+    const feature = JOB_FEATURES[job]
+    return !feature || features[feature] || job === current
+  })
+}
+
+/** The one page each of these jobs works on, besides Settings. */
+const ONLY_PAGES = {
+  kitchen: "/kitchen",
+  housekeeping: "/housekeeping",
+} as const satisfies Partial<Record<Job, string>>
+
+type OnlyPage = (typeof ONLY_PAGES)[keyof typeof ONLY_PAGES]
+
+/** The page a job keeps to, or undefined for a job with the whole shop. */
+export function onlyPage(job: unknown): OnlyPage | undefined {
+  return typeof job === "string" && Object.hasOwn(ONLY_PAGES, job)
+    ? ONLY_PAGES[job as keyof typeof ONLY_PAGES]
+    : undefined
+}
+
+/** The pages a job with one page may open besides the ones without a shell. */
+export function onlyPageAllows(page: OnlyPage, pathname: string): boolean {
+  return [page, "/settings"].some(
+    (path) => pathname === path || pathname.startsWith(`${path}/`)
   )
-}
-
-/** Whether this person works only in the kitchen, with no other screen. */
-export function kitchenOnly(
-  person: { role: Role; job?: unknown } | null | undefined
-): boolean {
-  return Boolean(person) && person?.job === "kitchen"
-}
-
-/** The pages a kitchen person may open besides the ones without a shell. */
-export function kitchenMayOpen(pathname: string): boolean {
-  return /^\/(kitchen|settings)(\/|$)/.test(pathname)
 }

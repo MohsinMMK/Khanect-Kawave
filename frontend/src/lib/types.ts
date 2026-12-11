@@ -4,7 +4,7 @@ import type { ShopLocation } from "./shop-location"
 export type Role = "owner" | "accountant" | "cashier"
 
 /** A person's work on top of their role (`lib/jobs.ts`). */
-export type Job = Role | "manager" | "waiter" | "kitchen"
+export type Job = Role | "manager" | "waiter" | "kitchen" | "housekeeping"
 
 export type ShopAccessDeclined = {
   reason: string
@@ -33,6 +33,8 @@ export type AuthUser = {
     access_pending?: boolean
     /** Khanect declined the shop: why, and whether the owner may ask again once. */
     access_declined?: ShopAccessDeclined | null
+    /** A hotel: reception starts on the Front desk. */
+    rooms?: boolean
     /** Where the shop is; dates, times and amounts follow it (`docs/policies.md`, Shop location). */
     location?: ShopLocation
     /** Record tables open with only the name column (shops set up from 0107 on). */
@@ -189,6 +191,7 @@ export const BUSINESS_PROFILES = [
   "restaurant",
   "cafe",
   "clothing",
+  "hotel",
 ] as const
 
 export type BusinessProfile = (typeof BUSINESS_PROFILES)[number]
@@ -201,6 +204,8 @@ export type RetailCapabilities = {
   delivery: boolean
   /** Tables, order types and kitchen tickets on the till (0115). */
   table_service: boolean
+  /** Hotel rooms, stays and housekeeping (0135). */
+  rooms: boolean
 }
 
 /** One shop type as the server offers it. */
@@ -215,7 +220,7 @@ export type BusinessTypeOption = {
 }
 
 /** One part of a shop type's starter setup. */
-export type StarterPart = "sections" | "tables" | "options"
+export type StarterPart = "sections" | "tables" | "options" | "rooms"
 export type StarterOffer = { part: StarterPart; names: string[] }
 
 export type InventoryLocation = {
@@ -2592,6 +2597,79 @@ export type DiningTableWrite = {
   seats: number | null
   sort_order?: number
 }
+
+export const ROOM_STATES = ["clean", "dirty", "out_of_use"] as const
+export type RoomState = (typeof ROOM_STATES)[number]
+
+/** A hotel room (0135); its type is an ordinary made-to-order item. */
+export type Room = {
+  id: string
+  label: string
+  area: string | null
+  variant_id: string
+  type_name: string
+  nightly_price: string | null
+  housekeeping: RoomState
+}
+export type RoomType = {
+  variant_id: string
+  name: string
+  nightly_price: string | null
+}
+export type Rooms = { rooms: Room[]; types: RoomType[] }
+export type RoomWrite = {
+  label: string
+  area: string | null
+  variant_id?: string
+  new_type?: { name: string; nightly_price: string }
+}
+
+export type HousekeepingRoom = {
+  id: string
+  label: string
+  area: string | null
+  housekeeping: RoomState
+  occupied: boolean
+  leaving_today: boolean
+  arriving_today: boolean
+}
+
+export type Stay = {
+  id: string
+  room_id: string
+  room_label: string
+  party_id: string
+  guest_name: string
+  guest_phone: string
+  /** Business dates; the guest leaves on the morning of `departs_on`. */
+  arrives_on: string
+  departs_on: string
+  nightly_rate: string
+  guests: number
+  nationality: string | null
+  note: string | null
+  status: "booked" | "in_house" | "checked_out" | "cancelled" | "no_show"
+  version: number
+  nights_billed: number
+  /** The held cart that bills the rest, while one is open. */
+  open_bill_id: string | null
+}
+export type Stays = { today: string; stays: Stay[] }
+export type StayWrite = {
+  id?: string
+  expected_version?: number
+  room_id: string
+  party_id: string
+  arrives_on: string
+  departs_on: string
+  nightly_rate: string
+  guests: number
+  nationality: string | null
+  note: string | null
+}
+export type StayMove =
+  | { to: "check_in" | "cancel" | "no_show" }
+  | { to: "check_out"; charge: "stayed" | "booked" }
 
 /**
  * A delivery channel (0125): a delivery app or the shop's own riders. An app

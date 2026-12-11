@@ -203,7 +203,7 @@ async fn content_tx(
 }
 
 /// Saves an order's items as its next version, with a number when it needs one.
-async fn save_tx(
+pub(super) async fn save_tx(
     tx: &mut Transaction<'_, Postgres>,
     actor: HeldCartActor<'_>,
     id: &str,
@@ -333,6 +333,10 @@ pub async fn move_held_items(
     let sent = kitchen::sent_lines_tx(&mut tx, from_id).await?;
     let (staying, mut moving) =
         split_lines(std::mem::take(&mut from.lines), &request.lines, &sent)?;
+    let moved_items = moving
+        .iter()
+        .filter_map(|entry| entry.line.variant_id.as_deref());
+    super::hotel_stays::refuse_moving_nights_tx(&mut tx, from_id, moved_items.collect()).await?;
     let kitchen_has_some = moving.iter().any(|entry| entry.sent.is_some());
     let from_version = request.expected_version + 1;
 
@@ -492,6 +496,7 @@ async fn close_emptied_tx(
     id: &str,
     version: i32,
 ) -> Result<(), AppError> {
+    super::hotel_stays::refuse_guest_bill_tx(tx, id).await?;
     let closed = sqlx::query(
         "UPDATE pos_held_carts
          SET status = 'discarded', version = version + 1, updated_by_user_id = $2,

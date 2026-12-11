@@ -241,7 +241,7 @@ export function BusinessTeamSection({
   onCreateHandled?: () => void
 }) {
   const t = useT()
-  const tableService = useShop({ enabled: canManage }).features.table_service
+  const features = useShop({ enabled: canManage }).features
   const [mountedEpoch] = useState(() => sessionRuntime.getSnapshot().epoch)
   const mounted = useRef(true)
   const isCurrent = useCallback(
@@ -524,7 +524,7 @@ export function BusinessTeamSection({
         </>
       )}
       <RolesSheet
-        jobs={jobChoices(tableService)}
+        jobs={jobChoices(features)}
         open={rolesOpen}
         onOpenChange={setRolesOpen}
       />
@@ -574,7 +574,7 @@ function MemberRow({
   const trigger = useRef<HTMLButtonElement | null>(null)
   const name = memberName(member)
   const role = jobOf(member)
-  const tableService = useShop().features.table_service
+  const features = useShop().features
   const choose = (next: Selection) => onSelect(next, trigger.current)
   const current = member.status !== "revoked"
   return (
@@ -642,7 +642,7 @@ function MemberRow({
                     })
                   }}
                 >
-                  {jobChoices(tableService, role).map((job) => (
+                  {jobChoices(features, role).map((job) => (
                     <DropdownMenuRadioItem key={job} value={job}>
                       {t(jobLabel(job))}
                     </DropdownMenuRadioItem>
@@ -891,7 +891,7 @@ function TeamChangeSheet({
       ? (selection.role ?? jobOf(selection.member))
       : "cashier"
   )
-  const tableService = useShop().features.table_service
+  const features = useShop().features
   const [password, setPassword] = useState("")
   const [visible, setVisible] = useState(false)
   const [pending, setPending] = useState(false)
@@ -1231,7 +1231,7 @@ function TeamChangeSheet({
                 id="member-role"
                 value={role}
                 options={jobChoices(
-                  tableService,
+                  features,
                   shownMember ? jobOf(shownMember) : undefined
                 )}
                 disabled={!editable}

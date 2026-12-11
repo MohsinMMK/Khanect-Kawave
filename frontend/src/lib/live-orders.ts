@@ -122,6 +122,7 @@ export function useLiveOrders(shop: string | null) {
     void listenForOrders(controller.signal, () => {
       void queryClient.invalidateQueries({ queryKey: keys.kitchen })
       void queryClient.invalidateQueries({ queryKey: keys.posHeldCarts })
+      void queryClient.invalidateQueries({ queryKey: keys.stays })
     })
     return () => {
       controller.abort()

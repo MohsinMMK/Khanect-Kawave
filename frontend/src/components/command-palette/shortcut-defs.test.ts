@@ -11,6 +11,7 @@ const FULL_CAPABILITIES = {
   immediate_services: true,
   delivery: false,
   table_service: false,
+  rooms: false,
 }
 
 describe("shortcutDefs", () => {

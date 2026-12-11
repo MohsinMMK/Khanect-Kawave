@@ -156,7 +156,7 @@ export function TeamSection({
 }) {
   const t = useT()
   const queryClient = useQueryClient()
-  const tableService = useShop().features.table_service
+  const features = useShop().features
   const [search, setSearch] = useState("")
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all")
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
@@ -301,7 +301,7 @@ export function TeamSection({
                         value: "all",
                         label: t("settings.team.members.allRoles"),
                       },
-                      ...jobChoices(tableService).map((job) => ({
+                      ...jobChoices(features).map((job) => ({
                         value: job,
                         label: t(jobLabel(job)),
                       })),
@@ -472,7 +472,7 @@ export function TeamSection({
         </>
       )}
       <RolesSheet
-        jobs={jobChoices(tableService)}
+        jobs={jobChoices(features)}
         open={rolesOpen}
         onOpenChange={setRolesOpen}
       />
@@ -875,7 +875,7 @@ export function CreateUserSheet({
   const [stage, setStage] = useState<EditorStage>("edit")
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
-  const tableService = useShop().features.table_service
+  const features = useShop().features
   const [role, setRole] = useState<Job>("cashier")
   const [pending, setPending] = useState(false)
   const [requestError, setRequestError] = useState<string | null>(null)
@@ -1048,7 +1048,7 @@ export function CreateUserSheet({
           <RoleChoice
             id="new-role"
             value={role}
-            options={jobChoices(tableService).filter((job) => job !== "owner")}
+            options={jobChoices(features).filter((job) => job !== "owner")}
             onChange={setRole}
           />
         </FieldGroup>

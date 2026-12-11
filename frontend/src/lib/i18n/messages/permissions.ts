@@ -12,6 +12,9 @@ export const permissionsEn = {
   "permissions.kitchen_update.label": "Update kitchen tickets",
   "permissions.kitchen_update.description":
     "Mark kitchen tickets ready and served.",
+  "permissions.rooms_update.label": "Update room cleaning",
+  "permissions.rooms_update.description":
+    "Mark rooms clean, dirty or out of use.",
   "permissions.price_override.label": "Change item prices on a sale",
   "permissions.price_override.description":
     "Type a different price for an item while selling.",
@@ -66,6 +69,9 @@ export const permissionsAr: Record<keyof typeof permissionsEn, string> = {
   "permissions.sales_document_issue.label": "إتمام المبيعات وتشغيل الصندوق",
   "permissions.sales_document_issue.description":
     "استلام ثمن البيع وإصدار الفواتير وفتح الصندوق وإغلاقه.",
+  "permissions.rooms_update.label": "تحديث نظافة الغرف",
+  "permissions.rooms_update.description":
+    "تحديد الغرف كنظيفة أو غير نظيفة أو خارج الخدمة.",
   "permissions.kitchen_update.label": "تحديث طلبات المطبخ",
   "permissions.kitchen_update.description":
     "وضع علامة جاهز أو تم التقديم على طلبات المطبخ.",

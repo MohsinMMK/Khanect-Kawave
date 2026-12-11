@@ -63,6 +63,16 @@ export const keys = {
   get diningTables() {
     return businessQueryKey(["dining-tables"] as const)
   },
+  get rooms() {
+    return businessQueryKey(["rooms"] as const)
+  },
+  get housekeeping() {
+    return businessQueryKey(["housekeeping"] as const)
+  },
+  /** Prefix of every range of hotel stays. */
+  get stays() {
+    return businessQueryKey(["stays"] as const)
+  },
   get salesChannels() {
     return businessQueryKey(["sales-channels"] as const)
   },

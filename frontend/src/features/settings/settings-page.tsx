@@ -83,6 +83,7 @@ import { SystemSection } from "./settings-system"
 import { TeamSection } from "./settings-team"
 import { QuickKeysSection } from "./settings-quick-keys"
 import { SalesChannelsSection } from "./settings-sales-channels"
+import { RoomsSection } from "./settings-rooms"
 import { TablesSection } from "./settings-tables"
 import { WarrantySection } from "./settings-warranty"
 
@@ -431,6 +432,8 @@ export function SettingsPage({
                           )
                         }
                       />
+                    ) : section === "rooms" ? (
+                      <RoomsSection />
                     ) : section === "delivery-apps" ? (
                       <SalesChannelsSection
                         canManage={

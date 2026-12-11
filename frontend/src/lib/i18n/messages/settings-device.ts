@@ -149,6 +149,15 @@ export const settingsDeviceEn = {
   "settings.capabilities.profile.restaurant": "Restaurant",
   "settings.capabilities.profile.cafe": "Café",
   "settings.capabilities.profile.clothing": "Clothing",
+  "settings.capabilities.profile.hotel": "Hotel",
+  "settings.capabilities.profile.hotelHelp":
+    "Rooms and guests, with food and extras.",
+  "settings.capabilities.hotelNoDevices":
+    "Hotels don't track IMEI or serial numbers.",
+  "settings.capabilities.rooms": "Rooms and guests",
+  "settings.capabilities.roomsHelp":
+    "Book rooms, check guests in and out, and track cleaning.",
+  "settings.starter.rooms": "Rooms",
   "settings.capabilities.profile.electronicsHelp":
     "Phones and devices with IMEI or serial numbers.",
   "settings.capabilities.profile.generalRetailHelp":

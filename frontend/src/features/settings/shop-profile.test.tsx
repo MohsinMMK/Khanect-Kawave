@@ -43,6 +43,7 @@ const settings: ShopSettings = {
     immediate_services: true,
     delivery: false,
     table_service: false,
+    rooms: false,
   },
   warranty_terms_text: "",
   warranty_duration_days: null,

@@ -111,6 +111,7 @@ const ELECTRONICS_FEATURES = {
   immediate_services: true,
   delivery: false,
   table_service: false,
+  rooms: false,
 }
 const GENERAL_RETAIL_FEATURES = {
   device_identity: false,
@@ -119,6 +120,7 @@ const GENERAL_RETAIL_FEATURES = {
   immediate_services: true,
   delivery: false,
   table_service: false,
+  rooms: false,
 }
 
 // The shop types and features use the Settings words, as on the page.

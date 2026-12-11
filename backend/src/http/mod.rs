@@ -33,6 +33,7 @@ pub(crate) mod document_delivery;
 mod fulfillment;
 mod google_auth;
 mod health;
+mod hotel;
 mod inventory;
 mod invoice_drafts;
 mod invoice_followup;
@@ -536,6 +537,17 @@ pub(crate) fn router_with_document_dependencies(
             get(sales_channels::list).post(sales_channels::create),
         )
         .route("/api/sales-channels/{id}", put(sales_channels::replace))
+        .route("/api/rooms", get(hotel::rooms).post(hotel::create_room))
+        .route(
+            "/api/rooms/{id}",
+            put(hotel::replace_room).delete(hotel::remove_room),
+        )
+        .route("/api/housekeeping", get(hotel::housekeeping))
+        .route("/api/housekeeping/{id}", put(hotel::set_housekeeping))
+        .route("/api/stays", get(hotel::stays).post(hotel::book))
+        .route("/api/stays/{id}", put(hotel::change))
+        .route("/api/stays/{id}/move", post(hotel::move_stay))
+        .route("/api/stays/{id}/bill", post(hotel::bill))
         .route("/api/live/orders", get(kitchen::live_orders))
         .route("/api/kitchen/board", get(kitchen::board))
         .route("/api/kitchen/tickets", get(kitchen::tickets))

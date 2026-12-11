@@ -10,7 +10,7 @@ What Khanect Kawave is for, who uses it, the scope it is allowed to cover, and t
 
 ## Authorized scope
 
-- Electronics shops, clothing shops, general shops, restaurants and cafés, each with its own screens, words and features ([decision of 10 Dec 2026](#owner-decisions)). Hotels come later in the [business-type program](status.md#business-type-program).
+- Electronics shops, clothing shops, general shops, restaurants, cafés and hotels, each with its own screens, words and features ([decision of 10 Dec 2026](#owner-decisions)).
 - In electronics shops: phones, electronics and accessories, new, used and refurbished.
 - Exact IMEI/serial tracking; dual IMEI is one device.
 - Buying from suppliers and individuals; trade-ins (a party may be both customer and supplier with separate values).
@@ -140,6 +140,7 @@ Settled; do not re-ask. New decisions are added here.
 | 10 Dec 2026 | In a shop with tables, all sales staff see all open orders. Other shops keep a cashier to their own held sales, and invoice drafts stay private everywhere |
 | 10 Dec 2026 | Screens may follow Resto POS patterns, never its look; DESIGN.md wins. Outside review tools (Impeccable) only report; the Taste skill is not used on product screens |
 | 10 Dec 2026 | Still out of scope: offline mode, AI forecasts, payroll, customer reservations and loyalty |
+| 11 Dec 2026 | Hotel design approved (waves 6.1–6.3), with four choices: room income is recorded when the guest is **billed**, with Bill nights so far for long stays; **no room tax**; **no passport details** (name, phone and nationality only); and online booking sites, seasonal prices and group bookings are **left out** |
 
 Anything that changes a financial or stock invariant, a migration contract or a DESIGN.md rule not listed here needs an owner decision first.
 

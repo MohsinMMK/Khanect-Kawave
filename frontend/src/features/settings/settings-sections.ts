@@ -1,4 +1,5 @@
 import {
+  BedDoubleIcon,
   CustomerSupportIcon,
   DatabaseExportIcon,
   GridViewIcon,
@@ -111,6 +112,12 @@ export const SECTION_OPTIONS: SectionOption[] = [
     icon: RestaurantTableIcon,
   },
   {
+    value: "rooms",
+    label: "settings.section.rooms",
+    group: "Shop",
+    icon: BedDoubleIcon,
+  },
+  {
     value: "delivery-apps",
     label: "settings.section.deliveryApps",
     group: "Shop",
@@ -179,6 +186,7 @@ export function useSettingsSections() {
         return false
       if (section.value === "warranty") return features.warranties
       if (section.value === "tables") return false
+      if (section.value === "rooms") return false
       if (section.value === "delivery-apps") return false
       return true
     }
@@ -188,6 +196,7 @@ export function useSettingsSections() {
       warrantiesEnabled: features.warranties,
       managed: user.identity?.kind === "managed",
       tableServiceEnabled: features.table_service,
+      roomsEnabled: features.rooms,
       deliveryEnabled: features.delivery,
     })
   })

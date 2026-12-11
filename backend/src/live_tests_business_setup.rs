@@ -416,6 +416,12 @@ async fn configuration_adds_the_kept_starter_parts_once() {
             Some(vec!["sections", "tables", "options"]),
             (3, 0, 0, 0),
         ),
+        (
+            "hotel",
+            "hotel",
+            Some(vec!["sections", "rooms"]),
+            (3, 0, 0, 0),
+        ),
         ("skipped", "restaurant", None, (0, 0, 0, 0)),
     ] {
         let biz = business(&state, &format!("Starter {name}")).await;
@@ -438,11 +444,16 @@ async fn configuration_adds_the_kept_starter_parts_once() {
             .await
             .unwrap();
         assert_eq!(starter_rows(&owner.actor.pool).await, rows, "{name}");
+        let rooms: i64 = sqlx::query_scalar("SELECT count(*) FROM rooms")
+            .fetch_one(&owner.actor.pool)
+            .await
+            .unwrap();
+        assert_eq!(rooms, if kind == "hotel" { 6 } else { 0 }, "{name}");
     }
     assert!(
         serde_json::from_value::<business_setup::ConfigurationCommand>(serde_json::json!({
             "expected_version":1,"idempotency_key":"starter-unknown","settings":{},
-            "starter":["rooms"],
+            "starter":["beds"],
         }))
         .is_err()
     );
