@@ -172,6 +172,14 @@
           "estimated_seconds": 3.3
         },
         {
+          "name": "live_tests_settings_data::activity_log_filters_pages_and_counts_days_and_lists_imports",
+          "estimated_seconds": 3.4
+        },
+        {
+          "name": "live_tests_settings_data::trash_lists_archived_records_and_a_custom_field_comes_back_with_its_values",
+          "estimated_seconds": 3.4
+        },
+        {
           "name": "live_tests_device_buyback::buying_back_a_sold_phone_takes_in_the_same_device",
           "estimated_seconds": 1.7
         },

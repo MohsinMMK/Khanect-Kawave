@@ -25,6 +25,10 @@ use crate::domain::custom_properties::{
     reorder_custom_properties, search_people, search_records, set_built_in_label, set_custom_value,
     set_property_access,
 };
+use crate::domain::custom_properties::{
+    CustomPropertyRestored, archived_property_kind, option_usage, property_usage,
+    restore_custom_property,
+};
 use crate::error::AppError;
 
 /// Whoever may change a kind of record may set its custom property values.
@@ -340,6 +344,51 @@ pub async fn access(
     let pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner])?;
     Ok(Json(set_property_access(&pool, &user.id, &id, body).await?))
+}
+
+/// `GET /api/custom-properties/usage`: how many records fill in each live
+/// property, for Settings › Custom fields. Setup needs `schema_manage`; a
+/// cashier's counts leave out purchasing kinds.
+pub async fn usage(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<std::collections::BTreeMap<String, i64>>, AppError> {
+    let pool = user.tenant_pool(&state)?;
+    user.require_capability(Capability::SchemaManage)?;
+    Ok(Json(
+        property_usage(&pool, user.role == Role::Cashier).await?,
+    ))
+}
+
+/// `GET /api/custom-properties/{id}/option-usage`: how many records hold
+/// each option of a choice, tags or status property.
+pub async fn option_usage_counts(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<std::collections::BTreeMap<String, i64>>, AppError> {
+    let pool = user.tenant_pool(&state)?;
+    user.require_capability(Capability::SchemaManage)?;
+    let (kind, target) = custom_property_kind(&pool, &id).await?;
+    require_schema(&user, kind, &[target])?;
+    Ok(Json(option_usage(&pool, &id).await?))
+}
+
+/// `POST /api/custom-properties/{id}/restore` `{expected_version}`: brings a
+/// property back from the trash with the values it held.
+pub async fn restore(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<CustomPropertyRemove>,
+) -> Result<Json<CustomPropertyRestored>, AppError> {
+    let pool = user.tenant_pool(&state)?;
+    user.require_capability(Capability::SchemaManage)?;
+    let (kind, target) = archived_property_kind(&pool, &id).await?;
+    require_schema(&user, kind, &[target])?;
+    Ok(Json(
+        restore_custom_property(&pool, &user.id, user.role, &id, body).await?,
+    ))
 }
 
 #[cfg(test)]

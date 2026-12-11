@@ -743,6 +743,11 @@ pub struct PropertyOption {
     /// A status option's group; no other option has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<StatusGroup>,
+    /// A hidden option stays on the records that already have it but is
+    /// not chosen anew. Left out when false, so options saved before keep
+    /// their stored form.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -969,6 +974,10 @@ pub struct PropertyOptionWrite {
     /// group and a new one is `todo`.
     #[serde(default)]
     pub group: Option<StatusGroup>,
+    /// Whether the option is hidden from new choices; without it, an
+    /// existing option keeps its state and a new one is shown.
+    #[serde(default)]
+    pub hidden: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1100,6 +1109,7 @@ fn default_status_options() -> Vec<PropertyOption> {
         label: label.to_owned(),
         color,
         group: Some(group),
+        hidden: false,
     })
     .collect()
 }
@@ -1150,7 +1160,7 @@ fn check_options(
                 "The option {label} is listed twice."
             )));
         }
-        let (id, kept_color, kept_group) = match option.id.as_deref() {
+        let (id, kept_color, kept_group, kept_hidden) = match option.id.as_deref() {
             Some(id) => {
                 let Some(kept) = existing.iter().find(|other| other.id == id) else {
                     return Err(option_gone());
@@ -1158,9 +1168,9 @@ fn check_options(
                 if options.iter().any(|other| other.id == id) {
                     return Err(option_gone());
                 }
-                (id.to_owned(), kept.color, kept.group)
+                (id.to_owned(), kept.color, kept.group, kept.hidden)
             }
-            None => (new_id(), OptionColor::default(), None),
+            None => (new_id(), OptionColor::default(), None, false),
         };
         if !status && option.group.is_some() {
             return Err(AppError::validation("Only a status option has a group."));
@@ -1170,6 +1180,7 @@ fn check_options(
             label: label.to_owned(),
             color: option.color.unwrap_or(kept_color),
             group: status.then(|| option.group.or(kept_group).unwrap_or_default()),
+            hidden: option.hidden.unwrap_or(kept_hidden),
         });
     }
     Ok(options)
@@ -2380,6 +2391,7 @@ fn option_for(
         label: label.to_owned(),
         color: OptionColor::default(),
         group: (property_type == PropertyType::Status).then_some(StatusGroup::Todo),
+        hidden: false,
     };
     let id = option.id.clone();
     options.push(option);
@@ -2682,6 +2694,218 @@ pub async fn remove_custom_property(
     Ok(CustomPropertyRemoved {
         archived: true,
         values_cleared: cleared_values.len(),
+    })
+}
+
+/// How many records have a value for each live property, by property id.
+/// A linked record property counts the records with at least one link; a
+/// lookup or rollup holds no values and counts 0. `skip_purchasing` leaves
+/// out the properties of purchases and purchase orders.
+pub async fn property_usage(
+    pool: &PgPool,
+    skip_purchasing: bool,
+) -> Result<BTreeMap<String, i64>, AppError> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT p.id,
+                (SELECT count(*) FROM custom_property_values v WHERE v.property_id = p.id)
+                + (SELECT count(DISTINCT l.record_id) FROM custom_property_links l
+                   WHERE l.property_id = p.id)
+         FROM custom_properties p
+         WHERE p.archived_at IS NULL
+           AND NOT ($1 AND p.record_kind IN ('purchase', 'purchase_order'))",
+    )
+    .bind(skip_purchasing)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// How many records hold each of a choice, tags or status property's
+/// options, by option id (0 for an option no record holds).
+pub async fn option_usage(pool: &PgPool, id: &str) -> Result<BTreeMap<String, i64>, AppError> {
+    let mut tx = pool.begin().await?;
+    let property = load_property(&mut tx, id).await?;
+    let counts: Vec<(String, i64)> = match property.property_type {
+        PropertyType::Select | PropertyType::Status => {
+            sqlx::query_as(
+                "SELECT value #>> '{}', count(*) FROM custom_property_values
+                 WHERE property_id = $1 AND jsonb_typeof(value) = 'string'
+                 GROUP BY 1",
+            )
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await?
+        }
+        PropertyType::MultiSelect => {
+            sqlx::query_as(
+                "SELECT chosen, count(*) FROM custom_property_values v,
+                        jsonb_array_elements_text(
+                            CASE WHEN jsonb_typeof(v.value) = 'array' THEN v.value
+                                 ELSE '[]'::jsonb END
+                        ) AS chosen
+                 WHERE v.property_id = $1
+                 GROUP BY 1",
+            )
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await?
+        }
+        _ => {
+            return Err(AppError::validation(
+                "Only a choice, tags or status property has options.",
+            ));
+        }
+    };
+    tx.commit().await?;
+    let counted: BTreeMap<String, i64> = counts.into_iter().collect();
+    Ok(property
+        .options
+        .iter()
+        .map(|option| {
+            (
+                option.id.clone(),
+                counted.get(&option.id).copied().unwrap_or(0),
+            )
+        })
+        .collect())
+}
+
+/// The record kind (and link target) of a property in the trash.
+pub async fn archived_property_kind(
+    pool: &PgPool,
+    id: &str,
+) -> Result<(RecordKind, Option<RecordKind>), AppError> {
+    let row: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT record_kind, COALESCE(target_kind, source ->> 'target_kind')
+         FROM custom_properties
+         WHERE id = $1 AND archived_at IS NOT NULL",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    let (kind, target) = row.ok_or_else(not_found)?;
+    Ok((
+        RecordKind::parse(&kind)?,
+        target.as_deref().map(RecordKind::parse).transpose()?,
+    ))
+}
+
+/// What a restore brought back.
+#[derive(Debug, Serialize)]
+pub struct CustomPropertyRestored {
+    pub restored: bool,
+    pub values_restored: usize,
+}
+
+/// Brings an archived property back from the trash with the values it held
+/// when it was archived (kept in its `custom_property.archive` audit row).
+/// Its name must be free again among live properties of its kind (`409`
+/// otherwise). Audited `custom_property.restore`.
+pub async fn restore_custom_property(
+    pool: &PgPool,
+    actor_id: &str,
+    role: Role,
+    id: &str,
+    write: CustomPropertyRemove,
+) -> Result<CustomPropertyRestored, AppError> {
+    let mut tx = pool.begin().await?;
+    lock_properties(&mut tx).await?;
+    let before = fetch_property(&mut tx, id, true).await?;
+    before.require_edit(role)?;
+    let archived: bool = sqlx::query_scalar(
+        "SELECT archived_at IS NOT NULL FROM custom_properties WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !archived {
+        return Err(AppError::conflict("This property is not in the trash."));
+    }
+    if before.version != write.expected_version {
+        return Err(changed_elsewhere());
+    }
+    let taken: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM custom_properties
+            WHERE record_kind = $1 AND lower(name) = lower($2)
+              AND archived_at IS NULL AND id <> $3
+         )",
+    )
+    .bind(before.record_kind.as_str())
+    .bind(&before.name)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if taken {
+        return Err(AppError::conflict(format!(
+            "Another property is already called {}. Rename it first.",
+            before.name
+        )));
+    }
+    sqlx::query(
+        "UPDATE custom_properties
+         SET archived_at = NULL, archived_by_user_id = NULL, version = version + 1,
+             updated_at = now(), updated_by_user_id = $2
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(actor_id)
+    .execute(&mut *tx)
+    .await?;
+    let cleared: Option<Value> = sqlx::query_scalar(
+        "SELECT payload -> 'cleared_values' FROM audit_events
+         WHERE entity_type = 'custom_property' AND entity_id = $1
+           AND action = 'custom_property.archive'
+         ORDER BY occurred_at DESC, id DESC LIMIT 1",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten();
+    let mut restored = 0usize;
+    for entry in cleared
+        .as_ref()
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let (Some(record_id), Some(value)) = (
+            entry.get("record_id").and_then(Value::as_str),
+            entry.get("value").filter(|value| !value.is_null()),
+        ) else {
+            continue;
+        };
+        if before.property_type == PropertyType::Relation {
+            let targets: Vec<String> = linked_ids(Some(value)).map(str::to_owned).collect();
+            write_links(&mut tx, actor_id, id, record_id, &targets).await?;
+        } else {
+            sqlx::query(
+                "INSERT INTO custom_property_values (
+                    property_id, record_id, value, updated_by_user_id
+                 ) VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (property_id, record_id) DO NOTHING",
+            )
+            .bind(id)
+            .bind(record_id)
+            .bind(value)
+            .bind(actor_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        restored += 1;
+    }
+    write_audit(
+        &mut tx,
+        actor_id,
+        "custom_property.restore",
+        id,
+        serde_json::json!({ "values_restored": restored }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(CustomPropertyRestored {
+        restored: true,
+        values_restored: restored,
     })
 }
 
@@ -3449,6 +3673,10 @@ fn create_hash(
     if !groups.is_empty() {
         payload["option_groups"] = serde_json::json!(groups);
     }
+    let hidden: Vec<bool> = options.iter().map(|option| option.hidden).collect();
+    if hidden.contains(&true) {
+        payload["option_hidden"] = serde_json::json!(hidden);
+    }
     if let Some(prefix) = id_prefix {
         payload["id_prefix"] = serde_json::json!(prefix);
     }
@@ -3526,6 +3754,32 @@ pub async fn set_custom_value(
         .fetch_optional(&mut *tx)
         .await?
     };
+    if property.options.iter().any(|option| option.hidden) {
+        // A hidden option stays on a record that has it, but is not newly
+        // chosen.
+        let had = |id: &str| match &before {
+            Some(Value::String(saved)) => saved == id,
+            Some(Value::Array(saved)) => saved.iter().any(|saved| saved.as_str() == Some(id)),
+            _ => false,
+        };
+        let chosen: Vec<&str> = match &value {
+            Some(Value::String(id)) => vec![id.as_str()],
+            Some(Value::Array(ids)) => ids.iter().filter_map(Value::as_str).collect(),
+            _ => Vec::new(),
+        };
+        let newly_hidden = chosen.iter().any(|id| {
+            !had(id)
+                && property
+                    .options
+                    .iter()
+                    .any(|option| option.hidden && option.id == *id)
+        });
+        if newly_hidden {
+            return Err(AppError::validation(
+                "This option is hidden. Choose another one.",
+            ));
+        }
+    }
     if property.property_type == PropertyType::Phone {
         // Stored in international form, as a customer's own number is; a
         // number sent back exactly as saved stays as saved.
@@ -4176,12 +4430,14 @@ mod tests {
                 label: "Gold".into(),
                 color: OptionColor::Warning,
                 group: None,
+                hidden: false,
             },
             PropertyOption {
                 id: "b".into(),
                 label: "Silver".into(),
                 color: OptionColor::Secondary,
                 group: None,
+                hidden: false,
             },
         ]
     }
@@ -4192,6 +4448,7 @@ mod tests {
             label: label.to_owned(),
             color: None,
             group: None,
+            hidden: None,
         }
     }
 

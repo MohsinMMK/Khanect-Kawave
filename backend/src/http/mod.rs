@@ -57,6 +57,7 @@ mod reorder;
 mod sales_channels;
 mod sales_work;
 mod settings;
+mod settings_data;
 mod shop_access;
 mod shop_notices;
 mod staff_permissions;
@@ -1105,6 +1106,9 @@ pub(crate) fn router_with_document_dependencies(
         .route("/api/calendar/events", post(calendar::create))
         .route("/api/calendar/events/{id}/update", post(calendar::update))
         .route("/api/calendar/events/{id}/remove", post(calendar::remove))
+        // Lane BE-B (12 Dec 2026): settings data, agents, job permissions,
+        // notification preferences.
+        .merge(settings_data::routes())
         .merge(quote_approval::staff_routes())
         .merge(invoice_followup::staff_routes())
         .layer(middleware::from_fn(reject_unmounted_transaction_dates))
