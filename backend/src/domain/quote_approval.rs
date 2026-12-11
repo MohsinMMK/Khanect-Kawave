@@ -1202,19 +1202,21 @@ pub async fn issue_quote_revision(
     .await?;
     let presentation = capture_quote_presentation_tx(&mut tx, quote_id, &request).await?;
     // Title and look (0136): the draft's own look, else the shop default;
-    // a quote with a look also freezes who signs it for the shop.
-    let look = sqlx::query(concat!(
+    // a quote with a look also freezes who signs it for the shop: only a
+    // real display name, never a login name or email address.
+    let look = sqlx::query(
         "SELECT swi.title, COALESCE(swi.appearance, s.document_appearance_default) AS appearance,
-                (SELECT ",
-        crate::staff_name_sql!("owner."),
-        " FROM users owner WHERE owner.id = swi.created_by_user_id) AS owner_name,
+                (SELECT NULLIF(btrim(sn_i.display_name), '')
+                   FROM users owner JOIN kawave_control.identities sn_i
+                     ON sn_i.identity_id = owner.id AND owner.username = 'managed-' || owner.id
+                  WHERE owner.id = swi.created_by_user_id) AS owner_name,
                 to_char((clock_timestamp() AT TIME ZONE business_time_zone())::date,
                         'YYYY-MM-DD') AS issued_on,
                 to_char(($2::timestamptz AT TIME ZONE business_time_zone())::date,
                         'YYYY-MM-DD') AS valid_until
          FROM sales_work_items swi CROSS JOIN shop_settings s
-         WHERE swi.id = $1 AND s.id = 1"
-    ))
+         WHERE swi.id = $1 AND s.id = 1",
+    )
     .bind(quote_id)
     .bind(requested_expiry)
     .fetch_one(&mut *tx)

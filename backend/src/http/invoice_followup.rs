@@ -370,7 +370,8 @@ pub async fn public_invoice_pdf(
     )
     .map_err(pdf_error)?;
     let defaults = load_pdf_selection(scope.pool).await?;
-    let selection = selection(&defaults.template, &defaults.paper);
+    // The template version follows the document's frozen look (0136).
+    let selection = selection(&defaults.template, &defaults.paper).for_snapshot(&snapshot);
     let metadata = match artifact::find(scope.pool, &snapshot, &selection)
         .await
         .map_err(pdf_error)?

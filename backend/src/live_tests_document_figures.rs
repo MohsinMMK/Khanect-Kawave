@@ -754,6 +754,43 @@ async fn call_json(
     (status, serde_json::from_slice(&bytes).unwrap_or_default())
 }
 
+/// Keeps the HTML it is asked to print; the bytes are a synthetic fixture.
+#[derive(Default)]
+struct HtmlRenderer(std::sync::Mutex<Vec<String>>);
+impl crate::document_delivery::render::PdfRenderer for HtmlRenderer {
+    fn render(&self, html: &str) -> crate::document_delivery::contract::DeliveryResult<Vec<u8>> {
+        self.0.lock().unwrap().push(html.to_owned());
+        Ok(b"%PDF-1.4\nsynthetic look fixture only\n%%EOF\n".to_vec())
+    }
+}
+
+#[derive(Default)]
+struct SentMail(std::sync::Mutex<usize>);
+impl crate::document_delivery::transport::DocumentTransport for SentMail {
+    fn send<'a>(
+        &'a self,
+        message: &'a crate::document_delivery::transport::DocumentMessage,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<
+                    Output = crate::document_delivery::contract::DeliveryResult<
+                        crate::document_delivery::transport::TransportOutcome,
+                    >,
+                > + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(async move {
+            *self.0.lock().unwrap() += 1;
+            Ok(
+                crate::document_delivery::transport::TransportOutcome::Accepted {
+                    provider_message_id: format!("fixture-{}", message.dedupe_key),
+                },
+            )
+        })
+    }
+}
+
 fn look(layout: &str, accent: &str) -> serde_json::Value {
     serde_json::json!({
         "layout": layout, "accent": accent, "spacing": "tight", "show_logo": true,
@@ -798,7 +835,20 @@ async fn document_title_and_look_freeze_at_issue() {
     };
     let _guard = LIVE_DB.lock().await;
     let postgres = OwnedTestPostgres::spawn();
-    let (router, pool) = postgres.router().await;
+    let pool = postgres.migrated_pool().await;
+    let state = crate::AppState::for_tests(crate::DatabaseState::Configured(pool.clone()));
+    let renderer = std::sync::Arc::new(HtmlRenderer::default());
+    let router = crate::http::router_with_document_dependencies(
+        state.clone(),
+        crate::http::document_delivery::DocumentDeliveryDependencies {
+            snapshot_source: std::sync::Arc::new(
+                crate::document_delivery::snapshot_adapter::LedgerSnapshotSource,
+            ),
+            renderer: Some(renderer.clone()),
+            delivery_enabled: true,
+        },
+    );
+    crate::test_support::wait_until_ready(&router).await;
     let actor = fixture(&pool).await;
     let owner = login(&router).await;
     let settings = get_json(&router, "/api/settings", &owner).await;
@@ -854,6 +904,88 @@ async fn document_title_and_look_freeze_at_issue() {
         reread["render_document_sha256"],
         styled["render_document_sha256"]
     );
+
+    // PDFs: the server picks template version 2 for the styled invoice even
+    // when the request names 1, and keeps version 1 for the plain one.
+    let pdf = |key: &str| {
+        serde_json::json!({"expected_snapshot_version": 1, "idempotency_key": key,
+            "selection": {"template": "detailed", "template_version": 1, "paper": "a4"}})
+    };
+    let (status, artifact) = call_json(
+        &router,
+        Method::POST,
+        &format!("/api/documents/{styled_id}/artifacts"),
+        pdf("look-pdf"),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{artifact}");
+    assert_eq!(artifact["selection"]["template_version"], 2);
+    {
+        let printed = renderer.0.lock().unwrap();
+        let html = printed.last().unwrap();
+        assert!(html.contains("class=\"paper layout-split spacing-tight\""));
+        assert!(html.contains("Kitchen fit-out"));
+        assert!(html.contains("Template detailed v2"));
+    }
+    let (status, plain_pdf) = call_json(
+        &router,
+        Method::POST,
+        &format!("/api/documents/{}/artifacts", plain["id"].as_str().unwrap()),
+        pdf("plain-pdf"),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{plain_pdf}");
+    assert_eq!(plain_pdf["selection"]["template_version"], 1);
+    assert!(
+        !renderer
+            .0
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .contains("paper-kind")
+    );
+    // A reminder for the styled invoice is stored and sent as version 2.
+    let (status, reminder) = call_json(
+        &router,
+        Method::POST,
+        &format!("/api/documents/{styled_id}/reminders"),
+        serde_json::json!({"idempotency_key": "look-reminder",
+            "recipient_email": "customer@example.com"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{reminder}");
+    let stored_version: i32 =
+        sqlx::query_scalar("SELECT template_version FROM document_deliveries WHERE id = $1")
+            .bind(reminder["delivery_id"].as_str().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored_version, 2);
+    let lease = crate::tenancy::resolve_registered_business(&state, "legacy-public")
+        .await
+        .unwrap();
+    let guard =
+        crate::document_runtime::guard::CanonicalDispatchGuard::from_registered_lease(&lease, None);
+    let mail = SentMail::default();
+    let processed = crate::document_delivery::service::process_one(
+        &pool,
+        "legacy-public",
+        "look-worker",
+        renderer.clone(),
+        &mail,
+        &guard,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        processed,
+        Some(crate::document_delivery::contract::DeliveryStatus::ProviderAccepted)
+    );
+    assert_eq!(*mail.0.lock().unwrap(), 1);
 
     // The shop default: normalized, then used by new drafts without a look.
     let (status, saved) = call_json(
@@ -1019,7 +1151,32 @@ async fn document_title_and_look_freeze_at_issue() {
             .unwrap();
     assert_eq!(snapshot["title"], "Office move");
     assert_eq!(snapshot["appearance"], look("classic", "#1f8a5b"));
-    assert_eq!(snapshot["prepared_by"], "owner");
+    // Only a real display name signs; a login name is never printed.
+    assert!(snapshot.get("prepared_by").is_none());
+    assert_eq!(snapshot["valid_until"].as_str().map(str::len), Some(10));
+    assert_eq!(snapshot["issued_on"].as_str().map(str::len), Some(10));
+    let (status, quote_pdf) = call_json(
+        &router,
+        Method::POST,
+        &format!(
+            "/api/sales-work/{}/quote-revisions/{}/artifacts",
+            revision.quote_id, revision.revision_id
+        ),
+        serde_json::json!({"expected_snapshot_version": 1, "idempotency_key": "look-quote-pdf",
+            "selection": {"template": "simple", "template_version": 1, "paper": "a5"}}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{quote_pdf}");
+    assert_eq!(quote_pdf["selection"]["template_version"], 2);
+    {
+        let printed = renderer.0.lock().unwrap();
+        let html = printed.last().unwrap();
+        assert!(html.contains("<h1 class=\"paper-kind\">Quote</h1>"));
+        assert!(html.contains("Office move"));
+        assert!(html.contains("class=\"paper-signature keep\""));
+        assert!(html.contains(", valid until "));
+    }
     approve_staff_quote(
         &scope,
         &actor,

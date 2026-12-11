@@ -11,13 +11,8 @@ use super::render::escape_html;
 
 const NONCE: &str = "kawave-trusted-measurement-v1";
 
-/// Facts printed elsewhere on the paper (meta rows) or internal only.
-const HIDDEN_FACTS: [&str; 4] = [
-    "Terms provenance",
-    "Payment terms (days)",
-    "Due date",
-    "Valid until",
-];
+/// Facts already printed in the meta rows, or internal only.
+const HIDDEN_FACTS: [&str; 3] = ["Terms provenance", "Due date", "Valid until"];
 
 const STYLE: &str = "*{box-sizing:border-box}html,body{margin:0;padding:0}\
 body{font:10pt/1.5 'DM Sans','Kawave Noto Arabic',Arial,sans-serif;color:#171717}\
@@ -288,16 +283,25 @@ pub fn render_html_v2(
     }
     html.push_str("</section>");
 
-    // Terms and references.
-    if look.show_terms {
-        let facts: Vec<_> = snapshot
-            .references
+    // References always print; "Show terms" decides the terms. Payment
+    // days already in the Due meta row ("30 days · …") are not repeated.
+    let days_in_meta = snapshot
+        .meta
+        .iter()
+        .any(|fact| fact.label == "Due" && fact.value.contains(" days · "));
+    for (class, title, facts, shown) in [
+        ("paper-references", "References", &snapshot.references, true),
+        ("paper-terms", "Terms", &snapshot.terms, look.show_terms),
+    ] {
+        let facts: Vec<_> = facts
             .iter()
-            .chain(&snapshot.terms)
-            .filter(|fact| !HIDDEN_FACTS.contains(&fact.label.as_str()))
+            .filter(|fact| {
+                !HIDDEN_FACTS.contains(&fact.label.as_str())
+                    && !(days_in_meta && fact.label == "Payment terms (days)")
+            })
             .collect();
-        if !facts.is_empty() {
-            html.push_str("<section class=\"paper-terms keep\"><h2>Terms</h2>");
+        if shown && !facts.is_empty() {
+            write!(html, "<section class=\"{class} keep\"><h2>{title}</h2>").unwrap();
             for fact in facts {
                 fact_html(&mut html, &fact.label, &fact.value, None);
             }

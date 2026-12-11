@@ -165,8 +165,8 @@ type RenderDocument = {
 ### Title and look (0136)
 
 - `title` (1–200 characters, trimmed) and `appearance` `{layout: classic|split|ledger, accent, spacing: roomy|tight, show_logo, show_line_details, show_discount, show_terms}` are optional trailing members of `RenderDocument`. `accent` is one of `#171717`, `#005f7a`, `#2a6fdb`, `#1f8a5b`, `#b03060` (lowercase; requests may send uppercase, stored values are lowercase). Absent members are omitted, so every document without a look keeps byte-identical JSON and digest.
-- Capture, once, before the seal: an invoice posted from an invoice draft takes the draft's `title` and `appearance`, else the shop's `appearance_default`; an invoice made from an accepted quote takes what that quote version froze, else the order's own, else the shop default. Counter sales, POS, hotel and held-cart sales and every other document type capture nothing and stay on version 1.
-- Quote versions freeze `title`, `appearance` and, with a look, `prepared_by` (the quote creator's name, for the signature), `issued_on` and `valid_until` (shop dates) in `QuotePublicSnapshot`, and project `title`, `appearance` and `prepared_by` into the quote `RenderDocument`.
+- Capture, once, before the seal: an invoice posted from an invoice draft takes the draft's `title` and `appearance`, else the shop's `appearance_default`; an invoice made from a sales order takes what its accepted quote version froze, else the order's own title and look, else the shop default (so an order without a quote also gets the shop default). Counter sales, POS, hotel and held-cart sales and every other document type capture nothing and stay on version 1.
+- Quote versions freeze `title`, `appearance` and, with a look, `prepared_by` (the quote creator's display name for the signature; omitted when there is only a login name or email), `issued_on` and `valid_until` (shop dates) in `QuotePublicSnapshot`, and project `title`, `appearance` and `prepared_by` into the quote `RenderDocument`.
 - Owner corrections carry `title` and `appearance` into the new revision unchanged. Changing the shop default never touches issued documents.
 - Template rule: the server chooses the template version from the snapshot, never from the request. A snapshot with `appearance` renders with template version 2; one without renders exactly as version 1, byte for byte. `ArtifactSelection.template_version` accepts 1 or 2 and is replaced by the snapshot's version before hashing and storage.
 
@@ -183,9 +183,10 @@ The PDF renderer (`document_delivery/render_v2.rs`) draws, in order, on `<body c
 | Lead line | `.paper-amount` | "QAR 4,899.00 due 9 Jan 2027" or "QAR 6,400.00, valid until 17 Dec 2026"; only the amount when there is no date |
 | Lines | `.paper-lines` (heavy top rule) | Description (+ `.line-detail` identity when `show_line_details`; a frozen line discount always prints), Qty, Price, Amount |
 | Totals | `.paper-totals`, last row `.total` | Frozen total facts; `show_discount` off hides only a zero discount row |
-| Terms | `.paper-terms` | When `show_terms`: references and offered terms (not due date, validity or provenance) |
+| References | `.paper-references` | Customer reference, notes and other frozen references; always printed |
+| Terms | `.paper-terms` | When `show_terms`: offered terms and payment days (not due date, validity or provenance, nor days already in the Due row) |
 | Payment | `.paper-payment`, `.paper-returns` | Frozen payment details and return policy |
-| Signature | `.paper-signature` | Quotes only: "Accepted by" with a `.signature-line` ("Name and date"); "For {shop}" with `prepared_by` |
+| Signature | `.paper-signature` | Quotes only: "Accepted by" with a `.signature-line` ("Name and date"); "For {shop}" with `prepared_by` when the quote's creator has a display name (never a login name or email) |
 | Footer | `.paper-footer` | Quote note, footer text, "QAR · Non-tax document", document, snapshot and "Template {simple|detailed} v2" |
 
 `split` puts the meta beside the parties under an accent rule; `ledger` grids and stripes the lines and colours the total; `tight` and `roomy` set the gaps. Paid and balance rows are never printed: a snapshot holds no live balance. Simple/Detailed does not change the version 2 paper.
