@@ -267,7 +267,7 @@ export function CapabilitiesSection({
                 {(control) => (
                   <div className="flex items-center gap-2">
                     {locked && chosen ? (
-                      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <span className="flex items-center gap-1 text-xs text-muted-foreground">
                         <HugeiconsIcon
                           icon={SquareLock02Icon}
                           aria-hidden="true"

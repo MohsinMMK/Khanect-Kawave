@@ -56,7 +56,7 @@ export function DocumentLookRows({
               )
               if (layout) onChange({ ...look, layout })
             }}
-            className="grid grid-cols-3 gap-2 @md/field-group:w-72!"
+            className="grid grid-cols-3 @md/field-group:w-72!"
           >
             {DOCUMENT_LOOK_LAYOUTS.map((layout) => (
               <LinesChoiceCard
@@ -81,7 +81,7 @@ export function DocumentLookRows({
               if (typeof value === "string")
                 onChange({ ...look, accent: value })
             }}
-            className="flex flex-row flex-wrap gap-3 @md/field-group:w-auto! @md/field-group:justify-end"
+            className="flex flex-row flex-wrap @md/field-group:w-auto! @md/field-group:justify-end"
           >
             {accents.map((accent) => (
               <SwatchChoice

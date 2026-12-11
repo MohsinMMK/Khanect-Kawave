@@ -1,6 +1,8 @@
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
+import { Button } from "@/components/ui/button"
+
 import { SettingsGroup, SettingsList } from "@/components/settings-rows"
 import {
   Item,
@@ -47,18 +49,6 @@ export function TeamJobsList({
               size="row"
               data-slot="settings-list-item"
               className="min-h-11"
-              render={
-                onOpenRoles ? (
-                  <button
-                    type="button"
-                    onClick={onOpenRoles}
-                    aria-label={t("settings.team.jobs.open", {
-                      job: t(jobLabel(job)),
-                      count: String(count),
-                    })}
-                  />
-                ) : undefined
-              }
             >
               <ItemContent className="min-w-0">
                 <ItemTitle variant="multiline">{t(jobLabel(job))}</ItemTitle>
@@ -71,11 +61,22 @@ export function TeamJobsList({
                   {count}
                 </span>
                 {onOpenRoles ? (
-                  <HugeiconsIcon
-                    icon={ArrowRight01Icon}
-                    aria-hidden="true"
-                    className="size-4 rtl:rotate-180"
-                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={onOpenRoles}
+                    aria-label={t("settings.team.jobs.open", {
+                      job: t(jobLabel(job)),
+                      count: String(count),
+                    })}
+                  >
+                    <HugeiconsIcon
+                      icon={ArrowRight01Icon}
+                      aria-hidden="true"
+                      className="rtl:rotate-180"
+                    />
+                  </Button>
                 ) : null}
               </ItemActions>
             </Item>

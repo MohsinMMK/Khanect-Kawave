@@ -11,6 +11,7 @@ import { AppSelect } from "@/components/app-select"
 import { SegmentedChoice } from "@/components/segmented-choice"
 import { SettingsGroup, SettingsRow } from "@/components/settings-rows"
 import {
+  AccentPreviewDrawing,
   LinesChoiceCard,
   SwatchChoice,
   ThemeChoiceCard,
@@ -114,7 +115,7 @@ export function AppearanceSection() {
 
   return (
     <section
-      className="flex min-w-0 flex-col gap-8"
+      className="flex min-w-0 flex-col gap-6"
       aria-labelledby="appearance-heading"
     >
       <SectionHeader
@@ -160,7 +161,7 @@ export function AppearanceSection() {
                 )
                 if (option) change("theme", option.value)
               }}
-              className="grid grid-cols-3 gap-2 @md/field-group:w-80!"
+              className="grid grid-cols-3 @md/field-group:w-80!"
             >
               {THEME_OPTIONS.map((option) => (
                 <ThemeChoiceCard
@@ -186,7 +187,7 @@ export function AppearanceSection() {
                 const accent = ACCENT_VALUES.find((item) => item === value)
                 if (accent) change("accent", accent)
               }}
-              className="flex flex-row flex-wrap gap-3 @md/field-group:w-auto! @md/field-group:justify-end"
+              className="flex flex-row flex-wrap @md/field-group:w-auto! @md/field-group:justify-end"
             >
               {ACCENT_VALUES.map((accent) => (
                 <SwatchChoice
@@ -229,7 +230,7 @@ export function AppearanceSection() {
                 const density = DENSITIES.find((item) => item.value === value)
                 if (density) change("density", density.value)
               }}
-              className="grid grid-cols-2 gap-2 @md/field-group:w-48!"
+              className="grid grid-cols-2 @md/field-group:w-48!"
             >
               {DENSITIES.map((density) => (
                 <LinesChoiceCard
@@ -328,62 +329,18 @@ export function AppearanceSection() {
   )
 }
 
-/** Sample bar heights for the preview's little chart, oldest first. */
-const PREVIEW_BARS = [10, 14, 9, 16, 12, 18, 15, 22] as const
-
-/**
- * A still drawing of the chosen accent at work: a notice with its primary
- * button and a small chart whose latest bar is the accent. It is a picture,
- * hidden from assistive technology and never focusable, so the page keeps
- * no real primary action of its own.
- */
+/** The accent at work, as a still drawing in the reader's words. */
 function AccentPreview() {
   const t = useT()
   return (
     <div className="px-4 pb-4" data-slot="settings-accent-preview">
-      <div
-        aria-hidden="true"
-        inert
-        className="flex min-w-0 items-center justify-between gap-4 rounded-lg border bg-muted/40 p-3"
-      >
-        <div className="flex min-w-0 flex-col gap-2">
-          <p className="flex min-w-0 items-center gap-1.5 text-xs font-medium">
-            <span className="size-1.5 shrink-0 rounded-full bg-primary" />
-            <span className="truncate">
-              {t("settings.appearance.preview.title")}
-            </span>
-          </p>
-          <p className="truncate text-xs text-muted-foreground">
-            {t("settings.appearance.preview.line")}
-          </p>
-          <div className="flex gap-1.5">
-            <Button type="button" size="xs" tabIndex={-1}>
-              {t("settings.appearance.preview.primary")}
-            </Button>
-            <Button type="button" size="xs" variant="outline" tabIndex={-1}>
-              {t("settings.appearance.preview.later")}
-            </Button>
-          </div>
-        </div>
-        <div className="hidden w-36 shrink-0 flex-col gap-1 rounded-md bg-muted p-2 sm:flex">
-          <span className="text-3xs text-muted-foreground uppercase">
-            {t("settings.appearance.preview.chart")}
-          </span>
-          <span className="flex h-6 items-end gap-0.5">
-            {PREVIEW_BARS.map((height, index) => (
-              <span
-                key={index}
-                className={
-                  index === PREVIEW_BARS.length - 1
-                    ? "flex-1 rounded-xs bg-primary"
-                    : "flex-1 rounded-xs bg-primary/24"
-                }
-                style={{ height }}
-              />
-            ))}
-          </span>
-        </div>
-      </div>
+      <AccentPreviewDrawing
+        title={t("settings.appearance.preview.title")}
+        line={t("settings.appearance.preview.line")}
+        primary={t("settings.appearance.preview.primary")}
+        later={t("settings.appearance.preview.later")}
+        chart={t("settings.appearance.preview.chart")}
+      />
     </div>
   )
 }

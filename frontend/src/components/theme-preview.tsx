@@ -1,7 +1,9 @@
 import { Radio as RadioPrimitive } from "@base-ui/react/radio"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { cn } from "cn"
-import type { ReactNode } from "react"
+import type { CSSProperties, ReactNode } from "react"
+
+import { Button } from "@/components/ui/button"
 
 /*
  * Settings › Appearance theme choices: a small drawing of the app in each
@@ -139,9 +141,10 @@ export function SwatchChoice({
       className={cn(
         "relative inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-border outline-none after:absolute after:-inset-2 focus-visible:ring-3 focus-visible:ring-ring/48 data-checked:ring-2 data-checked:ring-foreground data-checked:ring-offset-2 data-checked:ring-offset-background",
         accent ? "bg-primary" : undefined,
+        color ? "bg-(--swatch-color)" : undefined,
         className
       )}
-      style={color ? { backgroundColor: color } : undefined}
+      style={color ? ({ "--swatch-color": color } as CSSProperties) : undefined}
       {...props}
     />
   )
@@ -189,7 +192,7 @@ export function LinesChoiceCard({
             key={index}
             className={cn(
               "h-1 rounded-full",
-              paper ? "bg-neutral-300" : "bg-foreground/16",
+              paper ? "bg-black/20" : "bg-foreground/16",
               index === 0 && paper ? "w-1/2" : "w-full"
             )}
           />
@@ -197,5 +200,70 @@ export function LinesChoiceCard({
       </span>
       <span className="truncate">{children}</span>
     </RadioPrimitive.Root>
+  )
+}
+
+/** Sample bar heights for the accent preview's little chart, oldest first. */
+const PREVIEW_BARS = [10, 14, 9, 16, 12, 18, 15, 22] as const
+
+/**
+ * A still drawing of the chosen accent at work: a notice with its primary
+ * button and a small chart whose latest bar is the accent. It is a picture,
+ * hidden from assistive technology and never focusable, so the page around
+ * it keeps no real primary action of its own.
+ */
+export function AccentPreviewDrawing({
+  title,
+  line,
+  primary,
+  later,
+  chart,
+}: {
+  title: string
+  line: string
+  primary: string
+  later: string
+  chart: string
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      inert
+      className="flex min-w-0 items-center justify-between gap-4 rounded-lg border bg-muted/40 p-3"
+    >
+      <div className="flex min-w-0 flex-col gap-2">
+        <p className="flex min-w-0 items-center gap-1.5 text-xs font-medium">
+          <span className="size-1.5 shrink-0 rounded-full bg-primary" />
+          <span className="truncate">{title}</span>
+        </p>
+        <p className="truncate text-xs text-muted-foreground">{line}</p>
+        <div className="flex gap-1.5">
+          <Button type="button" size="xs" tabIndex={-1}>
+            {primary}
+          </Button>
+          <Button type="button" size="xs" variant="outline" tabIndex={-1}>
+            {later}
+          </Button>
+        </div>
+      </div>
+      <div className="hidden w-36 shrink-0 flex-col gap-1 rounded-md bg-muted p-2 sm:flex">
+        <span className="text-3xs text-muted-foreground uppercase">
+          {chart}
+        </span>
+        <span className="flex h-6 items-end gap-0.5">
+          {PREVIEW_BARS.map((height, index) => (
+            <span
+              key={index}
+              className={
+                index === PREVIEW_BARS.length - 1
+                  ? "h-(--bar-height) flex-1 rounded-xs bg-primary"
+                  : "h-(--bar-height) flex-1 rounded-xs bg-primary/24"
+              }
+              style={{ "--bar-height": `${height}px` } as CSSProperties}
+            />
+          ))}
+        </span>
+      </div>
+    </div>
   )
 }
