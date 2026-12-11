@@ -112,6 +112,7 @@ import { useSaleShortcuts } from "./use-sale-shortcuts"
 import { fetchPosHeldCart, fetchSaleKitchenTickets } from "@/lib/api"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { heldCartContent, resumeHeldCart } from "./held-cart-content"
+import type { SellOrderLink } from "./sell-page-slot"
 import { tableTitle } from "./kitchen-note"
 import { printKitchenTickets } from "./kitchen-ticket"
 import { useHeldCart, heldCartConflict } from "./use-held-cart"
@@ -149,6 +150,8 @@ export function SellWorkspace({
   onCompleted,
   initialReplacementFor,
   customerRequest,
+  orderRequest,
+  onStartTable,
   onGuardChange,
   onCartChange,
 }: {
@@ -159,6 +162,10 @@ export function SellWorkspace({
   initialReplacementFor?: string
   /** A customer chosen before the cart, e.g. New sale from a customer. */
   customerRequest?: { id: number; partyId: string }
+  /** An open order, or a table to start one at, chosen on the Tables page. */
+  orderRequest?: { id: number; link: SellOrderLink }
+  /** Clears the sale and starts an order at this table. */
+  onStartTable?: (table: string) => void
   onGuardChange?: (guarded: boolean) => void
   /** Whether the cart holds anything, for a page that would close the sale. */
   onCartChange?: (filled: boolean) => void
@@ -580,6 +587,7 @@ export function SellWorkspace({
   })
   const [heldListOpen, setHeldListOpen] = useState(false)
   const [resumeRequest, setResumeRequest] = useState<string | null>(null)
+  const [tableRequest, setTableRequest] = useState<string | null>(null)
   const [resumePending, setResumePending] = useState(false)
   const [resumedTillNeedsSelection, setResumedTillNeedsSelection] =
     useState(false)
@@ -691,6 +699,26 @@ export function SellWorkspace({
     partyId,
     canOverridePrice,
   })
+  const applyOrderRequest = useEffectEvent((link: SellOrderLink) => {
+    setHeldListOpen(false)
+    if ("order" in link) {
+      // The order is already on screen, with anything typed since.
+      if (link.order !== held.active?.id) requestResume(link.order)
+      return
+    }
+    if (lines.length || held.active) {
+      setTableRequest(link.table)
+      return
+    }
+    setOrderType("dine_in")
+    setTableLabel(link.table)
+  })
+  const appliedOrderRequest = useRef<number | null>(null)
+  useEffect(() => {
+    if (!orderRequest || appliedOrderRequest.current === orderRequest.id) return
+    appliedOrderRequest.current = orderRequest.id
+    applyOrderRequest(orderRequest.link)
+  }, [orderRequest])
   // Anything saving or changing the cart; a quick key tap waits for it.
   const cartBusy =
     held.pending ||
@@ -1282,7 +1310,11 @@ export function SellWorkspace({
         description: "Review items and payment before completing the sale.",
       })
     } catch (error) {
-      if (sessionRuntime.getSnapshot().epoch === epoch) setResumeError(error)
+      if (sessionRuntime.getSnapshot().epoch === epoch) {
+        setResumeError(error)
+        // The list says what went wrong and offers the other orders.
+        setHeldListOpen(true)
+      }
     } finally {
       resumeInFlight.current = false
       if (sessionRuntime.getSnapshot().epoch === epoch) {
@@ -1402,12 +1434,18 @@ export function SellWorkspace({
 
   const resumeConfirmation = (
     <SellResumeDialog
-      open={resumeRequest !== null}
-      onCancel={() => setResumeRequest(null)}
+      open={resumeRequest !== null || tableRequest !== null}
+      table={tableRequest}
+      onCancel={() => {
+        setResumeRequest(null)
+        setTableRequest(null)
+      }}
       pending={checkoutPending}
       onReplace={() => {
         const id = resumeRequest
         setResumeRequest(null)
+        setTableRequest(null)
+        if (tableRequest) onStartTable?.(tableRequest)
         if (id) void loadHeldSale(id)
       }}
     />

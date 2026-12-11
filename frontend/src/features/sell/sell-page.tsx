@@ -10,18 +10,23 @@ import { useSellPageEntry } from "./sell-page-slot"
  * this page only gives it a place to draw and says who arrived.
  *
  * `replacementFor` and `customer` come from a link (a document's replacement
- * sale, a customer's Sell to). They are used once: `onArrived` takes them out
+ * sale, a customer's Sell to), and `order` and `table` from Tables. They are used once: `onArrived` takes them out
  * of the address, so Back or a section change never applies them again.
  */
 export function SellPage({
   replacementFor,
   customer,
+  order,
+  table,
   onArrived,
   view,
   onViewChange,
 }: {
   replacementFor?: string
   customer?: string
+  /** An open order to bring up, or a table to start one at, from Tables. */
+  order?: string
+  table?: string
   onArrived?: () => void
   /** The catalog section, search, filters and sort from the address. */
   view?: SellCatalogView
@@ -54,9 +59,13 @@ export function SellPage({
     arrived.current = onArrived
   })
   useEffect(() => {
-    enterSale(replacementFor, customer)
-    if (replacementFor || customer) arrived.current?.()
-  }, [enterSale, replacementFor, customer])
+    enterSale(
+      replacementFor,
+      customer,
+      order ? { order } : table ? { table } : undefined
+    )
+    if (replacementFor || customer || order || table) arrived.current?.()
+  }, [enterSale, replacementFor, customer, order, table])
   // Fills the page frame's height (see index.css), so the sale lays out its
   // own scrolling panes under a title band that stays put.
   return <div ref={setSlot} className="flex min-h-0 min-w-0 flex-1 flex-col" />

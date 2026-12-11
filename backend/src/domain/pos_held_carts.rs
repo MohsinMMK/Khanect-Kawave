@@ -515,7 +515,7 @@ pub fn content_payload_hash(content: &PosHeldCartContent) -> Result<String, AppE
     })))
 }
 
-fn map_write_error(error: sqlx::Error) -> AppError {
+pub(super) fn map_write_error(error: sqlx::Error) -> AppError {
     if let sqlx::Error::Database(db) = &error {
         match db.constraint() {
             Some("pos_held_carts_party_fk") => {
@@ -530,17 +530,21 @@ fn map_write_error(error: sqlx::Error) -> AppError {
     error.into()
 }
 
-const AUDIT_ENTITY: &str = "pos_held_cart";
+pub(super) const AUDIT_ENTITY: &str = "pos_held_cart";
 
 /// Where a held order stands in the kitchen: `sent` while any ticket is new,
-/// then `ready`, then `served` once every ticket is done.
+/// then `ready`, then `served` once every ticket is done. Items that came
+/// from another order count with the tickets that order sent.
 macro_rules! kitchen_status_sql {
     () => {
         "(SELECT CASE WHEN count(*) = 0 THEN NULL
                       WHEN bool_or(kt.status = 'new') THEN 'sent'
                       WHEN bool_or(kt.status = 'ready') THEN 'ready'
                       ELSE 'served' END
-          FROM kitchen_tickets kt WHERE kt.held_cart_id = d.id) AS kitchen_status"
+          FROM kitchen_tickets kt
+          WHERE kt.held_cart_id = d.id
+             OR kt.held_cart_id IN (SELECT m.from_held_cart_id FROM held_order_moved_items m
+                                    WHERE m.to_held_cart_id = d.id AND m.sent_quantity > 0)) AS kitchen_status"
     };
 }
 
@@ -596,7 +600,7 @@ fn view_from_row(row: &sqlx::postgres::PgRow) -> Result<PosHeldCartView, AppErro
     })
 }
 
-async fn load_view_tx(
+pub(super) async fn load_view_tx(
     tx: &mut Transaction<'_, Postgres>,
     actor: HeldCartActor<'_>,
     id: &str,
@@ -644,7 +648,9 @@ pub async fn table_service_on(pool: &PgPool) -> Result<bool, AppError> {
     )
 }
 
-async fn table_service_on_tx(tx: &mut Transaction<'_, Postgres>) -> Result<bool, AppError> {
+pub(super) async fn table_service_on_tx(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<bool, AppError> {
     Ok(
         sqlx::query_scalar("SELECT capability_table_service FROM shop_settings WHERE id=1")
             .fetch_one(&mut **tx)
@@ -888,7 +894,7 @@ pub async fn get_pos_held_cart(
 
 /// Locks the visible held-cart row; closed state wins over a stale version so a
 /// client learns the held cart was posted or discarded rather than merely changed.
-async fn lock_open_held_cart_tx(
+pub(super) async fn lock_open_held_cart_tx(
     tx: &mut Transaction<'_, Postgres>,
     actor: HeldCartActor<'_>,
     id: &str,
@@ -1043,7 +1049,7 @@ pub async fn discard_pos_held_cart(
 }
 
 /// A discarded held order tells the kitchen to stop everything it was sent.
-async fn stop_sent_tx(
+pub(super) async fn stop_sent_tx(
     tx: &mut Transaction<'_, Postgres>,
     actor: HeldCartActor<'_>,
     id: &str,

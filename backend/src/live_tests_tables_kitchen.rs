@@ -701,11 +701,22 @@ async fn kitchen_tickets_follow_a_held_order_to_its_sale() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{sold}");
 
+    items_move_between_orders(
+        &router,
+        &pool,
+        &owner_id,
+        [&cashier, &cook],
+        [&burger, &latte],
+    )
+    .await;
+
     // Tickets keep what they say and are never removed.
     for statement in [
         "UPDATE kitchen_tickets SET table_label = 'T9'",
         "DELETE FROM kitchen_tickets",
         "UPDATE kitchen_ticket_lines SET quantity = 5",
+        "UPDATE held_order_moved_items SET sent_quantity = 0",
+        "DELETE FROM held_order_moved_items",
     ] {
         assert!(
             sqlx::query(statement).execute(&pool).await.is_err(),
@@ -717,6 +728,149 @@ async fn kitchen_tickets_follow_a_held_order_to_its_sale() {
         .execute(&pool)
         .await;
     assert!(held_number.is_err(), "a held order keeps its number");
+}
+
+/// Splitting an order and joining it again never makes the kitchen cook an
+/// item twice or stop one that is still wanted.
+async fn items_move_between_orders(
+    router: &axum::Router,
+    pool: &sqlx::PgPool,
+    owner_id: &str,
+    [cashier, cook]: [&SessionCookies; 2],
+    [burger, latte]: [&str; 2],
+) {
+    let path = |order: &Value| format!("/api/pos-held-carts/{}", order["id"].as_str().unwrap());
+    let (_, first) = call(
+        router,
+        Method::POST,
+        "/api/pos-held-carts",
+        json!({"idempotency_key": "move-order", "send_to_kitchen": true,
+               "content": order(vec![line("b", burger, "3", None), line("l", latte, "1", None)])}),
+        cashier,
+    )
+    .await;
+    // Two more burgers the kitchen has not heard of yet.
+    let (status, first) = call(
+        router,
+        Method::PUT,
+        &path(&first),
+        json!({"expected_version": 1,
+               "content": order(vec![line("b", burger, "5", None), line("l", latte, "1", None)])}),
+        cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let moves = format!("{}/move-items", path(&first));
+    let split = json!({"expected_version": 2,
+                       "lines": [{"client_line_id": "b", "quantity": "3"}],
+                       "to": {"kind": "new", "idempotency_key": "split", "table_label": "T9"}});
+    let (status, _) = call(router, Method::POST, &moves, split.clone(), cook).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, parted) = call(router, Method::POST, &moves, split.clone(), cashier).await;
+    assert_eq!(status, StatusCode::OK, "{parted}");
+    let second = &parted["to"];
+    assert_eq!(parted["from"]["content"]["lines"][0]["quantity"], "2");
+    assert_eq!(second["content"]["lines"][0]["quantity"], "3");
+    assert_eq!(second["content"]["table_label"], "T9");
+    assert_eq!(second["kitchen_status"], "sent", "{second}");
+    assert!(second["order_number"].as_i64() > first["order_number"].as_i64());
+    let (status, again) = call(router, Method::POST, &moves, split, cashier).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["to"]["id"], second["id"], "a retry splits once");
+    let (status, stale) = call(
+        router,
+        Method::POST,
+        &moves,
+        json!({"expected_version": 2, "lines": [{"client_line_id": "b"}],
+               "to": {"kind": "new", "idempotency_key": "split-stale"}}),
+        cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{stale}");
+
+    // The two the kitchen lacked left first, with one of its three.
+    let send = |order: &Value| {
+        json!({"expected_version": order["version"], "send_to_kitchen": true,
+               "content": order["content"]})
+    };
+    let kept = &parted["from"];
+    let (status, kept) = call(router, Method::PUT, &path(kept), send(kept), cashier).await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+    assert_eq!(kept["kitchen_tickets"], json!([]), "nothing stopped");
+    let (_, second) = call(router, Method::PUT, &path(second), send(second), cashier).await;
+    let made = by_station(&second["kitchen_tickets"], "kitchen");
+    assert_eq!(made["lines"][0]["quantity"], "2", "{made}");
+
+    // Joined again, the second order closes and the kitchen hears nothing.
+    let (status, joined) = call(
+        router,
+        Method::POST,
+        &format!("{}/move-items", path(&second)),
+        json!({"expected_version": second["version"], "lines": [{"client_line_id": "b"}],
+               "to": {"kind": "order", "held_cart_id": kept["id"],
+                      "expected_version": kept["version"]}}),
+        cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{joined}");
+    assert_eq!(joined["from"]["status"], "discarded");
+    let whole = &joined["to"];
+    assert_eq!(whole["content"]["lines"].as_array().unwrap().len(), 3);
+    let (_, board) = call(
+        router,
+        Method::GET,
+        "/api/kitchen/board",
+        Value::Null,
+        cashier,
+    )
+    .await;
+    let moved = board["open"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|ticket| ticket["id"] == made["id"])
+        .unwrap();
+    assert_eq!(
+        moved["moved_order_number"], whole["order_number"],
+        "{moved}"
+    );
+    assert_eq!(moved["moved_table"], "T4");
+    let (_, whole) = call(router, Method::PUT, &path(whole), send(whole), cashier).await;
+    assert_eq!(whole["kitchen_tickets"], json!([]), "{whole}");
+    let posted = post_sale_authorized_command(
+        pool,
+        owner_id,
+        true,
+        true,
+        SaleCommand {
+            request: serde_json::from_value(json!({
+                "idempotency_key": "moved-sale",
+                "period_id": "kitchen-period",
+                "party_id": "kitchen-customer",
+                "service": {"order_type": "dine_in", "table_label": "T4", "guests": 2},
+                "lines": [{"kind": "accessory", "variant_id": burger,
+                           "quantity": "5", "unit_price": "10.00"},
+                          {"kind": "accessory", "variant_id": latte,
+                           "quantity": "1", "unit_price": "10.00"}],
+                "settlements": [{"method": "bank_transfer", "amount": "60.00"}],
+            }))
+            .unwrap(),
+            date_input: DateInput::default(),
+            draft: None,
+            held_cart: Some(HeldCartPostingLink {
+                link: HeldCartLink {
+                    held_cart_id: whole["id"].as_str().unwrap().into(),
+                    held_cart_version: i32::try_from(whole["version"].as_i64().unwrap()).unwrap(),
+                },
+                sees_all: true,
+            }),
+        },
+    )
+    .await
+    .expect("the joined order posts");
+    let path = format!("/api/kitchen/tickets?document_id={}", posted.id);
+    let (_, tickets) = call(router, Method::GET, &path, Value::Null, cashier).await;
+    assert_eq!(tickets, json!([]), "the kitchen had all of it");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

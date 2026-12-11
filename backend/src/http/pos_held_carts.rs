@@ -8,6 +8,7 @@ use sqlx::PgPool;
 use crate::AppState;
 use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
+use crate::domain::held_order_moves::{MoveItems, MovedItems, move_held_items};
 use crate::domain::pos_held_carts::{
     HeldCartActor, PosHeldCartCreate, PosHeldCartPage, PosHeldCartUpdate, PosHeldCartView,
     create_pos_held_cart, discard_pos_held_cart, get_pos_held_cart, list_pos_held_cart_page,
@@ -114,6 +115,24 @@ pub async fn update(
     let view = update_pos_held_cart(&pool, actor(&user, &pool).await?, &id, request).await?;
     state.live.orders_changed(&user);
     Ok(Json(view))
+}
+
+/// Moves items to another open order, or to a new one (move, split, merge).
+pub async fn move_items(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    request: Result<Json<MoveItems>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<MovedItems>, AppError> {
+    staff(&user)?;
+    user.require_capability(Capability::SalesDocumentWrite)?;
+    let pool = user.tenant_pool(&state)?;
+    let Json(request) = request.map_err(|_| {
+        AppError::validation("This request could not be read. Reload and try again.")
+    })?;
+    let moved = move_held_items(&pool, actor(&user, &pool).await?, &id, request).await?;
+    state.live.orders_changed(&user);
+    Ok(Json(moved))
 }
 
 pub async fn discard(

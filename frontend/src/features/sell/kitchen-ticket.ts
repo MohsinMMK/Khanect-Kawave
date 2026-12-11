@@ -70,6 +70,16 @@ export function ticketHeading(ticket: {
     .join(" · ")
 }
 
+/** Where the order is now, when it moved since the ticket was sent. */
+export function ticketMovedTo(ticket: KitchenTicket) {
+  return [
+    ticket.moved_order_number ? `#${ticket.moved_order_number}` : "",
+    tableTitle(ticket.moved_table ?? ""),
+  ]
+    .filter(Boolean)
+    .join(" · ")
+}
+
 function lineQuantity(line: CartLine) {
   if (line.kind !== "accessory") return 1
   const quantity = Number(line.quantity)

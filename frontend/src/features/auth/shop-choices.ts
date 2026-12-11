@@ -8,7 +8,7 @@ import type { AuthUser } from "@/lib/types"
  * on. Only arriving asks; Today stays a page like any other.
  */
 export function shopHome(user: AuthUser): {
-  to: "/" | "/onboarding" | "/sell" | "/kitchen"
+  to: "/" | "/onboarding" | "/sell" | "/tables" | "/kitchen"
   replace: boolean
 } {
   const setup =
@@ -19,8 +19,9 @@ export function shopHome(user: AuthUser): {
   switch (jobOf(user)) {
     case "kitchen":
       return { to: "/kitchen", replace: false }
-    case "cashier":
     case "waiter":
+      return { to: "/tables", replace: false }
+    case "cashier":
       return { to: "/sell", replace: false }
     default:
       return { to: "/", replace: false }

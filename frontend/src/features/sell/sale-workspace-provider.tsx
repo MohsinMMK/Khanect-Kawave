@@ -30,6 +30,7 @@ import {
   SellPageEntryContext,
   SellPageSlotContext,
   type SellCatalogControl,
+  type SellOrderLink,
 } from "./sell-page-slot"
 import { SellPageSurface } from "./sell-page-surface"
 import { NewSaleContext } from "./use-new-sale"
@@ -122,8 +123,15 @@ export function SaleWorkspaceProvider({
     partyId: string
   } | null>(null)
 
+  const orderRequestId = useRef(0)
+  const [orderRequest, setOrderRequest] = useState<{
+    id: number
+    generation: number
+    link: SellOrderLink
+  } | null>(null)
+
   const enterSale = useCallback(
-    (replacementFor?: string, customerId?: string) => {
+    (replacementFor?: string, customerId?: string, order?: SellOrderLink) => {
       if (saleGuard.current) return
       const current = draftRef.current
       if (
@@ -149,6 +157,14 @@ export function SaleWorkspaceProvider({
           id: customerRequestId.current,
           generation,
           partyId: customerId,
+        })
+      }
+      if (order) {
+        orderRequestId.current += 1
+        setOrderRequest({
+          id: orderRequestId.current,
+          generation,
+          link: order,
         })
       }
       warmSale()
@@ -260,6 +276,23 @@ export function SaleWorkspaceProvider({
             ? customerRequest
             : undefined
         }
+        orderRequest={
+          orderRequest?.generation === draft.generation
+            ? orderRequest
+            : undefined
+        }
+        onStartTable={(table) => {
+          if (saleGuard.current) return
+          resetOnNextOpen.current = false
+          const generation = draft.generation + 1
+          orderRequestId.current += 1
+          setOrderRequest({
+            id: orderRequestId.current,
+            generation,
+            link: { table },
+          })
+          setDraft({ generation })
+        }}
         onGuardChange={handleGuardChange}
         onCartChange={handleCartChange}
         onCompleted={() => {

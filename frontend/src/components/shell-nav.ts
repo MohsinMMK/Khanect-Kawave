@@ -25,6 +25,7 @@ import {
   UserIcon,
   DeliveryTruck01Icon,
   DashboardCircleIcon,
+  Restaurant01Icon,
 } from "@hugeicons/core-free-icons"
 import { type MoneyActionId } from "@/features/money/money-model"
 import { type MessageKey, type Translate } from "@/lib/i18n/i18n"
@@ -41,6 +42,7 @@ type AppPath =
   | "/sell"
   | "/invoices"
   | "/quotes"
+  | "/tables"
   | "/kitchen"
   | "/catalog"
   | "/stock-movements"
@@ -164,6 +166,13 @@ export const NAV_PANELS: NavPanel[] = [
         label: "nav.quotes",
         icon: FileDollarIcon,
         roles: ALL_ROLES,
+      },
+      {
+        to: "/tables",
+        label: "nav.tables",
+        icon: Restaurant01Icon,
+        roles: ALL_ROLES,
+        feature: "table_service",
       },
       {
         to: "/kitchen",

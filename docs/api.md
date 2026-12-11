@@ -932,6 +932,7 @@ Server-saved Sell working state, separate from invoice drafts and legacy `sales_
 | GET | `/api/pos-held-carts/{id}` | `PosHeldCartView`, including closed states |
 | PUT | `/api/pos-held-carts/{id}` | `{expected_version, content, send_to_kitchen?}` → version + 1; `409 pos_held_cart_changed` / `pos_held_cart_closed` |
 | DELETE | `/api/pos-held-carts/{id}?expected_version=` | Soft discard → 204; stale `409 pos_held_cart_changed`; consumed `409 pos_held_cart_closed` |
+| POST | `/api/pos-held-carts/{id}/move-items` | Table service only (`400` without). `{expected_version, lines: [{client_line_id, quantity?}], to}`, where `to` is `{kind: "order", held_cart_id, expected_version}` or `{kind: "new", idempotency_key, table_label?}` → `{from, to}`, two `PosHeldCartView`s; needs `sales_document_write`. No `quantity` moves the whole line; a line with a money discount moves only whole. Moving every item to another order joins them and closes the first (`discarded`); `400` while it has a discount or a tip. A new order must leave at least one item behind; a retry with its key returns it. `409 pos_held_cart_changed` when either order changed. Tickets not done yet then carry `moved_order_number` and `moved_table` when their order is elsewhere now |
 
 ```json
 {

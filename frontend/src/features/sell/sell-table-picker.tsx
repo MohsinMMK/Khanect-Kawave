@@ -10,25 +10,14 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { fetchDiningTables } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import { STALE } from "@/lib/query-policy"
-import type { DiningTable } from "@/lib/types"
+
+import { tablesByArea } from "./table-plan"
 
 const TABLE_LABEL_MAX = 40
 
 /** What a table's chip says about an open order on it. */
 function openOrderText(orderNumber: number | null) {
   return orderNumber === null ? "Open order" : `Order ${orderNumber}`
-}
-
-/** The plan's tables by area, in plan order; tables without an area last. */
-function tablesByArea(plan: readonly DiningTable[]) {
-  const areas = new Map<string, DiningTable[]>()
-  for (const table of plan) {
-    const area = table.area ?? ""
-    areas.set(area, [...(areas.get(area) ?? []), table])
-  }
-  return [...areas.entries()].sort(([a], [b]) =>
-    a === "" ? 1 : b === "" ? -1 : 0
-  )
 }
 
 /**

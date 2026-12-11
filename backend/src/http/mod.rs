@@ -805,6 +805,10 @@ pub(crate) fn router_with_document_dependencies(
                 .put(pos_held_carts::update)
                 .delete(pos_held_carts::discard),
         )
+        .route(
+            "/api/pos-held-carts/{id}/move-items",
+            post(pos_held_carts::move_items),
+        )
         .route("/api/invoice-drafts", post(invoice_drafts::create))
         .route("/api/invoice-drafts/page", get(invoice_drafts::page))
         .route(

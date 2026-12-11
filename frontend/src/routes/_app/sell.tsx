@@ -33,6 +33,8 @@ const optionalSort = (value: unknown): SellCatalogSort | undefined =>
 type SellSearch = SellCatalogView & {
   replacementFor?: string
   customer?: string
+  order?: string
+  table?: string
 }
 
 export const Route = createFileRoute("/_app/sell")({
@@ -41,6 +43,10 @@ export const Route = createFileRoute("/_app/sell")({
     replacementFor: optionalString(search.replacementFor),
     /** A customer chosen before the cart, from Sell to on their page. */
     customer: optionalString(search.customer),
+    /** An open order to bring up, from Tables. */
+    order: optionalString(search.order),
+    /** A free table to start an order at, from Tables (may be a number). */
+    table: optionalSearchText(search.table),
     /** A catalog section's id, `all`, `none`, `keys` or `services`. */
     section: optionalString(search.section),
     // A search of digits alone ("128") arrives as a number.
@@ -60,6 +66,8 @@ function SellRoute() {
   const {
     replacementFor,
     customer,
+    order,
+    table,
     section,
     q,
     brand,
@@ -78,6 +86,8 @@ function SellRoute() {
     <SellPage
       replacementFor={replacementFor}
       customer={customer}
+      order={order}
+      table={table}
       view={view}
       onViewChange={(patch) =>
         void navigate({
@@ -94,6 +104,8 @@ function SellRoute() {
             ...current,
             replacementFor: undefined,
             customer: undefined,
+            order: undefined,
+            table: undefined,
           }),
           replace: true,
         })

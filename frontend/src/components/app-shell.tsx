@@ -129,6 +129,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     pathname === "/quotes" ||
     pathname.startsWith("/quotes/") ||
     pathname === "/money" ||
+    pathname === "/tables" ||
     pathname === "/kitchen" ||
     pathname === "/accounting" ||
     pathname === "/reports" ||

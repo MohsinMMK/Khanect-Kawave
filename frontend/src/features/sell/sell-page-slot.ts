@@ -16,16 +16,23 @@ export function useSellPageSlot() {
   return useContext(SellPageSlotContext)
 }
 
+/** What Tables asked Sell for: an open order, or a new one at a table. */
+export type SellOrderLink = { order: string } | { table: string }
+
 /** What the Sell page tells the provider: where to draw, and who arrived. */
 export const SellPageEntryContext = createContext<{
   /** The page's body element, or null when the page leaves. */
   setSlot: (slot: HTMLElement | null) => void
   /**
    * Makes sure a draft is ready for this visit: a fresh one after a completed
-   * sale, the replacement sale or customer a link asked for, otherwise the
+   * sale, the replacement sale, customer or order a link asked for, otherwise the
    * kept cart.
    */
-  enterSale: (replacementFor?: string, customerId?: string) => void
+  enterSale: (
+    replacementFor?: string,
+    customerId?: string,
+    order?: SellOrderLink
+  ) => void
   /** The page's catalog view and how to change it, or null when it leaves. */
   setCatalog: (catalog: SellCatalogControl | null) => void
 } | null>(null)

@@ -28,12 +28,14 @@ import {
   kitchenChangeText,
   ticketChanges,
   ticketHeading,
+  ticketMovedTo,
 } from "@/features/sell/kitchen-ticket"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { fetchKitchenBoard, moveKitchenTicket } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { StatusTone } from "@/lib/status-tones"
 import { toast } from "@/lib/toast"
+import { waited } from "@/lib/waited"
 import {
   KITCHEN_STATIONS,
   type KitchenBoard,
@@ -81,15 +83,6 @@ const LANES: readonly Lane[] = [
 /** A ticket only stops or changes notes: nothing new to make. */
 function onlyStops(ticket: KitchenTicket) {
   return ticket.lines.every((line) => Number(line.quantity) <= 0)
-}
-
-function waited(from: string, now: number) {
-  const minutes = Math.max(0, Math.floor((now - Date.parse(from)) / 60_000))
-  if (minutes < 1) return { text: "Just now", minutes }
-  if (minutes < 60) return { text: `${minutes} min`, minutes }
-  const hours = Math.floor(minutes / 60)
-  const rest = minutes % 60
-  return { text: rest ? `${hours} h ${rest} min` : `${hours} h`, minutes }
 }
 
 /**
@@ -264,6 +257,7 @@ function TicketCard({
   const wait = waited(ticket.created_at, now)
   const late = ticket.status === "new" && wait.minutes >= LATE_MINUTES
   const stops = onlyStops(ticket)
+  const movedTo = ticketMovedTo(ticket)
   return (
     <DatabaseCardFrame
       muted={ticket.status === "done"}
@@ -293,6 +287,11 @@ function TicketCard({
             {" · "}
             <bdi>{ticket.created_by_name}</bdi>
           </p>
+          {movedTo ? (
+            <p className="text-xs font-medium text-warning-foreground">
+              Now <bdi>{movedTo}</bdi>
+            </p>
+          ) : null}
         </header>
         <ul className="flex flex-col gap-2">
           {ticketChanges(ticket).map((change) => (

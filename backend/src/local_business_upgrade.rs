@@ -806,7 +806,7 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(ledger(&mut second).await.unwrap(), before_second);
-        // The latest migration (0128) changes no records.
+        // The latest migration (0129) changes no records.
         assert_eq!(record_counts(&mut first).await, first_counts);
         assert_eq!(record_counts(&mut second).await, second_counts);
         let party_name: String =

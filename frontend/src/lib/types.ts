@@ -2608,6 +2608,9 @@ export type KitchenTicket = {
   table_label: string | null
   guests: number | null
   customer_name: string | null
+  /** The order and table it is at now, when they changed since. */
+  moved_order_number?: number | null
+  moved_table?: string | null
   created_by_name: string
   created_at: string
   ready_at: string | null

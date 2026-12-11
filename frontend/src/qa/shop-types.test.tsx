@@ -163,9 +163,15 @@ function problem(profile: Profile, capabilities: RetailCapabilities) {
 
 /** Pages a role could open but this shop type leaves out. */
 const HIDDEN_PAGES: Record<State, string[]> = {
-  loading: ["/kitchen"],
-  electronics: ["/kitchen"],
-  general_retail: ["/devices", "/kitchen", "/trade-ins", "/warranties"],
+  loading: ["/kitchen", "/tables"],
+  electronics: ["/kitchen", "/tables"],
+  general_retail: [
+    "/devices",
+    "/kitchen",
+    "/tables",
+    "/trade-ins",
+    "/warranties",
+  ],
   restaurant: ["/devices", "/trade-ins", "/warranties"],
   cafe: ["/devices", "/trade-ins", "/warranties"],
 }

@@ -29,6 +29,7 @@ pub mod document_activity;
 pub mod document_corrections;
 pub mod document_settings;
 pub mod fulfillment;
+pub mod held_order_moves;
 pub mod home_summary;
 pub mod invoice_drafts;
 pub mod invoice_links;

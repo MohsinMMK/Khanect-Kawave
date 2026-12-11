@@ -53,7 +53,7 @@ import type {
 } from "@/lib/types"
 import { useBusinessMutation } from "@/lib/use-business-mutation"
 
-import { tableTitle } from "./kitchen-note"
+import { heldCartName, heldOrderName } from "./table-plan"
 import { useHeldCartPages } from "./use-held-cart-pages"
 
 type Cart = PosHeldCartSummary
@@ -64,16 +64,6 @@ const HELD_SALES_STORAGE_KEY = "kawave.held-sales.views.v1"
 const HELD_ORDERS_STORAGE_KEY = "kawave.held-orders.views.v1"
 
 const heldCartId = (cart: Cart) => cart.id
-const heldCartName = (cart: Cart) => cart.party_name ?? "Walk-in customer"
-/** An open order is known by its number and table, then its customer. */
-const heldOrderName = (cart: Cart) =>
-  [
-    cart.order_number ? `#${cart.order_number}` : "",
-    cart.table_label ? tableTitle(cart.table_label) : heldCartName(cart),
-  ]
-    .filter(Boolean)
-    .join(" · ")
-
 /** Where the order is in the kitchen: sent, ready to serve or served. */
 const KITCHEN_STATUS: readonly (DatabaseOption & {
   value: HeldKitchenStatus

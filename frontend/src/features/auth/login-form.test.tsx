@@ -113,6 +113,11 @@ function renderLogin(googleResult?: GoogleResultCode, notice?: LoginNotice) {
       }),
       createRoute({
         getParentRoute: () => rootRoute,
+        path: "/tables",
+        component: () => <p>Tables page</p>,
+      }),
+      createRoute({
+        getParentRoute: () => rootRoute,
         path: "/kitchen",
         component: () => <p>Kitchen tickets</p>,
       }),
@@ -136,7 +141,7 @@ describe("LoginForm", () => {
           ["accountant", "manager", "Home"],
           ["accountant", "accountant", "Home"],
           ["cashier", "cashier", "Sell page"],
-          ["cashier", "waiter", "Sell page"],
+          ["cashier", "waiter", "Tables page"],
           ["cashier", "kitchen", "Kitchen tickets"],
         ] as const
       ).map(([role, job, destination]) => ({

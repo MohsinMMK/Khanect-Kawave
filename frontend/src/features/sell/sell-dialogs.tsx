@@ -111,11 +111,14 @@ export function SellDiscardDialog({
 /** Asks before a held sale replaces the sale on screen. */
 export function SellResumeDialog({
   open,
+  table,
   onCancel,
   pending,
   onReplace,
 }: {
   open: boolean
+  /** Starts an order at this table instead of opening a held sale. */
+  table: string | null
   onCancel: () => void
   /** A sale action is still running, so the held sale cannot open yet. */
   pending: boolean
@@ -132,14 +135,16 @@ export function SellResumeDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Replace the current sale?</AlertDialogTitle>
           <AlertDialogDescription>
-            The items and payment on screen will be replaced by the held sale.
+            {table
+              ? "The items and payment on screen will be cleared. "
+              : "The items and payment on screen will be replaced by the held sale. "}
             Nothing is sold yet.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Keep current sale</AlertDialogCancel>
           <AlertDialogAction disabled={pending} onClick={onReplace}>
-            Replace and resume
+            {table ? "Start a new order" : "Replace and resume"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

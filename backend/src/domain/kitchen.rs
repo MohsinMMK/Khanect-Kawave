@@ -244,18 +244,32 @@ pub fn posting_changes(sent: &[SentLine], current: &[KitchenItem]) -> Vec<Kitche
     changes
 }
 
-/// Everything earlier tickets of this held order told the kitchen, per line.
+/// Everything the kitchen was told for this held order, per line: its own
+/// tickets, and sent items that moved to it or away from it (0129).
 pub async fn sent_lines_tx(
     tx: &mut Transaction<'_, Postgres>,
     held_cart_id: &str,
 ) -> Result<Vec<SentLine>, AppError> {
     let rows = sqlx::query(
-        "SELECT l.client_line_id, l.variant_id, l.options_key, l.label, l.local_label,
-                l.options, l.quantity, l.note
-         FROM kitchen_ticket_lines l
-         JOIN kitchen_tickets t ON t.id = l.ticket_id
-         WHERE t.held_cart_id = $1
-         ORDER BY t.created_at, t.id, l.position",
+        "SELECT client_line_id, variant_id, options_key, label, local_label,
+                options, quantity, note
+         FROM (
+            SELECT l.client_line_id, l.variant_id, l.options_key, l.label, l.local_label,
+                   l.options, l.quantity, l.note, t.created_at AS at, t.id AS source, l.position
+            FROM kitchen_ticket_lines l
+            JOIN kitchen_tickets t ON t.id = l.ticket_id
+            WHERE t.held_cart_id = $1
+            UNION ALL
+            SELECT CASE WHEN m.to_held_cart_id = $1 THEN m.to_client_line_id
+                        ELSE m.from_client_line_id END,
+                   m.variant_id, m.options_key, m.label, m.local_label, m.options,
+                   CASE WHEN m.to_held_cart_id = $1 THEN m.sent_quantity
+                        ELSE -m.sent_quantity END,
+                   m.note, m.moved_at, m.move_id, m.position
+            FROM held_order_moved_items m
+            WHERE (m.to_held_cart_id = $1 OR m.from_held_cart_id = $1) AND m.sent_quantity > 0
+         ) told
+         ORDER BY at, source, position",
     )
     .bind(held_cart_id)
     .fetch_all(&mut **tx)
@@ -333,6 +347,9 @@ pub struct KitchenTicketView {
     pub table_label: Option<String>,
     pub guests: Option<i32>,
     pub customer_name: Option<String>,
+    /// The order and table it is at now, when they changed since.
+    pub moved_order_number: Option<i32>,
+    pub moved_table: Option<String>,
     pub created_by_name: String,
     pub created_at: String,
     pub ready_at: Option<String>,
@@ -587,8 +604,23 @@ macro_rules! ticket_select {
         concat!(
             "SELECT t.*, ",
             crate::staff_name_sql!("u."),
-            " AS created_by_name
-             FROM kitchen_tickets t JOIN users u ON u.id = t.created_by_user_id ",
+            " AS created_by_name, now_at.moved_order_number, now_at.moved_table
+             FROM kitchen_tickets t JOIN users u ON u.id = t.created_by_user_id
+             -- Where an open order is now, when that is not what the ticket
+             -- says: its table changed, or its items all joined another order.
+             LEFT JOIN LATERAL (
+                SELECT NULLIF(o.order_number, t.order_number) AS moved_order_number,
+                       NULLIF(o.table_label, t.table_label) AS moved_table
+                FROM pos_held_carts h
+                LEFT JOIN LATERAL (
+                    SELECT m.to_held_cart_id FROM held_order_moved_items m
+                    WHERE h.status = 'discarded' AND m.from_held_cart_id = h.id
+                      AND m.from_version = h.version
+                    LIMIT 1
+                ) joined ON TRUE
+                JOIN pos_held_carts o ON o.id = COALESCE(joined.to_held_cart_id, h.id)
+                WHERE h.id = t.held_cart_id AND t.status <> 'done'
+             ) now_at ON TRUE ",
             $tail
         )
     };
@@ -666,6 +698,8 @@ async fn tickets_from_rows(
                 table_label: row.try_get("table_label")?,
                 guests: row.try_get("guests")?,
                 customer_name: row.try_get("customer_name")?,
+                moved_order_number: row.try_get("moved_order_number")?,
+                moved_table: row.try_get("moved_table")?,
                 created_by_name: row.try_get("created_by_name")?,
                 created_at: timestamp(row.try_get("created_at")?),
                 ready_at: row

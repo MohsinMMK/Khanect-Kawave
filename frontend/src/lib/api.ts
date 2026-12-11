@@ -2629,6 +2629,23 @@ export function updatePosHeldCart(
     { body }
   )
 }
+/** Moves items to another open order, or to a new one. */
+export function movePosHeldItems(
+  id: string,
+  body: {
+    expected_version: number
+    lines: { client_line_id: string; quantity?: string }[]
+    to:
+      | { kind: "order"; held_cart_id: string; expected_version: number }
+      | { kind: "new"; idempotency_key: string; table_label?: string }
+  }
+) {
+  return apiRequest<{ from: PosHeldCartView; to: PosHeldCartView }>(
+    "POST",
+    `/api/pos-held-carts/${encodeURIComponent(id)}/move-items`,
+    { body }
+  )
+}
 export function fetchOptionGroups() {
   return apiRequest<OptionGroups>("GET", "/api/option-groups")
 }
