@@ -41,7 +41,10 @@ export function DatabaseFigures({
       aria-label={label}
       aria-busy={pending || undefined}
       data-slot="database-figures"
-      className="-mx-4 flex snap-x [scrollbar-width:none] overflow-x-auto border-b sm:-mx-6 xl:-mx-10"
+      // The strip scrolls sideways on narrow screens; keyboard users need to
+      // reach it to scroll it (WCAG 2.1.1).
+      tabIndex={0}
+      className="-mx-4 flex snap-x [scrollbar-width:none] overflow-x-auto border-b outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:-mx-6 xl:-mx-10"
     >
       {figures.map((figure) => (
         <div

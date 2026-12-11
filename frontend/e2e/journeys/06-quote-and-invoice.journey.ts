@@ -4,7 +4,7 @@ test("a quote is drafted and shows in the register", async ({ page }) => {
   await page.goto("/quotes/new")
   await choose(
     page,
-    page.getByRole("combobox", { name: "Customer" }),
+    page.getByRole("combobox", { name: "Prepared for" }),
     "Aisha",
     "Aisha Demo"
   )

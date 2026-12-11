@@ -55,7 +55,11 @@ export function SearchField({
       </InputGroupAddon>
       {shortcut && !value ? (
         <InputGroupAddon align="inline-end" className="max-md:hidden">
-          <Kbd aria-hidden="true">{shortcut}</Kbd>
+          {/* Full-strength text: muted text on the input-group key fails
+              the 4.5:1 contrast rule in light and dark. */}
+          <Kbd aria-hidden="true" className="text-foreground">
+            {shortcut}
+          </Kbd>
         </InputGroupAddon>
       ) : null}
       {value ? (

@@ -202,19 +202,21 @@ export function LookPaper({
           </table>
         )}
       </div>
-      <dl className="doc-paper-totals">
-        {totals.map((row) => (
-          <div
-            key={row.key}
-            className={row.strong ? "doc-paper-total" : undefined}
-          >
-            <dt>{row.label}</dt>
-            <dd dir="ltr">
-              {row.strong ? formatMoney(row.value) : plainAmount(row.value)}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <section aria-label="Document totals">
+        <dl className="doc-paper-totals">
+          {totals.map((row) => (
+            <div
+              key={row.key}
+              className={row.strong ? "doc-paper-total" : undefined}
+            >
+              <dt>{row.label}</dt>
+              <dd dir="ltr">
+                {row.strong ? formatMoney(row.value) : plainAmount(row.value)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
       {sections.map((section) => (
         <section
           key={section.key}

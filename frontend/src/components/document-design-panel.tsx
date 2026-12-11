@@ -225,7 +225,7 @@ export function DocumentDesignPanel({
           aria-hidden="true"
           className="mt-px size-3.5 shrink-0"
         />
-        <p role="status">
+        <p>
           {lookLocal
             ? "This look shows here for now. It will be saved once saving looks is available."
             : "The look is saved with each version. Sent versions never change."}
