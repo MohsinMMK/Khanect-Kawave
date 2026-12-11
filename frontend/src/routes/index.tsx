@@ -8,6 +8,7 @@ import { HomePage } from "@/features/home/home-page"
 import { LandingPage } from "@/features/landing/landing-page"
 import { shellOnboardingRedirect } from "@/features/onboarding/onboarding-access"
 import { useAuth } from "@/lib/auth"
+import { loadMessages } from "@/lib/i18n/i18n"
 import { prefetchHome } from "@/lib/prefetch"
 import { readCurrentSession } from "@/lib/session-api"
 import { keys } from "@/lib/query-keys"
@@ -46,8 +47,14 @@ export const Route = createFileRoute("/")({
     }
     return { user }
   },
-  loader: ({ context }) =>
-    context.user ? prefetchHome(context.queryClient) : undefined,
+  // Home's text loads with the page, in the saved language only, and for a
+  // signed-out visit too, so Home never paints without it.
+  loader: async ({ context }) => {
+    await Promise.all([
+      context.user ? prefetchHome(context.queryClient) : undefined,
+      loadMessages("home"),
+    ])
+  },
   component: StartPage,
 })
 

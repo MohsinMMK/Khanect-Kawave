@@ -65,7 +65,7 @@ import {
 } from "@/features/settings/settings-sections"
 import { SearchField } from "@/components/search-field"
 import { useSettingsSearchShortcut } from "@/components/settings-search-shortcut"
-import { useT } from "@/lib/i18n/i18n"
+import { loadMessages, useT } from "@/lib/i18n/i18n"
 import {
   PIN_TARGET_PAGE,
   useNavMemory,
@@ -368,6 +368,11 @@ export function AppSidebar({
     .filter((group) => group.sections.length > 0)
   const settingsSearchShown = shownPanel.id === "settings" && !folded
   useSettingsSearchShortcut(settingsSearchShown && !isMobile, settingsSearchRef)
+  // The descriptions Quick search matches load with the Settings text, which
+  // the panel may show before any Settings page has opened.
+  useEffect(() => {
+    if (settingsSearchShown) loadMessages("settings").catch(() => undefined)
+  }, [settingsSearchShown])
   // Profile, first under You for every role.
   const firstSettingsSection = visibleSettingsSections[0]?.value
   const railPanels = visiblePanels.filter((panel) => panel.id !== "settings")

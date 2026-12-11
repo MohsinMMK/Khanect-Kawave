@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 
 import { DashboardPage } from "@/features/home/dashboard-page"
+import { loadMessages } from "@/lib/i18n/i18n"
 
 type DashboardSearch = { dashboard?: string }
 
@@ -16,6 +17,7 @@ export const Route = createFileRoute("/_app/dashboard")({
         ? search.dashboard
         : undefined,
   }),
+  loader: () => loadMessages("dashboard"),
   component: DashboardRoute,
 })
 

@@ -133,4 +133,48 @@ export const settingsMoreEn = {
   "settings.data.backup": "Full backup",
   "settings.data.backupHint": "Every record and setting, as one file.",
   "settings.data.status.done": "Done",
+
+  // One line under each page title, also matched by Quick search (owner
+  // decision, 12 Dec 2026).
+  "settings.sectionHint.profile":
+    "How you appear on receipts, chats and the activity log.",
+  "settings.sectionHint.security":
+    "Your password, two-step sign-in and devices.",
+  "settings.sectionHint.communication":
+    "Choose where you hear about sales, quotes, money and stock. Presets keep it simple; Custom lets you pick each one.",
+  "settings.sectionHint.appearance": "Only changes this browser for you.",
+  "settings.sectionHint.devices":
+    "Receipts, labels and barcode scanners. Set per till.",
+  "settings.sectionHint.shop": "Printed on every receipt, invoice and quote.",
+  "settings.sectionHint.locations":
+    "Each location has its own stock and tills.",
+  "settings.sectionHint.team":
+    "People and their jobs. Each person’s job sets what they can do.",
+  "settings.sectionHint.roles":
+    "Each job comes with these. You can still change one person in Team. The owner can always do everything.",
+  "settings.sectionHint.documents":
+    "New documents start with these. Sent ones never change.",
+  "settings.sectionHint.capabilities":
+    "Turn parts of Kawave on or off. Hidden parts keep their records.",
+  "settings.sectionHint.sidebar":
+    "Choose what the sidebar shows. Hidden pages stay reachable from search.",
+  "settings.sectionHint.customFields":
+    "Add your own fields to customers, items and sales. They appear as rows on each record, where anyone with access can fill them in.",
+  "settings.sectionHint.tags":
+    "Tags group records in tables, lists and filters. Hidden tags stay on records but aren’t offered for new ones.",
+  "settings.sectionHint.agents": "Helpers and what they read.",
+  "settings.sectionHint.warranty": "How long your warranties last by default.",
+  "settings.sectionHint.quickKeys": "Buttons for the items you sell most.",
+  "settings.sectionHint.tables": "Your floor plan of tables.",
+  "settings.sectionHint.rooms": "The rooms guests can stay in.",
+  "settings.sectionHint.deliveryApps": "Talabat, Snoonu and other channels.",
+  "settings.sectionHint.data":
+    "Bring items, customers or suppliers in from a spreadsheet, and take your records out any time.",
+  "settings.sectionHint.activity":
+    "Every change to sales, money, stock, team and settings.",
+  "settings.sectionHint.trash":
+    "Archived customers, suppliers, fields and agents wait here. Restore brings one back. Posted sales and payments never come here.",
+  "settings.sectionHint.readiness": "What is left before your shop is ready.",
+  "settings.sectionHint.support": "Write to the Khanect team.",
+  "settings.sectionHint.system": "Version, checks and Learn Kawave.",
 } satisfies Record<string, string>

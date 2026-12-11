@@ -11,7 +11,9 @@ import type { agentsEn } from "./messages/agents"
 import type { calendarEn } from "./messages/calendar-en"
 import { consoleAr, consoleEn } from "./messages/console"
 import type { consolePagesEn } from "./messages/console-pages-en"
+import type { dashboardEn } from "./messages/dashboard-en"
 import { homeAr, homeEn } from "./messages/home"
+import type { homePageEn } from "./messages/home-page-en"
 import { onboardingAr, onboardingEn } from "./messages/onboarding"
 import { settingsAr, settingsEn } from "./messages/settings"
 import type { settingsPagesEn } from "./messages/settings-pages-en"
@@ -50,6 +52,8 @@ type LazyKey =
   | keyof typeof settingsPagesEn
   | keyof typeof consolePagesEn
   | keyof typeof calendarEn
+  | keyof typeof homePageEn
+  | keyof typeof dashboardEn
   | keyof typeof agentsEn
 
 /** Both languages of one screen catalog carry every English key. */
@@ -86,6 +90,18 @@ const LAZY_MESSAGES = {
     ar: () =>
       import("./messages/calendar-ar").then((module) => module.calendarAr),
   },
+  home: {
+    en: () =>
+      import("./messages/home-page-en").then((module) => module.homePageEn),
+    ar: () =>
+      import("./messages/home-page-ar").then((module) => module.homePageAr),
+  },
+  dashboard: {
+    en: () =>
+      import("./messages/dashboard-en").then((module) => module.dashboardEn),
+    ar: () =>
+      import("./messages/dashboard-ar").then((module) => module.dashboardAr),
+  },
   // Small enough to keep both languages in one file.
   agents: {
     en: () => import("./messages/agents").then((module) => module.agentsEn),
@@ -95,6 +111,8 @@ const LAZY_MESSAGES = {
   settings: LazyCatalog<typeof settingsPagesEn>
   console: LazyCatalog<typeof consolePagesEn>
   calendar: LazyCatalog<typeof calendarEn>
+  home: LazyCatalog<typeof homePageEn>
+  dashboard: LazyCatalog<typeof dashboardEn>
   agents: LazyCatalog<typeof agentsEn>
 }
 

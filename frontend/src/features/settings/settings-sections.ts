@@ -124,8 +124,11 @@ export function matchSections<Section extends SectionOption>(
   const words = normalise(query).split(/\s+/).filter(Boolean)
   if (words.length === 0) return [...sections]
   return sections.filter((section) => {
+    // A description still loading (it comes with the Settings text) reads
+    // as its key; it matches nothing until it arrives.
+    const description = translate(section.description)
     const haystack = normalise(
-      `${translate(section.label)} ${translate(section.description)}`
+      `${translate(section.label)} ${description === section.description ? "" : description}`
     )
     return words.every((word) => haystack.includes(word))
   })

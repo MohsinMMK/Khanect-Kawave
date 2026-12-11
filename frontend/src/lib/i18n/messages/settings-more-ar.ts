@@ -127,4 +127,45 @@ export const settingsMoreAr: Record<keyof typeof settingsMoreEn, string> = {
   "settings.data.backup": "نسخة احتياطية كاملة",
   "settings.data.backupHint": "كل سجل وإعداد في ملف واحد.",
   "settings.data.status.done": "تم",
+
+  // One line under each page title, also matched by Quick search (owner
+  // decision, 12 Dec 2026).
+  "settings.sectionHint.profile": "كيف تظهر في الإيصالات والمحادثات وسجل النشاط.",
+  "settings.sectionHint.security": "كلمة المرور والتحقق بخطوتين والأجهزة.",
+  "settings.sectionHint.communication":
+    "اختر أين تصلك أخبار المبيعات وعروض الأسعار والمال والمخزون. القوالب الجاهزة تبقيها بسيطة؛ والمخصص يتيح لك اختيار كل واحدة.",
+  "settings.sectionHint.appearance": "يغيّر هذا المتصفح لك فقط.",
+  "settings.sectionHint.devices":
+    "الإيصالات والملصقات وماسحات الباركود. لكل صندوق.",
+  "settings.sectionHint.shop": "يُطبع على كل إيصال وفاتورة وعرض سعر.",
+  "settings.sectionHint.locations": "لكل موقع مخزونه وصناديقه.",
+  "settings.sectionHint.team":
+    "الأشخاص ووظائفهم. وظيفة كل شخص تحدد ما يمكنه فعله.",
+  "settings.sectionHint.roles":
+    "كل وظيفة تأتي بهذه الصلاحيات. يمكنك تغيير شخص واحد من الفريق. المالك يستطيع كل شيء دائمًا.",
+  "settings.sectionHint.documents":
+    "تبدأ المستندات الجديدة بهذه الإعدادات. المستندات المرسلة لا تتغير.",
+  "settings.sectionHint.capabilities":
+    "شغّل أجزاء من Kawave أو أوقفها. الأجزاء المخفية تحتفظ بسجلاتها.",
+  "settings.sectionHint.sidebar":
+    "اختر ما يعرضه الشريط الجانبي. الصفحات المخفية تبقى متاحة من البحث.",
+  "settings.sectionHint.customFields":
+    "أضف حقولك الخاصة إلى العملاء والأصناف والمبيعات. تظهر كصفوف في كل سجل، ويملؤها من لديه صلاحية.",
+  "settings.sectionHint.tags":
+    "الوسوم تجمع السجلات في الجداول والقوائم والفلاتر. الوسوم المخفية تبقى على السجلات لكنها لا تُعرض للسجلات الجديدة.",
+  "settings.sectionHint.agents": "المساعدون وما يقرؤونه.",
+  "settings.sectionHint.warranty": "مدة ضماناتك الافتراضية.",
+  "settings.sectionHint.quickKeys": "أزرار للأصناف الأكثر مبيعًا.",
+  "settings.sectionHint.tables": "مخطط طاولاتك.",
+  "settings.sectionHint.rooms": "الغرف التي يقيم فيها الضيوف.",
+  "settings.sectionHint.deliveryApps": "طلبات وسنونو وقنوات أخرى.",
+  "settings.sectionHint.data":
+    "أدخل الأصناف أو العملاء أو الموردين من جدول بيانات، وأخرج سجلاتك في أي وقت.",
+  "settings.sectionHint.activity":
+    "كل تغيير في المبيعات والمال والمخزون والفريق والإعدادات.",
+  "settings.sectionHint.trash":
+    "العملاء والموردون والحقول والمساعدون المؤرشفون ينتظرون هنا. الاستعادة تعيد أحدهم. المبيعات والمدفوعات المرحّلة لا تأتي إلى هنا أبدًا.",
+  "settings.sectionHint.readiness": "ما تبقى قبل أن يصبح متجرك جاهزًا.",
+  "settings.sectionHint.support": "راسل فريق Khanect.",
+  "settings.sectionHint.system": "الإصدار والفحوصات وتعلّم Kawave.",
 }
