@@ -55,6 +55,13 @@
  * `slot.depth` and `slot.parent` say where it sits. Selection actions get
  * ticked children too.
  *
+ * Summary slots, each off unless given (owner decision, 12 Dec 2026,
+ * Invoices and Quotes): `bandSearch` moves the search into the title band
+ * with ⌘F; `statusTabs` puts status tabs with counts in the saved view
+ * tabs' place (the views stay in View settings); `figures` sits between
+ * the toolbar and the rows; `rowNumbers` numbers a table's top rows; and
+ * `totals` ends a table with the server's totals over every record.
+ *
  * Without `access.allowed` it shows the title band and what is blocked.
  * Filters and sort run on the server for a `paged` source; a `client`
  * source narrows its list with `clientViewRows`. Pages under the shell keep their
@@ -278,8 +285,27 @@ function DatabaseRegisterPageBody<
       primaryAction={options.titleBand?.primaryAction}
       actions={options.titleBand?.actions}
       filters={options.titleBand?.filters}
+      bandSearch={
+        options.bandSearch
+          ? {
+              value: page.search.value,
+              onValueChange: page.search.onChange,
+              label: definition.search.label,
+              placeholder: definition.search.label,
+            }
+          : undefined
+      }
     />
   )
+  // The server's totals, unless rules narrow the loaded rows only.
+  const totals =
+    options.totals && !page.loadedOnly?.filters
+      ? (options.totals({
+          query: page.query,
+          rows: page.rows,
+          total: page.total,
+        }) ?? undefined)
+      : undefined
   const register = (
     <>
       {heading}
@@ -314,6 +340,8 @@ function DatabaseRegisterPageBody<
             rows={page.rows}
             loadedOnly={page.loadedOnly}
             pin={page.viewPin}
+            statusTabs={options.statusTabs}
+            hideSearch={Boolean(options.bandSearch) && !options.section}
           />
           {page.newDisabled ? (
             <p className="text-sm text-muted-foreground">
@@ -325,6 +353,7 @@ function DatabaseRegisterPageBody<
               {record.notShownWords ?? "The open record is not in this view."}
             </p>
           ) : null}
+          {options.figures}
           {options.notice}
           <DatabaseRegister
             label={page.label}
@@ -355,6 +384,8 @@ function DatabaseRegisterPageBody<
             // Another page can load: footer sums cover the loaded rows only.
             partial={page.more.hasMore}
             board={board}
+            rowNumbers={options.rowNumbers}
+            totals={totals}
           />
         </>
       )}

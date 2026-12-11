@@ -226,6 +226,13 @@ export type WorkspaceToolbarProps = Omit<
    */
   titleBand?: boolean
   search?: WorkspaceToolbarSearch
+  /**
+   * A `titleBand` register's search as an open field at the band's end,
+   * with ⌘F (Ctrl F off Apple) and `/` to reach it (owner decision, 12 Dec
+   * 2026: Invoices and Quotes). Phones keep the compact search button.
+   * Off unless given, so other title bands do not change.
+   */
+  bandSearch?: WorkspaceToolbarSearch
   filters?: WorkspaceToolbarFilters
   /** Applied scope as removable chips under the toolbar; the phone search chip is added here. */
   chips?: readonly WorkspaceToolbarChip[]
@@ -427,6 +434,62 @@ function ToolbarSearch({
   )
 }
 
+/** Apple keyboards name the command key; others use Ctrl. */
+function appleKeyboard() {
+  return (
+    typeof navigator !== "undefined" &&
+    /Mac|iPhone|iPad|iPod/.test(navigator.platform)
+  )
+}
+
+/**
+ * The title band's open search field (`bandSearch`). ⌘F (Ctrl F) focuses
+ * it while it is on screen, in place of the browser's find; `/` reaches it
+ * through the command palette like every page search. Escape clears it.
+ */
+function BandSearch({ search }: { search: WorkspaceToolbarSearch }) {
+  const fallbackRef = useRef<HTMLInputElement>(null)
+  const inputRef = search.inputRef ?? fallbackRef
+  const apple = appleKeyboard()
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.altKey || event.shiftKey) return
+      if (!(apple ? event.metaKey : event.ctrlKey)) return
+      if (event.key.toLowerCase() !== "f") return
+      const input = inputRef.current
+      if (!input || input.disabled) return
+      event.preventDefault()
+      input.focus()
+      input.select()
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [apple, inputRef])
+  return (
+    <div data-slot="band-search" className="flex w-72 min-w-40 shrink">
+      <SearchField
+        id={search.id}
+        aria-label={search.label}
+        className="w-full min-w-0"
+        inputRef={inputRef}
+        value={search.value}
+        onValueChange={search.onValueChange}
+        onClear={search.onClear}
+        clearLabel={search.clearLabel}
+        type={search.type}
+        disabled={search.disabled}
+        placeholder={search.placeholder}
+        shortcut={apple ? "⌘F" : "Ctrl F"}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !search.value) return
+          event.preventDefault()
+          ;(search.onClear ?? (() => search.onValueChange("")))()
+        }}
+      />
+    </div>
+  )
+}
+
 /**
  * The shared page header for every workspace, Settings included (owner
  * direction, 18 Oct 2026), generalised from Catalog. One line when the header
@@ -450,7 +513,8 @@ export function WorkspaceToolbar({
   view,
   viewRow = false,
   titleBand = false,
-  search,
+  search: searchProp,
+  bandSearch,
   filters,
   chips = [],
   actions,
@@ -484,6 +548,9 @@ export function WorkspaceToolbar({
   }
   const tabsRow = viewRow && Boolean(view) && !phone
   const band = tabsRow || (titleBand && !phone)
+  // The band's own search field; a phone (no band) takes it as its search.
+  const bandField = band && !tabsRow ? bandSearch : undefined
+  const search = searchProp ?? (bandField ? undefined : bandSearch)
   const oneLine =
     !band &&
     !phone &&
@@ -852,6 +919,7 @@ export function WorkspaceToolbar({
               </div>
             ) : null}
             <div className="flex flex-1 items-center justify-end gap-2">
+              {bandField ? <BandSearch search={bandField} /> : null}
               {tabsRow ? null : (
                 <>
                   {filtersNode}

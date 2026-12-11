@@ -28,7 +28,7 @@ import {
 } from "./database-selection-bar"
 import { useDatabaseBranches } from "./database-tree"
 import { useUnfolded } from "./use-unfolded"
-import { DatabaseTable } from "./database-table"
+import { DatabaseTable, type DatabaseTotals } from "./database-table"
 import type { DatabaseViews } from "./use-database-views"
 
 type DatabaseRegisterProps<R> = {
@@ -92,6 +92,10 @@ type DatabaseRegisterProps<R> = {
   tree?: DatabaseTree<R>
   /** The table's rows unfold to an inner area, such as an invoice's lines. */
   detail?: DatabaseRowDetail<R>
+  /** Table only: each top row shows its number (see `DatabaseTable`). */
+  rowNumbers?: boolean
+  /** Table only: the server's totals line over every record. */
+  totals?: DatabaseTotals
 }
 
 /**
@@ -130,6 +134,8 @@ export function DatabaseRegister<R>({
   selectionActions,
   tree,
   detail,
+  rowNumbers = false,
+  totals,
 }: DatabaseRegisterProps<R>) {
   const view = views.active
   const [selected, setSelected] = useState<string[]>([])
@@ -261,6 +267,8 @@ export function DatabaseRegister<R>({
           branches={branches}
           unfolded={unfolded}
           onUnfoldedChange={setUnfolded}
+          rowNumbers={rowNumbers}
+          totals={totals}
         />
       )}
     </DatabaseFrame>

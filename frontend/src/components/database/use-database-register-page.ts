@@ -44,6 +44,8 @@ import {
   splitRules,
 } from "./database-engine"
 import type { DatabaseFace } from "./database-layouts"
+import type { DatabaseStatusTabs } from "./database-status-tabs"
+import type { DatabaseTotals } from "./database-table"
 import {
   databaseExportColumns,
   viewColumns,
@@ -605,6 +607,30 @@ export type DatabaseRegisterPageOptions<
   state?: ReactNode
   /** Under the rows, above Load more: a total line. */
   footer?: ReactNode
+  /*
+   * Register summary slots (owner decision, 12 Dec 2026: Invoices and
+   * Quotes). Each is off unless given, so other registers do not change.
+   */
+  /** The search as an open field in the title band, with ⌘F. */
+  bandSearch?: boolean
+  /** Status tabs with counts in place of the saved view tabs. */
+  statusTabs?: DatabaseStatusTabs
+  /** Between the database toolbar and the rows: a `DatabaseFigures` strip. */
+  figures?: ReactNode
+  /** Table views number their top rows. */
+  rowNumbers?: boolean
+  /**
+   * Table views end with the server's totals over every record of the
+   * open query, in place of the footer's calculations; null leaves the
+   * footer as it is (the totals are loading or unavailable). Not shown
+   * while rules apply to the loaded rows only.
+   */
+  totals?: (state: {
+    query: Q
+    rows: readonly R[]
+    /** Every record the query finds, when the server said. */
+    total: number | undefined
+  }) => DatabaseTotals | null
 }
 
 /** Columns renamed by a page's labels, per columns and labels. */

@@ -297,6 +297,26 @@ type DatabaseTableProps<R> = {
   /** The unfolded rows' ids, when the page keeps them; else the table does. */
   unfolded?: readonly string[]
   onUnfoldedChange?: (ids: string[]) => void
+  /**
+   * Each top row shows its place (1, 2, 3…) at the start of the gutter, under
+   * a "#" heading; where rows can be dragged the number gives way to the
+   * handle on hover. Off by default.
+   */
+  rowNumbers?: boolean
+  /**
+   * A totals line over every record, from the server (`DatabaseTotals`), in
+   * place of the footer's calculations: what the rows are under the title
+   * column and each total under its own column. Off by default.
+   */
+  totals?: DatabaseTotals
+}
+
+/** The totals line under a table (`totals`). */
+export type DatabaseTotals = {
+  /** Under the title column, such as "238 invoices · 10 shown". */
+  label: ReactNode
+  /** Column id to its total, such as `{ total: "QAR 412,880.00" }`. */
+  values: Readonly<Record<string, ReactNode>>
 }
 
 export function DatabaseTable<R>({
@@ -327,6 +347,8 @@ export function DatabaseTable<R>({
   branches: branchesProp,
   unfolded: unfoldedIds,
   onUnfoldedChange,
+  rowNumbers = false,
+  totals,
 }: DatabaseTableProps<R>) {
   const view = views.active
   const addProperties: readonly DatabaseAddAction[] = !addPropertyProp
@@ -383,6 +405,10 @@ export function DatabaseTable<R>({
   const visible = shownRows(rows, rowId, activeTree, unfolded, branches)
   const tickable = visible.map((entry) => entry.id)
   const rowIndex = new Map(tickable.map((id, index) => [id, index]))
+  // A top row's place among the rows, for `rowNumbers`.
+  const rowPlace = rowNumbers
+    ? new Map(rows.map((row, index) => [rowId(row), index + 1]))
+    : null
   const allSelected =
     tickable.length > 0 && tickable.every((id) => selectedIds.has(id))
   const group = groups.find((g) => g.id === view.group) ?? null
@@ -685,6 +711,45 @@ export function DatabaseTable<R>({
       </div>
     ) : null
 
+  /** The server's totals over every record, in place of the footer. */
+  const totalsLine = totals ? (
+    <div
+      role="row"
+      data-slot="database-totals"
+      className="sticky bottom-0 z-20 flex border-t bg-background print:hidden"
+    >
+      <span aria-hidden="true" className={gutter} />
+      {columns.map((column) => (
+        <div
+          key={column.id}
+          role="cell"
+          data-col={column.title ? undefined : column.id}
+          className={cn(
+            "flex h-10 w-(--cell-w) shrink-0 items-center bg-background px-2 text-sm",
+            column.title
+              ? "text-muted-foreground"
+              : column.numeric
+                ? "justify-end font-medium tabular-nums"
+                : "",
+            frozenClass(frames[column.id], "z-10")
+          )}
+          style={
+            {
+              "--cell-w": `${frames[column.id].width}px`,
+              "--frozen-start": `${frames[column.id].start}px`,
+            } as CSSProperties
+          }
+        >
+          {column.title ? (
+            <span className="truncate">{totals.label}</span>
+          ) : (
+            totals.values[column.id]
+          )}
+        </div>
+      ))}
+    </div>
+  ) : null
+
   /** Notion's footer: a calculation under each column, for these rows. */
   const footer = (footRows: readonly R[]) => (
     <div role="row" className="group/footer flex print:hidden">
@@ -768,6 +833,7 @@ export function DatabaseTable<R>({
             depth={depth}
             nested={nested}
             rowIndex={(rowIndex.get(id) ?? 0) + 2}
+            number={depth === 0 ? rowPlace?.get(id) : undefined}
             fold={fold ?? null}
             name={rowLabel(row) || "Untitled"}
             columns={columns}
@@ -877,7 +943,8 @@ export function DatabaseTable<R>({
       case "new":
         return newLine(line.groupValue)
       case "footer":
-        return footer(line.rows)
+        // The totals line stands for the whole register, not each group.
+        return totals ? null : footer(line.rows)
       case "gap":
         return <div className="h-4" aria-hidden="true" />
     }
@@ -940,8 +1007,20 @@ export function DatabaseTable<R>({
         <div role="row" className="group/head flex">
           <div
             role="cell"
-            className={cn(gutter, "z-10 flex items-center justify-end pe-1.5")}
+            className={cn(
+              gutter,
+              "relative z-10 flex items-center justify-end pe-1.5"
+            )}
           >
+            {rowNumbers ? (
+              <span
+                aria-hidden="true"
+                data-slot="row-number-heading"
+                className="absolute start-0.5 w-6 text-center text-xs text-muted-foreground"
+              >
+                #
+              </span>
+            ) : null}
             {rows.length && onSelect ? (
               <DatabaseRowCheckbox
                 aria-label="Select all rows"
@@ -1038,7 +1117,7 @@ export function DatabaseTable<R>({
 
       {/* Grouped, each group has its own New; the footer is the total. */}
       {sections ? <div className="h-4" aria-hidden="true" /> : newLine(null)}
-      {footer(rows)}
+      {totalsLine ?? footer(rows)}
       {after ? (
         <div className="sticky start-0 w-fit ps-14 pt-3 print:hidden">
           {after}
@@ -1489,6 +1568,8 @@ type TableRowProps<R> = {
   nested: boolean
   /** The row's place among the shown rows, the header being 1. */
   rowIndex: number
+  /** The shown row number (`rowNumbers`), top rows only. */
+  number?: number
   /** The fold button of a row that holds children or an inner area. */
   fold: DatabaseFold | null
   name: string
@@ -1553,6 +1634,7 @@ function TableRowView<R>({
   depth,
   nested,
   rowIndex,
+  number,
   fold,
   name,
   columns,
@@ -1625,9 +1707,22 @@ function TableRowView<R>({
           gutter,
           // 8px between the handle and the tick box keeps each one's 24px
           // press space clear of the other.
-          "z-10 flex items-center justify-end gap-2 pe-1.5"
+          "relative z-10 flex items-center justify-end gap-2 pe-1.5"
         )}
       >
+        {number !== undefined ? (
+          <span
+            data-slot="row-number"
+            className={cn(
+              "pointer-events-none absolute start-0.5 w-6 text-center text-xs text-muted-foreground tabular-nums",
+              // The drag handle takes the number's place on hover.
+              canMove &&
+                "transition-opacity duration-(--duration-instant) group-hover/row:opacity-0 pointer-coarse:hidden"
+            )}
+          >
+            {number}
+          </span>
+        ) : null}
         {canMove ? (
           <DatabaseRowHandle
             aria-label={`Move ${name}. Drag, or use the arrow keys.`}
