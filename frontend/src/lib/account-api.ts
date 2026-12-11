@@ -158,8 +158,12 @@ export function fetchTwoFactorStatus(
 }
 
 /** Starts (or restarts) setup with a new secret; not on until confirmed. */
-export function beginTwoFactorSetup(): Promise<TwoFactorSetup> {
-  return apiRequest<TwoFactorSetup>("POST", "/api/auth/two-factor/setup")
+export function beginTwoFactorSetup(
+  currentPassword: string
+): Promise<TwoFactorSetup> {
+  return apiRequest<TwoFactorSetup>("POST", "/api/auth/two-factor/setup", {
+    body: { current_password: currentPassword },
+  })
 }
 
 /** Turns two-factor on with the first code; returns the recovery codes. */

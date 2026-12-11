@@ -1157,6 +1157,8 @@ async fn safe_response_headers(mut response: axum::response::Response) -> axum::
 /// How long a request may take to answer. Just under the 100 seconds after
 /// which the proxy in front gives up, so people see our words, not its page.
 const REQUEST_LIMIT: std::time::Duration = std::time::Duration::from_secs(90);
+/// A whole shop written to one file before its answer starts.
+const EXPORT_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
 
 /// Stops a request that takes too long, which rolls back what it had not
 /// committed. Only the wait for an answer counts: a live stream answers at
@@ -1165,7 +1167,12 @@ async fn request_time_limit(
     request: axum::extract::Request,
     next: middleware::Next,
 ) -> axum::response::Response {
-    limited(REQUEST_LIMIT, next.run(request)).await
+    let limit = if request.uri().path() == "/api/shop-data/export" {
+        EXPORT_LIMIT
+    } else {
+        REQUEST_LIMIT
+    };
+    limited(limit, next.run(request)).await
 }
 
 async fn limited(

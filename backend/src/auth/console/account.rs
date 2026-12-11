@@ -66,10 +66,8 @@ fn email_key(email: &str) -> String {
 }
 
 fn ip_key(ip: Option<IpAddr>) -> String {
-    let ip = ip
-        .map(|addr| addr.to_string())
-        .unwrap_or_else(|| "unknown".to_string());
-    format!("console:ip\n{ip}")
+    let address = crate::auth::rate_limit::address_bucket(ip);
+    format!("console:ip\n{address}")
 }
 
 /// Write one audit row on its own (failed sign-ins, which change nothing).

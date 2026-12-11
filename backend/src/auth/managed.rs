@@ -284,6 +284,7 @@ pub async fn managed_login(
     identifier: &str,
     password: &str,
     code: Option<&str>,
+    two_factor_key: crate::auth::two_factor::SealKey,
     business_id: Option<&str>,
     ttl: std::time::Duration,
 ) -> Result<(NewSession, ManagedLoginTarget, String), AppError> {
@@ -302,6 +303,7 @@ pub async fn managed_login(
         identifier,
         password,
         code,
+        two_factor_key,
         business_id,
         ttl,
     )
@@ -323,6 +325,7 @@ async fn checked_managed_login(
     identifier: &str,
     password: &str,
     code: Option<&str>,
+    two_factor_key: crate::auth::two_factor::SealKey,
     business_id: Option<&str>,
     ttl: std::time::Duration,
 ) -> Result<(NewSession, ManagedLoginTarget, String), AppError> {
@@ -355,6 +358,7 @@ async fn checked_managed_login(
     crate::auth::two_factor::check_sign_in(
         control,
         crate::auth::two_factor::FactorOwner::Managed(&target.identity_id),
+        two_factor_key,
         code,
     )
     .await?;
@@ -921,10 +925,8 @@ pub fn managed_session_cookies(
 
 /// Throttle key for managed login: IP + normalized email.
 pub fn managed_throttle_key(ip: Option<std::net::IpAddr>, email_normalized: &str) -> String {
-    let ip = ip
-        .map(|addr| addr.to_string())
-        .unwrap_or_else(|| "unknown".to_string());
-    format!("{ip}\n{}", email_normalized.to_lowercase())
+    let address = crate::auth::rate_limit::address_bucket(ip);
+    format!("{address}\n{}", email_normalized.to_lowercase())
 }
 
 #[cfg(test)]

@@ -57,6 +57,8 @@ ssh -t khanect-vps 'sudo systemd-run --quiet --pipe --wait --collect --uid=kawav
 
 ### Console accounts
 
+`KHANECT_TWO_FACTOR_KEY` (base64 of 32 new random bytes) seals the shops' saved two-factor secrets from the next start. Set it only after a release that reads it is settled: an earlier release cannot read sealed secrets, so anyone with two-factor on could not sign in after a rollback. Keep it with the other secrets.
+
 The Console is on while `KHANECT_CONSOLE_TOTP_KEY` (base64 of 32 new random bytes, for example from `openssl rand -base64 32`, a secret like the outbox key) is in `/etc/khanect/kawave.env` and the API has restarted; startup logs "the Console is on". Keep the key with the other environment secrets: a lost or changed key makes every saved authenticator unreadable, and each operator then needs `reset-two-factor`. `KHANECT_EMAIL_OUTBOX_KEY` is the same kind of key with no second key to fall back on: every email still queued when it changes is marked dead as `tampered`, and quotes sent before the change stop sending their decision notices. Change it only after the outbox has drained (no `email_outbox` row left `pending` or `leased`) and after telling the owner about open quote links. Console accounts are made on the server only, with `khanect-console`, run as `kawave` with the API's environment like `khanect-shop-access`:
 
 ```sh

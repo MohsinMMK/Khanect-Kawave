@@ -78,6 +78,8 @@ export const settingsProfileAr: Record<keyof typeof settingsProfileEn, string> =
     "settings.twoFactor.locked":
       "رموز خاطئة كثيرة. انتظر 15 دقيقة ثم حاول مرة أخرى.",
     "settings.twoFactor.setupTitle": "تفعيل التحقق بخطوتين",
+    "settings.twoFactor.passwordHelp": "أدخل كلمة المرور للبدء.",
+    "settings.twoFactor.continue": "متابعة",
     "settings.twoFactor.setupHelp":
       "امسح الرمز بتطبيق المصادقة، ثم أدخل الأرقام الستة التي يعرضها.",
     "settings.twoFactor.qrLabel": "رمز QR لتطبيق المصادقة",

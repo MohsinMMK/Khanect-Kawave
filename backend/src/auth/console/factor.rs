@@ -30,15 +30,23 @@ const NONCE_BYTES: usize = 12;
 /// Read the Console key: STANDARD base64 of 32 bytes. `Ok(None)` when unset.
 /// The error never echoes the value.
 pub fn key_from_value(raw: Option<&str>) -> Result<Option<[u8; 32]>, String> {
+    named_key_from_value(KEY_ENV, raw)
+}
+
+/// `key_from_value` for the key in another environment variable.
+pub(crate) fn named_key_from_value(
+    name: &str,
+    raw: Option<&str>,
+) -> Result<Option<[u8; 32]>, String> {
     let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(None);
     };
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(raw)
-        .map_err(|_| format!("invalid {KEY_ENV} (base64)"))?;
+        .map_err(|_| format!("invalid {name} (base64)"))?;
     let key: [u8; 32] = bytes
         .try_into()
-        .map_err(|_| format!("invalid {KEY_ENV} (need 32 bytes)"))?;
+        .map_err(|_| format!("invalid {name} (need 32 bytes)"))?;
     Ok(Some(key))
 }
 
@@ -88,7 +96,7 @@ pub fn open_secret(key: &[u8; 32], operator_id: &str, sealed: &str) -> Result<St
             },
         )
         .map_err(|_| {
-            tracing::error!("a Console authenticator secret did not open; was the key changed?");
+            tracing::error!("an authenticator secret did not open; was the key changed?");
             AppError::internal()
         })?;
     String::from_utf8(plain).map_err(|_| AppError::internal())

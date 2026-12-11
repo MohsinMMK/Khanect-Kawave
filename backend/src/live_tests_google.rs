@@ -71,6 +71,8 @@ fn google_state(pool: &sqlx::PgPool, url: &str, mock: &MockGoogle) -> (AppState,
         access_approver_error: None,
         console_key: None,
         console_key_error: None,
+        two_factor_key: None,
+        two_factor_key_error: None,
     };
     (state, SpoolGuard(spool))
 }

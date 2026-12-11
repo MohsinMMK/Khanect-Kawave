@@ -543,6 +543,39 @@ describe("Settings › Security › Two-factor", () => {
     ).toBeVisible()
   })
 
+  it("asks for the password before it shows the setup code", async () => {
+    const calls = mockProfileApi((call) => {
+      if (!call.url.endsWith("/api/auth/two-factor/setup")) return null
+      const given = (call.body as { current_password: string }).current_password
+      return given === "Right-password-2026!"
+        ? json({ secret: "ABCDEFGH", otpauth_uri: "otpauth://totp/x" })
+        : json({ error: { code: "unauthenticated", message: "No." } }, 401)
+    })
+    const user = userEvent.setup()
+    renderSecurity()
+    await user.click(
+      await screen.findByRole("switch", {
+        name: "Ask for a code when I sign in",
+      })
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "Turn on two-factor sign-in",
+    })
+    const password = within(dialog).getByLabelText("Your current password")
+    await user.type(password, "Wrong-password-2026!{Enter}")
+    expect(
+      await within(dialog).findByText(
+        "Your current password is not right. Check it and try again."
+      )
+    ).toBeVisible()
+    expect(password).toHaveValue("")
+    await user.type(password, "Right-password-2026!{Enter}")
+    expect(await within(dialog).findByText("ABCDEFGH")).toBeVisible()
+    expect(
+      calls.filter((call) => call.url.endsWith("/two-factor/setup"))
+    ).toHaveLength(2)
+  })
+
   it("keeps Turn off open while the code is checked and says when wrong codes paused it", async () => {
     let answer: (response: Response) => void = () => undefined
     const calls = mockProfileApi((call) => {

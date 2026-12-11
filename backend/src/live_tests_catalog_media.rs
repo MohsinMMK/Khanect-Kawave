@@ -248,7 +248,7 @@ async fn brand_and_variant_image_crud_on_postgres18() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(audit_count, 8);
+    assert_eq!(audit_count, 10);
 
     // Exercise route-local JSON limit: 512 KiB raw logo exceeds global 256 KiB limit.
     use axum::http::{Method, Request, StatusCode};

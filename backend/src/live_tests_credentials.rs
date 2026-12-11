@@ -218,16 +218,36 @@ mod live {
             CanonicalRole::Admin,
         )
         .await;
-        let router = app(state_for(&pool, &postgres.url));
+        let mut state = state_for(&pool, &postgres.url);
+        state.lifecycle.two_factor_key = Some([7; 32]);
+        let router = app(state);
         let cookies = login(router.clone(), "factor.admin@example.com", ADMIN_PASSWORD).await;
         let post = |path: &'static str, body: serde_json::Value| {
             json_request(Method::POST, path, body, Some(&cookies), true)
         };
 
         // A wrong code leaves two-factor off; the right one turns it on.
+        // Starting asks for the password again.
+        for (password, expected) in [
+            ("Not-the-password-2026!", StatusCode::UNAUTHORIZED),
+            ("", StatusCode::UNAUTHORIZED),
+        ] {
+            let refused = send(
+                router.clone(),
+                post(
+                    "/api/auth/two-factor/setup",
+                    serde_json::json!({"current_password": password}),
+                ),
+            )
+            .await;
+            assert_eq!(refused.status(), expected);
+        }
         let setup = send(
             router.clone(),
-            post("/api/auth/two-factor/setup", serde_json::json!({})),
+            post(
+                "/api/auth/two-factor/setup",
+                serde_json::json!({"current_password": ADMIN_PASSWORD}),
+            ),
         )
         .await;
         assert_eq!(setup.status(), StatusCode::OK);
@@ -235,6 +255,28 @@ mod live {
             .as_str()
             .expect("setup secret")
             .to_string();
+        // The saved secret is sealed. One saved before the key was set stays
+        // usable, and is sealed at the next start.
+        let saved = || {
+            sqlx::query_scalar::<_, String>("SELECT secret FROM kawave_control.identity_two_factor")
+                .fetch_one(&pool)
+        };
+        assert!(saved().await.unwrap().starts_with("v1:"));
+        sqlx::query("UPDATE kawave_control.identity_two_factor SET secret = $1")
+            .bind(&secret)
+            .execute(&pool)
+            .await
+            .expect("an unsealed secret");
+        let seal = || {
+            crate::auth::two_factor::seal_saved_secrets(
+                &pool,
+                crate::auth::two_factor::FactorOwner::Managed(""),
+                [7; 32],
+            )
+        };
+        assert_eq!(seal().await.unwrap(), 1);
+        assert_eq!(seal().await.unwrap(), 0);
+        assert!(saved().await.unwrap().starts_with("v1:"));
         let wrong_code = if crate::auth::two_factor::app_code_for_tests(&secret, 0) == "000000" {
             "111111"
         } else {

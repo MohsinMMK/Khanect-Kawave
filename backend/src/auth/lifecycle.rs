@@ -88,6 +88,9 @@ pub struct LifecycleConfig {
     /// Console off.
     pub console_key: Option<[u8; 32]>,
     pub console_key_error: Option<String>,
+    /// The key that seals shop two-factor secrets (`KHANECT_TWO_FACTOR_KEY`).
+    pub two_factor_key: crate::auth::two_factor::SealKey,
+    pub two_factor_key_error: Option<String>,
 }
 
 impl std::fmt::Debug for LifecycleConfig {
@@ -105,6 +108,11 @@ impl std::fmt::Debug for LifecycleConfig {
             .field("access_approver_error", &self.access_approver_error)
             .field("console_key", &self.console_key.as_ref().map(|_| "[set]"))
             .field("console_key_error", &self.console_key_error)
+            .field(
+                "two_factor_key",
+                &self.two_factor_key.as_ref().map(|_| "[set]"),
+            )
+            .field("two_factor_key_error", &self.two_factor_key_error)
             .finish()
     }
 }
@@ -121,6 +129,8 @@ impl LifecycleConfig {
             access_approver_error: None,
             console_key: None,
             console_key_error: None,
+            two_factor_key: None,
+            two_factor_key_error: None,
         }
     }
 
@@ -153,6 +163,16 @@ impl LifecycleConfig {
             Ok(key) => (key, None),
             Err(error) => (None, Some(error)),
         };
+        let (two_factor_key, two_factor_key_error) =
+            match crate::auth::console::factor::named_key_from_value(
+                crate::auth::two_factor::KEY_ENV,
+                std::env::var(crate::auth::two_factor::KEY_ENV)
+                    .ok()
+                    .as_deref(),
+            ) {
+                Ok(key) => (key, None),
+                Err(error) => (None, Some(error)),
+            };
         match EmailConfig::from_env() {
             Ok(email) => Self {
                 registration_enabled,
@@ -164,6 +184,8 @@ impl LifecycleConfig {
                 access_approver_error: access_approver_error.clone(),
                 console_key,
                 console_key_error: console_key_error.clone(),
+                two_factor_key,
+                two_factor_key_error: two_factor_key_error.clone(),
             },
             Err(error) => Self {
                 registration_enabled,
@@ -175,6 +197,8 @@ impl LifecycleConfig {
                 access_approver_error: access_approver_error.clone(),
                 console_key,
                 console_key_error: console_key_error.clone(),
+                two_factor_key,
+                two_factor_key_error: two_factor_key_error.clone(),
             },
         }
     }

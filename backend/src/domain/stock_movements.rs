@@ -129,11 +129,11 @@ pub async fn list_stock_movements(
            -- source number or the device's IMEI or serial number.
            AND NOT EXISTS (
                SELECT 1 FROM unnest($10::text[]) token
-               WHERE strpos(lower(concat_ws(' ', p.name, v.name, v.sku, d.doc_number)), token) = 0
-                 AND NOT EXISTS (
-                     SELECT 1 FROM device_identifiers di
-                     WHERE di.device_id = e.device_id
-                       AND strpos(lower(di.value), token) > 0))
+               WHERE strpos(lower(concat_ws(' ', p.name, v.name, v.sku, d.doc_number,
+                                            (SELECT string_agg(di.value, ' ')
+                                             FROM device_identifiers di
+                                             WHERE di.device_id = e.device_id))),
+                            token) = 0)
          ORDER BY e.occurred_at DESC, e.id DESC
          LIMIT $9"
     ))

@@ -12,11 +12,26 @@ use crate::error::AppError;
 pub const PUBLIC_ROUTE_MAX_REQUESTS: i32 = 120;
 pub const PUBLIC_ROUTE_WINDOW_SECS: i64 = 60;
 
+/// The client address as every throttle counts it. IPv6 counts per /64, the
+/// block one home or phone gets, so one host cannot pass a limit by changing
+/// its address; an IPv4 address written as IPv6 counts as that IPv4 address.
+pub fn address_bucket(ip: Option<IpAddr>) -> String {
+    match ip {
+        None => "unknown".to_string(),
+        Some(IpAddr::V4(v4)) => v4.to_string(),
+        Some(IpAddr::V6(v6)) => match v6.to_ipv4_mapped() {
+            Some(v4) => v4.to_string(),
+            None => {
+                let s = v6.segments();
+                format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+            }
+        },
+    }
+}
+
 pub fn throttle_key(ip: Option<IpAddr>, username: &str) -> String {
-    let ip = ip
-        .map(|addr| addr.to_string())
-        .unwrap_or_else(|| "unknown".to_string());
-    format!("{ip}\n{}", username.to_ascii_lowercase())
+    let address = address_bucket(ip);
+    format!("{address}\n{}", username.to_ascii_lowercase())
 }
 
 /// Atomically count one attempt for `key` and report whether it may proceed.
@@ -135,17 +150,7 @@ pub const LOGIN_ADDRESS_MAX_FAILURES: i32 = 30;
 /// home or phone gets.
 pub fn login_address_key(ip: Option<IpAddr>) -> Option<String> {
     let ip = ip.filter(|ip| !ip.is_loopback() && !ip.is_unspecified())?;
-    let address = match ip {
-        IpAddr::V4(v4) => v4.to_string(),
-        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
-            Some(v4) => v4.to_string(),
-            None => {
-                let s = v6.segments();
-                format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
-            }
-        },
-    };
-    Some(format!("login-address\n{address}"))
+    Some(format!("login-address\n{}", address_bucket(Some(ip))))
 }
 
 /// Count one sign-in attempt for this client address; `rate_limited` past
@@ -172,12 +177,10 @@ pub async fn reserve_login_address(pool: &PgPool, key: &str) -> Result<(), AppEr
 /// throttle table with login under a distinct key prefix; `pool` must be the
 /// control pool so every business shares one bucket per address.
 pub async fn check_public_route_rate(pool: &PgPool, ip: Option<IpAddr>) -> Result<(), AppError> {
-    let ip = ip
-        .map(|addr| addr.to_string())
-        .unwrap_or_else(|| "unknown".to_string());
+    let address = address_bucket(ip);
     if reserve_attempt(
         pool,
-        &format!("public-route\n{ip}"),
+        &format!("public-route\n{address}"),
         PUBLIC_ROUTE_MAX_REQUESTS,
         PUBLIC_ROUTE_WINDOW_SECS,
         PUBLIC_ROUTE_WINDOW_SECS,

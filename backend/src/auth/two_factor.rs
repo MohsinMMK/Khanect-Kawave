@@ -10,7 +10,9 @@
 //! Legacy username accounts keep their factor in `user_two_factor`
 //! (business migration 0091); managed identities in
 //! `kawave_control.identity_two_factor` (control migration 0012), so one
-//! factor covers every shop the person belongs to.
+//! factor covers every shop the person belongs to. With
+//! `KHANECT_TWO_FACTOR_KEY` set, secrets are saved sealed (AES-256-GCM, bound
+//! to their owner); ones saved before that are sealed at the next start.
 
 use rand::TryRng;
 use rand::rngs::SysRng;
@@ -21,6 +23,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 
 use axum::http::StatusCode;
 
+use crate::auth::console::factor::{open_secret, seal_secret};
 use crate::error::AppError;
 
 const STEP_SECONDS: i64 = 30;
@@ -33,6 +36,14 @@ pub(crate) const MAX_FAILED_ATTEMPTS: i32 = 5;
 pub(crate) const LOCK_MINUTES: i32 = 15;
 const ISSUER: &str = "Khanect Kawave";
 const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+/// The key that seals saved secrets: base64 of 32 bytes. Unset: new secrets
+/// are saved as they are, and a sealed one cannot be read.
+pub const KEY_ENV: &str = "KHANECT_TWO_FACTOR_KEY";
+/// The key, when set (`LifecycleConfig::two_factor_key`).
+pub type SealKey = Option<[u8; 32]>;
+/// Marks a sealed secret; base32 never holds a colon.
+const SEALED_PREFIX: &str = "v1:";
 
 /// Whose factor this is. Keys are session-derived, never client-supplied.
 #[derive(Clone, Copy, Debug)]
@@ -63,6 +74,46 @@ impl FactorOwner<'_> {
         match self {
             Self::Legacy(key) | Self::Managed(key) => key,
         }
+    }
+
+    /// The same kind of owner with another key.
+    fn with_key<'b>(&self, key: &'b str) -> FactorOwner<'b> {
+        match self {
+            Self::Legacy(_) => FactorOwner::Legacy(key),
+            Self::Managed(_) => FactorOwner::Managed(key),
+        }
+    }
+
+    /// What a sealed secret is bound to, so one copied to another person's
+    /// row does not open.
+    fn bound_to(&self) -> String {
+        match self {
+            Self::Legacy(key) => format!("user:{key}"),
+            Self::Managed(key) => format!("identity:{key}"),
+        }
+    }
+
+    /// `secret` as it is saved: sealed when there is a key.
+    fn sealed_form(self, key: SealKey, secret: &str) -> Result<String, AppError> {
+        match key {
+            None => Ok(secret.to_string()),
+            Some(key) => {
+                let sealed = seal_secret(&key, &self.bound_to(), secret)?;
+                Ok(format!("{SEALED_PREFIX}{sealed}"))
+            }
+        }
+    }
+
+    /// The secret behind a saved value, sealed or not.
+    fn read_saved(self, key: SealKey, saved: String) -> Result<String, AppError> {
+        let Some(sealed) = saved.strip_prefix(SEALED_PREFIX) else {
+            return Ok(saved);
+        };
+        let Some(key) = key else {
+            tracing::error!("a two-factor secret is sealed but {KEY_ENV} is not set");
+            return Err(AppError::internal());
+        };
+        open_secret(&key, &self.bound_to(), sealed)
     }
 }
 
@@ -304,6 +355,7 @@ pub async fn status(pool: &PgPool, owner: FactorOwner<'_>) -> Result<TwoFactorSt
 pub async fn begin_setup(
     tx: &mut Transaction<'_, Postgres>,
     owner: FactorOwner<'_>,
+    key: SealKey,
     account_label: &str,
 ) -> Result<TwoFactorSetup, AppError> {
     let secret = base32_encode(&random_bytes::<SECRET_BYTES>());
@@ -319,7 +371,7 @@ pub async fn begin_setup(
     );
     let written: Option<i32> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(owner.key())
-        .bind(&secret)
+        .bind(owner.sealed_form(key, &secret)?)
         .fetch_optional(&mut **tx)
         .await?;
     if written.is_none() {
@@ -335,6 +387,7 @@ pub async fn begin_setup(
 pub async fn enable(
     tx: &mut Transaction<'_, Postgres>,
     owner: FactorOwner<'_>,
+    key: SealKey,
     code: &str,
 ) -> Result<TwoFactorEnabled, AppError> {
     let sql = format!(
@@ -349,7 +402,7 @@ pub async fn enable(
     let secret = match row {
         None => return Err(setup_missing()),
         Some((_, true)) => return Err(already_enabled()),
-        Some((secret, false)) => secret,
+        Some((saved, false)) => owner.read_saved(key, saved)?,
     };
     let Some(TypedCode::App(digits)) = parse_code(code) else {
         return Err(two_factor_invalid());
@@ -378,9 +431,10 @@ pub async fn disable(
     pool: &PgPool,
     tx: &mut Transaction<'_, Postgres>,
     owner: FactorOwner<'_>,
+    key: SealKey,
     code: &str,
 ) -> Result<(), AppError> {
-    let checked = consume_code(tx, owner, code).await?;
+    let checked = consume_code(tx, owner, key, code).await?;
     accept(pool, owner, checked).await?;
     let sql = format!(
         "DELETE FROM {} WHERE {} = $1",
@@ -400,9 +454,10 @@ pub async fn regenerate_recovery_codes(
     pool: &PgPool,
     tx: &mut Transaction<'_, Postgres>,
     owner: FactorOwner<'_>,
+    key: SealKey,
     code: &str,
 ) -> Result<TwoFactorEnabled, AppError> {
-    let checked = consume_code(tx, owner, code).await?;
+    let checked = consume_code(tx, owner, key, code).await?;
     accept(pool, owner, checked).await?;
     let (shown, hashes) = new_recovery_codes();
     let sql = format!(
@@ -428,6 +483,7 @@ pub async fn regenerate_recovery_codes(
 pub async fn check_sign_in(
     pool: &PgPool,
     owner: FactorOwner<'_>,
+    key: SealKey,
     code: Option<&str>,
 ) -> Result<(), AppError> {
     let sql = format!(
@@ -448,12 +504,45 @@ pub async fn check_sign_in(
     };
     let checked = {
         let mut conn = pool.acquire().await?;
-        consume_code(&mut conn, owner, code).await?
+        consume_code(&mut conn, owner, key, code).await?
     };
     match checked {
         Checked::Off => Ok(()),
         other => accept(pool, owner, other).await,
     }
+}
+
+/// Seal every secret saved before the key was set; run at startup. Returns
+/// how many it sealed; the key in `kind` is not read. A row changed meanwhile is left for the next start.
+pub async fn seal_saved_secrets(
+    pool: &PgPool,
+    kind: FactorOwner<'_>,
+    key: [u8; 32],
+) -> Result<u64, AppError> {
+    let read = format!(
+        "SELECT {column}, secret FROM {} WHERE secret NOT LIKE 'v1:%'",
+        kind.table(),
+        column = kind.column()
+    );
+    let rows: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(read.as_str()))
+        .fetch_all(pool)
+        .await?;
+    let write = format!(
+        "UPDATE {} SET secret = $3 WHERE {} = $1 AND secret = $2",
+        kind.table(),
+        kind.column()
+    );
+    let mut sealed = 0;
+    for (id, secret) in rows {
+        sealed += sqlx::query(sqlx::AssertSqlSafe(write.as_str()))
+            .bind(&id)
+            .bind(&secret)
+            .bind(kind.with_key(&id).sealed_form(Some(key), &secret)?)
+            .execute(pool)
+            .await?
+            .rows_affected();
+    }
+    Ok(sealed)
 }
 
 /// What one typed code did.
@@ -507,6 +596,7 @@ async fn accept(pool: &PgPool, owner: FactorOwner<'_>, checked: Checked) -> Resu
 async fn consume_code(
     conn: &mut sqlx::PgConnection,
     owner: FactorOwner<'_>,
+    key: SealKey,
     code: &str,
 ) -> Result<Checked, AppError> {
     let sql = format!(
@@ -522,7 +612,7 @@ async fn consume_code(
     let secret = match row {
         None => return Ok(Checked::Off),
         Some((_, true)) => return Ok(Checked::Locked),
-        Some((secret, false)) => secret,
+        Some((saved, false)) => owner.read_saved(key, saved)?,
     };
     let used = match parse_code(code) {
         Some(TypedCode::App(digits)) => {

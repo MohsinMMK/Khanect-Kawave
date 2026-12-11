@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import QRCode from "react-qr-code"
 import { toast } from "@/lib/toast"
 
+import { AccountPasswordInput } from "@/components/account-fields"
 import { ErrorAlert } from "@/components/query-state"
 import { SettingsGroup, SettingsRow } from "@/components/settings-rows"
 import { Button } from "@/components/ui/button"
@@ -43,8 +44,8 @@ import {
   TWO_FACTOR_CODE_MAX_CHARS,
   type TwoFactorSetup,
 } from "@/lib/account-api"
+import { ApiRequestError } from "@/lib/http"
 import { useT } from "@/lib/i18n/i18n"
-import { keys } from "@/lib/query-keys"
 
 import { codeProblem } from "./two-factor-code"
 
@@ -374,22 +375,42 @@ function SetupSteps({
 }) {
   const t = useT()
   const codeId = useId()
-  const setup = useQuery<TwoFactorSetup>({
-    // A new secret each opening; never cached or retried.
-    queryKey: keys.twoFactorSetup(codeId),
-    queryFn: () => beginTwoFactorSetup(),
-    retry: false,
-    gcTime: 0,
-    staleTime: Infinity,
-  })
+  const [setup, setSetup] = useState<TwoFactorSetup | null>(null)
+  const [password, setPassword] = useState("")
+  const [visible, setVisible] = useState(false)
   const [code, setCode] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [codes, setCodes] = useState<string[] | null>(null)
 
+  /** The password first; a right one answers with a new secret. */
+  async function start() {
+    if (!password) {
+      setProblem(t("settings.profile.passwordDialog.currentRequired"))
+      return
+    }
+    setPending(true)
+    try {
+      setSetup(await beginTwoFactorSetup(password))
+      setPassword("")
+      setProblem(null)
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 401) {
+        setPassword("")
+        setProblem(t("settings.profile.passwordDialog.wrongCurrent"))
+      } else setProblem(codeProblem(error, t))
+    } finally {
+      setPending(false)
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (pending) return
+    if (!setup) {
+      await start()
+      return
+    }
     if (!code.trim()) {
       setProblem(t("settings.twoFactor.codeRequired"))
       return
@@ -437,25 +458,36 @@ function SetupSteps({
       <DialogHeader>
         <DialogTitle>{t("settings.twoFactor.setupTitle")}</DialogTitle>
         <DialogDescription>
-          {t("settings.twoFactor.setupHelp")}
+          {setup
+            ? t("settings.twoFactor.setupHelp")
+            : t("settings.twoFactor.passwordHelp")}
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
-        {setup.isPending ? (
-          <div className="flex justify-center py-6">
-            <Spinner aria-label={t("settings.twoFactor.loading")} />
-          </div>
-        ) : setup.isError ? (
-          <ErrorAlert
-            title={t("settings.twoFactor.failed")}
-            error={setup.error}
-            onRetry={() => void setup.refetch()}
-          />
+        {!setup ? (
+          <Field data-invalid={problem ? true : undefined}>
+            <FieldLabel htmlFor={`${codeId}-password`}>
+              {t("settings.team.change.currentPassword")}
+            </FieldLabel>
+            <AccountPasswordInput
+              id={`${codeId}-password`}
+              autoComplete="current-password"
+              autoFocus
+              maxLength={256}
+              value={password}
+              disabled={pending}
+              visible={visible}
+              onVisibilityChange={setVisible}
+              aria-invalid={problem ? true : undefined}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            {problem ? <FieldError>{problem}</FieldError> : null}
+          </Field>
         ) : (
           <div className="flex flex-col gap-4">
             <AuthenticatorKey
-              otpauthUri={setup.data.otpauth_uri}
-              secret={setup.data.secret}
+              otpauthUri={setup.otpauth_uri}
+              secret={setup.secret}
             />
             <CodeField
               id={codeId}
@@ -477,9 +509,11 @@ function SetupSteps({
         >
           {t("settings.twoFactor.cancel")}
         </Button>
-        <Button type="submit" disabled={pending || !setup.isSuccess}>
+        <Button type="submit" disabled={pending}>
           {pending ? <Spinner data-icon="inline-start" /> : null}
-          {t("settings.twoFactor.turnOn")}
+          {setup
+            ? t("settings.twoFactor.turnOn")
+            : t("settings.twoFactor.continue")}
         </Button>
       </DialogFooter>
     </form>

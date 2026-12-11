@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::AppState;
+use crate::auth::credentials::verify_own_password;
 use crate::auth::extract::{AllowAccessPending, AuthUser};
 use crate::auth::lifecycle::LifecycleMail;
 use crate::auth::two_factor::{
@@ -219,6 +220,14 @@ pub async fn reset_onboarding(
 
 // --- Two-factor sign-in ----------------------------------------------------
 
+/// Turning two-factor on asks for the password again, so a session left open
+/// cannot be used to lock its owner out.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TwoFactorSetupRequest {
+    pub current_password: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TwoFactorCodeRequest {
@@ -236,13 +245,16 @@ pub async fn two_factor_status(
 pub async fn two_factor_setup(
     State(state): State<AppState>,
     AllowAccessPending(user): AllowAccessPending,
+    Json(body): Json<TwoFactorSetupRequest>,
 ) -> Result<Json<TwoFactorSetup>, AppError> {
     let pool = user.tenant_pool(&state)?;
+    verify_own_password(&state, &user, &body.current_password).await?;
     let label = verified_email(&state, &user)
         .await?
         .unwrap_or_else(|| user.username.clone());
+    let key = state.lifecycle.two_factor_key;
     let mut tx = pool.begin().await?;
-    let setup = two_factor::begin_setup(&mut tx, factor_owner(&user)?, &label).await?;
+    let setup = two_factor::begin_setup(&mut tx, factor_owner(&user)?, key, &label).await?;
     tx.commit().await?;
     Ok(Json(setup))
 }
@@ -254,9 +266,14 @@ pub async fn two_factor_enable(
 ) -> Result<Json<TwoFactorEnabled>, AppError> {
     let pool = user.tenant_pool(&state)?;
     let mut tx = pool.begin().await?;
-    let enabled = two_factor::enable(&mut tx, factor_owner(&user)?, &body.code)
-        .await
-        .map_err(settings_code_error)?;
+    let enabled = two_factor::enable(
+        &mut tx,
+        factor_owner(&user)?,
+        state.lifecycle.two_factor_key,
+        &body.code,
+    )
+    .await
+    .map_err(settings_code_error)?;
     audit_two_factor(&mut tx, &user, "user.two_factor_enable").await?;
     tx.commit().await?;
     Ok(Json(enabled))
@@ -269,9 +286,15 @@ pub async fn two_factor_disable(
 ) -> Result<StatusCode, AppError> {
     let pool = user.tenant_pool(&state)?;
     let mut tx = pool.begin().await?;
-    two_factor::disable(&pool, &mut tx, factor_owner(&user)?, &body.code)
-        .await
-        .map_err(settings_code_error)?;
+    two_factor::disable(
+        &pool,
+        &mut tx,
+        factor_owner(&user)?,
+        state.lifecycle.two_factor_key,
+        &body.code,
+    )
+    .await
+    .map_err(settings_code_error)?;
     audit_two_factor(&mut tx, &user, "user.two_factor_disable").await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -284,10 +307,15 @@ pub async fn two_factor_recovery_codes(
 ) -> Result<Json<TwoFactorEnabled>, AppError> {
     let pool = user.tenant_pool(&state)?;
     let mut tx = pool.begin().await?;
-    let codes =
-        two_factor::regenerate_recovery_codes(&pool, &mut tx, factor_owner(&user)?, &body.code)
-            .await
-            .map_err(settings_code_error)?;
+    let codes = two_factor::regenerate_recovery_codes(
+        &pool,
+        &mut tx,
+        factor_owner(&user)?,
+        state.lifecycle.two_factor_key,
+        &body.code,
+    )
+    .await
+    .map_err(settings_code_error)?;
     audit_two_factor(&mut tx, &user, "user.two_factor_recovery_codes").await?;
     tx.commit().await?;
     Ok(Json(codes))

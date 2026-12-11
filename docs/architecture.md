@@ -135,9 +135,8 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (122 files, latest `0133_small_photos.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0023_invitation_job.sql`).
-- **Next free business number: 0134.** Next free control number: 0024.
-- Planned for the [business-type program](status.md#business-type-program), not yet written: control 0024.
+- `backend/migrations/` holds business migrations (123 files, latest `0134_sealed_two_factor.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0024_sealed_two_factor.sql`).
+- **Next free business number: 0135.** Next free control number: 0025.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - A change that adds a business or control migration also adds a saved shop at the production release, so the [upgrade tests](development.md#upgrade-tests) prove the new migration on a shop with records. An edited applied migration fails those tests.
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
@@ -210,6 +209,7 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | 0131 | Product variations and the clothing type (11 Dec 2026): `products.variation_names` (up to 3, such as Size and Color) and `variants.variation_1`–`variation_3`; one active item per product, edition, condition and mix, ignoring case, only among items that have variations. `shop_settings.business_profile` accepts `clothing`, which never tracks devices |
 | 0132 | Opening and closing lists (11 Dec 2026): `day_list_items`, `day_list_ticks` (one per task and shop day, deleted when unticked) and insert-only `handover_notes`. Working state: nothing posted changes |
 | 0133 | Small photos (11 Dec 2026): `product_images.small_bytes` and `small_mime` (both or neither, at most 64 KiB), the copy cards and lists show; photos saved before have none |
+| 0134 (control 0024) | Sealed two-factor secrets (11 Dec 2026): `user_two_factor.secret` and `identity_two_factor.secret` may also hold a sealed value (`v1:…`) |
 | Control 0010 | External sign-in: `kawave_control.identity_links` (Google subject per identity), `kawave_control.oidc_flows` (single-use sign-in flows, indexed by identity and session for the first-password proof) |
 | Control 0011 | Shop access approval: `kawave_control.businesses` gains `access_status` (existing shops `approved`), hashed access code and approve link, failure lockout and approval time and route |
 | Control 0012 | Account security: nullable `kawave_control.sessions.user_agent`; `kawave_control.identity_two_factor` (one authenticator factor per identity, covering every shop) |

@@ -331,6 +331,31 @@ impl AppState {
         self.live.end_all();
     }
 
+    /// Seal two-factor secrets saved before `KHANECT_TWO_FACTOR_KEY` was set.
+    /// A failure is logged and tried again at the next start.
+    pub async fn seal_two_factor_secrets(&self) {
+        use crate::auth::two_factor::{FactorOwner, seal_saved_secrets};
+        if let Some(error) = &self.lifecycle.two_factor_key_error {
+            tracing::warn!("two-factor secrets are not sealed: {error}");
+        }
+        let Some(key) = self.lifecycle.two_factor_key else {
+            return;
+        };
+        for (database, kind) in [
+            (&self.control, FactorOwner::Managed("")),
+            (&self.database, FactorOwner::Legacy("")),
+        ] {
+            let DatabaseState::Configured(pool) = database else {
+                continue;
+            };
+            match seal_saved_secrets(pool, kind, key).await {
+                Ok(0) => {}
+                Ok(count) => tracing::info!("sealed {count} saved two-factor secrets"),
+                Err(_) => tracing::error!("saved two-factor secrets could not be sealed"),
+            }
+        }
+    }
+
     /// Logs the Scan to fill sources once at start, and any setting that
     /// turned one off.
     pub fn log_product_lookups(&self) {

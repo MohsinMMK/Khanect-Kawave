@@ -259,6 +259,52 @@ pub async fn verify_reentry_bounded(
     }
 }
 
+/// A single-shop person's password re-entry; returns the checked hash so a
+/// caller can see it is still the saved one.
+pub async fn verify_legacy_password(
+    pool: &sqlx::PgPool,
+    user_id: &str,
+    password: &str,
+) -> Result<String, AppError> {
+    let row: Option<(String, bool)> =
+        sqlx::query_as("SELECT password_hash, is_active FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await?;
+    let Some((hash, true)) = row else {
+        return Err(AppError::unauthenticated());
+    };
+    let subject = format!("user:{user_id}");
+    if !verify_reentry_bounded(pool, &subject, password.to_owned(), hash.clone()).await? {
+        return Err(AppError::unauthenticated());
+    }
+    Ok(hash)
+}
+
+/// The signed-in person's own password, asked again in Settings; a wrong one
+/// is `unauthenticated` and counts toward their re-entry limit.
+pub async fn verify_own_password(
+    state: &crate::AppState,
+    user: &crate::auth::extract::AuthUser,
+    password: &str,
+) -> Result<(), AppError> {
+    use crate::tenancy::TenantSelection;
+    match (&user.tenant, user.identity_id.as_deref()) {
+        (TenantSelection::Managed(_), Some(identity_id)) => {
+            let control = crate::db::require_pool(&state.control)?;
+            crate::auth::google_account::verify_password_for_link(control, identity_id, password)
+                .await
+        }
+        (TenantSelection::Managed(_), None) => Err(AppError::unauthenticated()),
+        (TenantSelection::Legacy, _) => {
+            let pool = user.tenant_pool(state)?;
+            verify_legacy_password(&pool, &user.id, password)
+                .await
+                .map(drop)
+        }
+    }
+}
+
 /// Unforgeable prepared proof: expensive work completes before a transaction
 /// or authority lock is held. Private fields prevent bypassing preparation.
 pub struct VerifiedCredentialChange {

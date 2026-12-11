@@ -93,6 +93,7 @@ async fn run() {
     } else {
         tracing::info!("the Console is off; set KHANECT_CONSOLE_TOTP_KEY to turn it on");
     }
+    state.seal_two_factor_secrets().await;
     state.log_product_lookups();
     // Validate once, before starting background jobs. Absent delivery flags
     // leave external transport disabled; renderer-only local exports still

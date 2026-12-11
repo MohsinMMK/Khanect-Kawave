@@ -253,6 +253,7 @@ async fn legacy_login_response(
     crate::auth::two_factor::check_sign_in(
         pool,
         crate::auth::two_factor::FactorOwner::Legacy(&user.id),
+        state.lifecycle.two_factor_key,
         body.code.as_deref(),
     )
     .await?;
@@ -332,6 +333,7 @@ async fn managed_login_response(
         body.username.trim(),
         &body.password,
         body.code.as_deref(),
+        state.lifecycle.two_factor_key,
         business_id,
         state.session_ttl,
     )
@@ -1306,28 +1308,11 @@ async fn change_legacy_password(
     current_password: &str,
     new_password: &str,
 ) -> Result<(), AppError> {
-    use crate::auth::credentials::{hash_managed_password_async, verify_reentry_bounded};
+    use crate::auth::credentials::{hash_managed_password_async, verify_legacy_password};
     let pool = require_pool(&state.database)?;
     // Both Argon2id runs happen on the bounded blocking pool before any lock
     // is taken, so waiting for a KDF slot never holds the user row.
-    let row: Option<(String, bool)> =
-        sqlx::query_as("SELECT password_hash, is_active FROM users WHERE id = $1")
-            .bind(&user.id)
-            .fetch_optional(pool)
-            .await?;
-    let Some((verified_hash, true)) = row else {
-        return Err(AppError::unauthenticated());
-    };
-    if !verify_reentry_bounded(
-        pool,
-        &format!("user:{}", user.id),
-        current_password.to_owned(),
-        verified_hash.clone(),
-    )
-    .await?
-    {
-        return Err(AppError::unauthenticated());
-    }
+    let verified_hash = verify_legacy_password(pool, &user.id, current_password).await?;
     let new_hash = hash_managed_password_async(new_password.to_owned()).await?;
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")

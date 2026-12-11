@@ -80,6 +80,8 @@ export const settingsProfileEn = {
   "settings.twoFactor.locked":
     "Too many wrong codes. Wait 15 minutes and try again.",
   "settings.twoFactor.setupTitle": "Turn on two-factor sign-in",
+  "settings.twoFactor.passwordHelp": "Enter your password to start.",
+  "settings.twoFactor.continue": "Continue",
   "settings.twoFactor.setupHelp":
     "Scan the code with your authenticator app, then enter the 6 digits it shows.",
   "settings.twoFactor.qrLabel": "QR code for your authenticator app",
