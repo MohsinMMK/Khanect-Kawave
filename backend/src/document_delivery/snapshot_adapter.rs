@@ -254,9 +254,51 @@ pub fn from_render_document(
             .as_ref()
             .map(service_facts)
             .unwrap_or_default(),
+        title: None,
+        appearance: None,
+        prepared_by: None,
+        headline: None,
+        meta: Vec::new(),
     };
+    let snapshot = with_invoice_look(snapshot, document);
     snapshot.validate()?;
     Ok(snapshot)
+}
+
+/// Version 2 facts (0136) for a sale that froze a look: its title, the
+/// number/issued/due rows and the lead amount line. Other documents and
+/// sales without a look are returned unchanged.
+fn with_invoice_look(mut snapshot: RenderSnapshot, document: &RenderDocument) -> RenderSnapshot {
+    let Some(appearance) = document.appearance.clone() else {
+        return snapshot;
+    };
+    let due = document.terms.due_on.as_deref().map(display_day);
+    snapshot.meta.push(DisplayFact {
+        label: "Invoice no.".into(),
+        value: snapshot.document_number.clone(),
+    });
+    if let Some(day) = &document.transaction_date {
+        snapshot.meta.push(DisplayFact {
+            label: "Issued".into(),
+            value: display_day(day),
+        });
+    }
+    if let Some(due) = &due {
+        snapshot.meta.push(DisplayFact {
+            label: "Due".into(),
+            value: match document.terms.payment_terms_days {
+                Some(days) if days > 0 => format!("{days} days · {due}"),
+                _ => due.clone(),
+            },
+        });
+    }
+    snapshot.headline = Some(DisplayFact {
+        label: due.map(|due| format!("due {due}")).unwrap_or_default(),
+        value: document.amounts.total.clone(),
+    });
+    snapshot.title = document.title.clone();
+    snapshot.appearance = Some(appearance);
+    snapshot
 }
 
 /// Subtotal, discount, tax, then the service charge and tip when the sale

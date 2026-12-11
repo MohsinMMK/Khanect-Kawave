@@ -560,6 +560,8 @@ pub(crate) async fn issued_with_expiry(
         actor,
         true,
         SalesWorkCreate {
+            appearance: None,
+            title: None,
             idempotency_key: format!("create-{key}"),
             kind: "quotation".into(),
             party_id: Some("quote-customer".into()),
@@ -1668,6 +1670,8 @@ async fn live_tests_quote_approval_draft_keeps_offer_and_issue_uses_it() {
         pack_version_id: None,
     };
     let create = |key: &str, valid: Option<String>| SalesWorkCreate {
+        appearance: None,
+        title: None,
         idempotency_key: key.into(),
         kind: "quotation".into(),
         party_id: Some("quote-customer".into()),
@@ -1716,6 +1720,8 @@ async fn live_tests_quote_approval_draft_keeps_offer_and_issue_uses_it() {
 
     // A missing offer field keeps its value; null clears it.
     let update = |version: i32, reference: Option<Option<String>>| SalesWorkUpdate {
+        appearance: None,
+        title: None,
         expected_version: version,
         kind: "quotation".into(),
         party_id: Some("quote-customer".into()),

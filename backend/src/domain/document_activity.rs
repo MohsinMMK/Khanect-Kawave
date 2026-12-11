@@ -26,6 +26,9 @@ pub struct ActivityEvent {
     /// Related document the viewer may open (receipt, return, invoice).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub document_id: Option<String>,
+    /// The quote an invoice was made from (its `posted` event only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work_item_id: Option<String>,
 }
 
 fn event(
@@ -42,6 +45,7 @@ fn event(
         actor_name,
         detail,
         document_id: None,
+        work_item_id: None,
     }
 }
 
@@ -158,7 +162,7 @@ pub async fn invoice_activity(
         ));
     }
     let posted_at: Option<DateTime<Utc>> = invoice.try_get("posted_at")?;
-    events.push(event(
+    let mut posted = event(
         posted_at.unwrap_or(invoice.try_get("created_at")?),
         "posted",
         format!(
@@ -167,7 +171,11 @@ pub async fn invoice_activity(
         ),
         invoice.try_get("actor_name")?,
         Some(posted_detail.join(" · ")),
-    ));
+    );
+    if let Some(row) = &quote {
+        posted.work_item_id = Some(row.try_get("id")?);
+    }
+    events.push(posted);
 
     // Owner corrections (0084): what changed and why, newest last.
     let corrections = sqlx::query(concat!(
@@ -510,7 +518,7 @@ pub async fn quote_activity(
            AND ae.action IN ('sales_work.create','sales_work.issue','quote.revision.issue',
                              'quote.approve','sales_work.accept','quote.decline','quote.revise',
                              'quote.grant.revoke','sales_work.cancel','sales_work.fulfill',
-                             'quote.grant.create')
+                             'quote.grant.create','quote.expire')
            -- Emailed links show as sends from their delivery rows instead.
            AND (ae.action <> 'quote.grant.create' OR ae.payload->>'channel' IN ('whatsapp','link'))
          ORDER BY ae.occurred_at, ae.id LIMIT 500"),
@@ -584,6 +592,7 @@ pub async fn quote_activity(
             ),
             "quote.grant.revoke" => event(at, "link_revoked", "Customer link revoked", actor, None),
             "sales_work.cancel" => event(at, "cancelled", "Quote cancelled", actor, None),
+            "quote.expire" => event(at, "expired", "Marked expired", actor, revision_detail),
             "sales_work.fulfill" => {
                 let number: Option<String> = row.try_get("doc_number")?;
                 let mut item = event(
@@ -616,6 +625,40 @@ pub async fn quote_activity(
             "Quote created",
             work.try_get("actor_name")?,
             None,
+        ));
+    }
+    // Customer link openings (0136): one event per link at its first
+    // opening, with how often and when it was last opened.
+    for row in sqlx::query(
+        "SELECT v.first_viewed_at, v.last_viewed_at, v.view_count, qr.revision_number
+         FROM quote_grant_views v
+         JOIN quote_resource_grants g ON g.id = v.grant_id
+         JOIN quote_revisions qr ON qr.id = g.revision_id
+         WHERE g.work_item_id = $1
+         ORDER BY v.first_viewed_at, v.grant_id LIMIT 200",
+    )
+    .bind(work_id)
+    .fetch_all(&mut *tx)
+    .await?
+    {
+        let count: i32 = row.try_get("view_count")?;
+        let last: DateTime<Utc> = row.try_get("last_viewed_at")?;
+        let mut detail = vec![format!(
+            "Revision {}",
+            row.try_get::<i32, _>("revision_number")?
+        )];
+        if count > 1 {
+            detail.push(format!(
+                "Opened {count} times, last {}",
+                last.format("%Y-%m-%d %H:%M UTC")
+            ));
+        }
+        events.push(event(
+            row.try_get("first_viewed_at")?,
+            "quote_viewed",
+            "Viewed by customer",
+            None,
+            Some(detail.join(" · ")),
         ));
     }
     for row in sqlx::query(concat!(

@@ -486,6 +486,25 @@ pub struct QuotePublicSnapshot {
     /// earlier revisions keep their canonical hash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issuer_presentation: Option<RenderIssuerPresentation>,
+    /// Additive v1 extension (0136): the document's own title, frozen at
+    /// post or quote issue. Omitted when none, so existing digests are
+    /// unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Additive v1 extension (0136): the look chosen for this document. A
+    /// document carrying one renders with template version 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<crate::domain::document_appearance::DocumentAppearance>,
+    /// Additive v1 extension (0136): who signs a quote for the shop, frozen
+    /// with a quote that has a look. Never set on invoices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepared_by: Option<String>,
+    /// Additive (0136): shop dates `YYYY-MM-DD` the quote was issued and
+    /// stays valid until, frozen only with a look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issued_on: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_until: Option<String>,
 }
 
 impl QuotePublicSnapshot {
@@ -507,6 +526,25 @@ impl QuotePublicSnapshot {
                 .customer_reference
                 .as_ref()
                 .is_some_and(|value| value.chars().count() > 200)
+            || self.title.as_ref().is_some_and(|value| {
+                value.trim().is_empty()
+                    || value.chars().count() > crate::domain::document_appearance::MAX_TITLE_CHARS
+            })
+            || self
+                .appearance
+                .as_ref()
+                .is_some_and(|look| look.validate().is_err())
+            || self
+                .prepared_by
+                .as_ref()
+                .is_some_and(|name| name.trim().is_empty() || name.chars().count() > 200)
+            || [&self.issued_on, &self.valid_until].into_iter().any(|day| {
+                day.as_deref().is_some_and(|day| {
+                    chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
+                        .map(|parsed| parsed.format("%Y-%m-%d").to_string() != day)
+                        .unwrap_or(true)
+                })
+            })
         {
             return Err(AppError::validation(
                 "This quote's saved details are not valid. Contact support.",
@@ -690,6 +728,9 @@ pub fn canonical_quote_document(
         presentation: None,
         issuer_presentation: snapshot.issuer_presentation.clone(),
         service: None,
+        title: snapshot.title.clone(),
+        appearance: snapshot.appearance.clone(),
+        prepared_by: snapshot.prepared_by.clone(),
     })
 }
 
@@ -1160,6 +1201,44 @@ pub async fn issue_quote_revision(
     )
     .await?;
     let presentation = capture_quote_presentation_tx(&mut tx, quote_id, &request).await?;
+    // Title and look (0136): the draft's own look, else the shop default;
+    // a quote with a look also freezes who signs it for the shop: only a
+    // real display name, never a login name or email address.
+    let look = sqlx::query(
+        "SELECT swi.title, COALESCE(swi.appearance, s.document_appearance_default) AS appearance,
+                (SELECT NULLIF(btrim(sn_i.display_name), '')
+                   FROM users owner JOIN kawave_control.identities sn_i
+                     ON sn_i.identity_id = owner.id AND owner.username = 'managed-' || owner.id
+                  WHERE owner.id = swi.created_by_user_id) AS owner_name,
+                to_char((clock_timestamp() AT TIME ZONE business_time_zone())::date,
+                        'YYYY-MM-DD') AS issued_on,
+                to_char(($2::timestamptz AT TIME ZONE business_time_zone())::date,
+                        'YYYY-MM-DD') AS valid_until
+         FROM sales_work_items swi CROSS JOIN shop_settings s
+         WHERE swi.id = $1 AND s.id = 1",
+    )
+    .bind(quote_id)
+    .bind(requested_expiry)
+    .fetch_one(&mut *tx)
+    .await?;
+    let appearance: Option<crate::domain::document_appearance::DocumentAppearance> = look
+        .try_get::<Option<serde_json::Value>, _>("appearance")?
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|_| AppError::internal())?;
+    // Shop-dated facts the look prints; frozen only with a look so quotes
+    // without one keep their earlier snapshot shape.
+    let (prepared_by, issued_on, valid_until) = if appearance.is_some() {
+        (
+            look.try_get::<Option<String>, _>("owner_name")?
+                .map(|name| name.trim().to_owned())
+                .filter(|name| !name.is_empty()),
+            look.try_get::<Option<String>, _>("issued_on")?,
+            look.try_get::<Option<String>, _>("valid_until")?,
+        )
+    } else {
+        (None, None, None)
+    };
     let snapshot = QuotePublicSnapshot {
         party_id: work.try_get("party_id")?,
         business: presentation.business,
@@ -1175,6 +1254,11 @@ pub async fn issue_quote_revision(
         discount: totals.discount,
         net: totals.net,
         issuer_presentation: presentation.issuer_presentation,
+        title: look.try_get("title")?,
+        appearance,
+        prepared_by,
+        issued_on,
+        valid_until,
     };
     let revision_id = new_id();
     let snapshot_hash = snapshot.canonical_hash(scope.business_id, quote_id, &revision_id)?;
@@ -1303,7 +1387,7 @@ async fn insert_quote_grant_tx(
         .fetch_optional(&mut **tx)
         .await?
         .ok_or_else(|| AppError::not_found("Quote not found."))?;
-    let row=sqlx::query("SELECT swi.kind,swi.status,swi.version,swi.quote_revision_id,qr.snapshot_hash,qr.expires_at,qr.state,clock_timestamp() AS observed_at FROM sales_work_items swi JOIN quote_revisions qr ON qr.id=swi.quote_revision_id WHERE swi.id=$1 AND qr.business_id=$2 FOR UPDATE OF swi,qr")
+    let row=sqlx::query("SELECT swi.kind,swi.status,swi.version,swi.quote_revision_id,qr.snapshot_hash,LEAST(qr.expires_at,(SELECT x.marked_at FROM quote_revision_expiries x WHERE x.revision_id=qr.id)) AS expires_at,qr.state,clock_timestamp() AS observed_at FROM sales_work_items swi JOIN quote_revisions qr ON qr.id=swi.quote_revision_id WHERE swi.id=$1 AND qr.business_id=$2 FOR UPDATE OF swi,qr")
         .bind(quote_id).bind(scope.business_id).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::not_found("This quote version was not found. Reload the quote."))?;
     let expires_at: DateTime<Utc> = row.try_get("expires_at")?;
     let observed_at: DateTime<Utc> = row.try_get("observed_at")?;
@@ -1680,6 +1764,169 @@ pub async fn view_customer_quote(
 /// whole `view_customer_quote` grant/revision/expiry/hash check runs first;
 /// the asset is then loaded by its frozen id and exact hash, never the
 /// business's current logo.
+/// Counts one opening of a customer quote link. Called only after
+/// [`view_customer_quote`] succeeded, so logo, PDF, approve and decline
+/// requests never count. Counters only advance (0136).
+pub async fn count_customer_quote_view(pool: &PgPool, raw_token: &str) -> Result<(), AppError> {
+    let token_hash = quote_token_hash(raw_token)?;
+    sqlx::query(
+        "INSERT INTO quote_grant_views (grant_id, view_count)
+         SELECT id, 1 FROM quote_resource_grants WHERE token_hash = $1
+         ON CONFLICT (grant_id) DO UPDATE
+         SET view_count = quote_grant_views.view_count + 1,
+             last_viewed_at = GREATEST(clock_timestamp(), quote_grant_views.last_viewed_at)",
+    )
+    .bind(token_hash)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// One sent version of a quote for the versions list.
+#[derive(Debug, Serialize)]
+pub struct QuoteRevisionSummary {
+    pub revision_number: i32,
+    pub total: String,
+    pub issued_at: String,
+    pub line_count: i64,
+    /// The first line's description, with how many more follow.
+    pub line_summary: String,
+    /// `pending`, `accepted`, `superseded`, `cancelled`, `declined`, or
+    /// `expired` for a pending version whose validity ended or that staff
+    /// marked expired.
+    pub state: String,
+    /// Customer link openings of this version.
+    pub view_count: i64,
+}
+
+/// Every sent version of a quote, newest first, read from the frozen
+/// revisions.
+pub async fn list_quote_revisions(
+    pool: &PgPool,
+    quote_id: &str,
+) -> Result<Vec<QuoteRevisionSummary>, AppError> {
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sales_work_items WHERE id=$1 AND kind IN ('quotation','sales_order'))",
+    )
+    .bind(quote_id)
+    .fetch_one(pool)
+    .await?;
+    if !exists {
+        return Err(AppError::not_found("Quote not found."));
+    }
+    let rows = sqlx::query(
+        "SELECT qr.revision_number, qr.issued_at, qr.public_snapshot,
+                CASE WHEN qr.state = 'pending'
+                          AND LEAST(qr.expires_at, x.marked_at) <= clock_timestamp()
+                     THEN 'expired' ELSE qr.state END AS shown_state,
+                COALESCE((SELECT SUM(v.view_count) FROM quote_grant_views v
+                          JOIN quote_resource_grants g ON g.id = v.grant_id
+                          WHERE g.revision_id = qr.id), 0)::bigint AS view_count
+         FROM quote_revisions qr
+         LEFT JOIN quote_revision_expiries x ON x.revision_id = qr.id
+         WHERE qr.work_item_id = $1
+         ORDER BY qr.revision_number DESC",
+    )
+    .bind(quote_id)
+    .fetch_all(pool)
+    .await?;
+    rows.iter()
+        .map(|row| {
+            let snapshot: QuotePublicSnapshot =
+                serde_json::from_value(row.try_get("public_snapshot")?)
+                    .map_err(|_| AppError::internal())?;
+            let first = snapshot
+                .lines
+                .first()
+                .map(|line| line.description.clone())
+                .unwrap_or_default();
+            let more = snapshot.lines.len().saturating_sub(1);
+            Ok(QuoteRevisionSummary {
+                revision_number: row.try_get("revision_number")?,
+                total: snapshot.net.clone(),
+                issued_at: row.try_get::<DateTime<Utc>, _>("issued_at")?.to_rfc3339(),
+                line_count: snapshot.lines.len() as i64,
+                line_summary: if more == 0 {
+                    first
+                } else {
+                    format!("{first} and {more} more")
+                },
+                state: row.try_get("shown_state")?,
+                view_count: row.try_get("view_count")?,
+            })
+        })
+        .collect()
+}
+
+/// `POST /api/sales-work/{id}/mark-expired`: staff end a sent quote that is
+/// still waiting for an answer. Records the fact, ends every customer link
+/// and leaves the version's own validity date unchanged. Repeating it is a
+/// no-op; a new version afterwards is not expired.
+pub async fn mark_quote_expired(
+    scope: &QuoteBusinessScope<'_>,
+    actor_id: &str,
+    quote_id: &str,
+) -> Result<(), AppError> {
+    let mut tx = scope.pool.begin().await?;
+    let work = sqlx::query(
+        "SELECT swi.kind, swi.status, swi.quote_revision_id, qr.state,
+                x.revision_id IS NOT NULL AS already_marked
+         FROM sales_work_items swi
+         LEFT JOIN quote_revisions qr ON qr.id = swi.quote_revision_id AND qr.business_id = $2
+         LEFT JOIN quote_revision_expiries x ON x.revision_id = qr.id
+         WHERE swi.id = $1 FOR UPDATE OF swi",
+    )
+    .bind(quote_id)
+    .bind(scope.business_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Quote not found."))?;
+    if work.try_get::<bool, _>("already_marked")? {
+        tx.commit().await?;
+        return Ok(());
+    }
+    let revision_id: Option<String> = work.try_get("quote_revision_id")?;
+    let (Some(revision_id), true, true, true) = (
+        revision_id,
+        work.try_get::<String, _>("kind")? == "quotation",
+        work.try_get::<String, _>("status")? == "issued",
+        work.try_get::<Option<String>, _>("state")?.as_deref() == Some("pending"),
+    ) else {
+        return Err(AppError::conflict(
+            "Only a sent quote that is waiting for an answer can be marked expired.",
+        ));
+    };
+    sqlx::query(
+        "INSERT INTO quote_revision_expiries (revision_id, work_item_id, marked_by_user_id)
+         VALUES ($1, $2, $3)",
+    )
+    .bind(&revision_id)
+    .bind(quote_id)
+    .bind(actor_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE quote_resource_grants SET revoked_at=clock_timestamp(),revocation_reason='quotation expired' WHERE work_item_id=$1 AND revoked_at IS NULL")
+        .bind(quote_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE sales_work_items SET version=version+1,updated_at=clock_timestamp() WHERE id=$1",
+    )
+    .bind(quote_id)
+    .execute(&mut *tx)
+    .await?;
+    quote_audit_tx(
+        &mut tx,
+        Some(actor_id),
+        "quote.expire",
+        quote_id,
+        json!({"business_id": scope.business_id, "revision_id": revision_id}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 pub async fn customer_quote_logo(
     scope: &QuoteBusinessScope<'_>,
     quote_id: &str,
@@ -2246,7 +2493,7 @@ pub async fn approve_staff_quote(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::not_found("Quote not found."))?;
-    let revision=sqlx::query("SELECT snapshot_hash,state,expires_at,clock_timestamp() AS observed_at FROM quote_revisions WHERE id=$1 AND work_item_id=$2 AND business_id=$3 FOR UPDATE")
+    let revision=sqlx::query("SELECT snapshot_hash,state,LEAST(expires_at,(SELECT x.marked_at FROM quote_revision_expiries x WHERE x.revision_id=quote_revisions.id)) AS expires_at,clock_timestamp() AS observed_at FROM quote_revisions WHERE id=$1 AND work_item_id=$2 AND business_id=$3 FOR UPDATE")
         .bind(&request.revision_id).bind(quote_id).bind(scope.business_id).fetch_optional(&mut *tx).await?.ok_or_else(||AppError::not_found("This quote version was not found. Reload the quote."))?;
     if work
         .try_get::<Option<String>, _>("quote_revision_id")?

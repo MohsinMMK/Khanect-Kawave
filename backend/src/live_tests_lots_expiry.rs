@@ -4881,6 +4881,8 @@ async fn explicit_shortage_cannot_use_unselected_expired_lots_to_cover_holds() {
         &actor,
         true,
         sales_work::SalesWorkCreate {
+            appearance: None,
+            title: None,
             idempotency_key: "hold-shortage-order".into(),
             kind: "sales_order".into(),
             party_id: Some(customer),

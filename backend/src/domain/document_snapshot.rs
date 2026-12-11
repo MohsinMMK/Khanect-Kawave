@@ -320,6 +320,19 @@ pub struct RenderDocument {
     /// sale captured none, so existing digests are unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<RenderService>,
+    /// Additive v1 extension (0136): the document's own title, frozen at
+    /// post or quote issue. Omitted when none, so existing digests are
+    /// unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Additive v1 extension (0136): the look chosen for this document. A
+    /// document carrying one renders with template version 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<crate::domain::document_appearance::DocumentAppearance>,
+    /// Additive v1 extension (0136): who signs a quote for the shop, frozen
+    /// with a quote that has a look. Never set on invoices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepared_by: Option<String>,
 }
 
 fn deserialize_render_transaction_date<'de, D: serde::Deserializer<'de>>(

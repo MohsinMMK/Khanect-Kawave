@@ -1,14 +1,14 @@
 # Documents
 
 Governs: the immutable public document contract (`RenderDocument` v1), its digest, sealing, numbering and the Simple/Detailed visibility policy.
-Implemented in: `backend/src/domain/document_snapshot.rs`, `backend/src/domain/ledger.rs` (`DocumentView`), migrations 0049–0052, 0069, 0073, 0077–0079, 0081; `frontend/src/lib/render-document.ts`, `frontend/src/features/documents/customer-invoice.tsx`
+Implemented in: `backend/src/domain/document_snapshot.rs`, `backend/src/domain/ledger.rs` (`DocumentView`), `backend/src/domain/document_appearance.rs`, `backend/src/document_delivery/render_v2.rs`, migrations 0049–0052, 0069, 0073, 0077–0079, 0081, 0136; `frontend/src/lib/render-document.ts`, `frontend/src/features/documents/customer-invoice.tsx`
 Related: [parties](parties.md), [transaction dates](transaction-dates.md), [document delivery](document-delivery.md), [quotes](quotes.md), [payments and credits](payments-credits.md), [architecture](../architecture.md)
 
 ## Role of RenderDocument
 
 - Every posted document has one immutable, cost-free set of public facts: `RenderDocument`, `contract_version: 1`.
 - Staff document responses (`DocumentView`) carry `render_document` and `render_document_sha256`. `DocumentView` itself stays staff-only (journal, unit costs). Never serialize it to a public route.
-- `RenderDocument` is safe for customer rendering. It contains no unit costs, journal lines, internal memo, pricing reasons, live balances, permissions, delivery state or template choice.
+- `RenderDocument` is safe for customer rendering. It contains no unit costs, journal lines, internal memo, pricing reasons, live balances, permissions, delivery state or Simple/Detailed choice. The document's own look (0136) is the one presentation choice it carries: it is frozen at post or issue like any other fact.
 - Live facts (residual AR, settlement state, capabilities, delivery state, artifact identity) belong in separate live responses, never in the snapshot.
 - Renderers (browser and PDF) display recorded strings. They never multiply quantity × price, round, allocate missing legacy discounts, rerun promotions or read current business/party profiles.
 
@@ -112,6 +112,7 @@ type RenderDocument = {
 | 0081 | `document_payment_terms_overrides` (immutable); builder reads overrides and line discounts. |
 | 0084 | `document_corrections` and `document_render_revisions` (both immutable); the loader returns the newest revision. |
 | 0120 | `document_issue_service_facts` (immutable; insert only for an issued, unsealed sale) and per-date `service_order_counters`; builder appends `service`. The PDF and the browser paper print an Order section on every template only when it is present. |
+| 0136 | `document_issue_appearances` (immutable; insert only for an issued, unsealed sale); builder appends `title` and `appearance`. Template version 2 draws documents that carry a look. |
 
 - Each builder migration replaces `build_document_render_snapshot` with the previous builder plus one trailing optional member.
 - `load_render_document(tx, document_id)` is a pure read: stored `render_document`, or the builder for unsealed/legacy rows. GET never backfills.
@@ -160,6 +161,35 @@ type RenderDocument = {
 - An owner correction of a posted sale ([policy](../policies.md#owner-invoice-corrections)) seals a new render revision with `snapshot_version` 2, 3, … instead of changing the first one. The revision rebuilds `party_id`, `customer`, `terms` (provenance `owner_correction` when the due date changed other than by the invoice-date shift; a due date that only moves with the invoice date keeps its terms and their source), `transaction_date` (source `explicit` when it moved) and `presentation`; everything else is carried over unchanged.
 - `load_render_document` returns the newest revision, so the document view, PDFs, public links and email use it. The issue snapshot, the first render snapshot and their digests stay byte-for-byte. PDFs are stored per snapshot version and digest, so the next request renders the new revision, and a queued email built from an earlier revision is refused at dispatch.
 - Each revision is tied to one `document_corrections` row (actor, reason, before and after facts) written in the same transaction, which is the only time the sale's party, invoice date and the receivable's due date may move.
+
+### Title and look (0136)
+
+- `title` (1–200 characters, trimmed) and `appearance` `{layout: classic|split|ledger, accent, spacing: roomy|tight, show_logo, show_line_details, show_discount, show_terms}` are optional trailing members of `RenderDocument`. `accent` is one of `#171717`, `#005f7a`, `#2a6fdb`, `#1f8a5b`, `#b03060` (lowercase; requests may send uppercase, stored values are lowercase). Absent members are omitted, so every document without a look keeps byte-identical JSON and digest.
+- Capture, once, before the seal: an invoice posted from an invoice draft takes the draft's `title` and `appearance`, else the shop's `appearance_default`; an invoice made from a sales order takes what its accepted quote version froze, else the order's own title and look, else the shop default (so an order without a quote also gets the shop default). Counter sales, POS, hotel and held-cart sales and every other document type capture nothing and stay on version 1.
+- Quote versions freeze `title`, `appearance` and, with a look, `prepared_by` (the quote creator's display name for the signature; omitted when there is only a login name or email), `issued_on` and `valid_until` (shop dates) in `QuotePublicSnapshot`, and project `title`, `appearance` and `prepared_by` into the quote `RenderDocument`.
+- Owner corrections carry `title` and `appearance` into the new revision unchanged. Changing the shop default never touches issued documents.
+- Template rule: the server chooses the template version from the snapshot, never from the request. A snapshot with `appearance` renders with template version 2; one without renders exactly as version 1, byte for byte. `ArtifactSelection.template_version` accepts 1 or 2 and is replaced by the snapshot's version before hashing and storage.
+
+#### Version 2 paper (for the browser paper)
+
+The PDF renderer (`document_delivery/render_v2.rs`) draws, in order, on `<body class="paper layout-{layout} spacing-{spacing}" style="--accent:{accent}">`:
+
+| Section | Class | Content |
+| --- | --- | --- |
+| Heading | `.paper-top` > `.paper-intro` > `.paper-head` | `.paper-kind` ("Invoice" or "Quote", accent colour), `.paper-title` (title, when set); `.paper-brand` with `.paper-shop` and `.paper-logo` (when `show_logo` and a frozen logo) |
+| Meta | `.paper-meta` (`dl`) | Invoice no., Issued, Due ("30 days · 9 Jan 2027") / Quote no. ("QT-000011 · v2"), Issued, Valid until |
+| Parties | `.paper-parties` > `.paper-from`, `.paper-to` | From: shop name and frozen identity; Bill to (invoice) or Prepared for (quote): customer name ("—" when none) and identity |
+| Order | `.paper-service` | Café sale facts, when present |
+| Lead line | `.paper-amount` | "QAR 4,899.00 due 9 Jan 2027" or "QAR 6,400.00, valid until 17 Dec 2026"; only the amount when there is no date |
+| Lines | `.paper-lines` (heavy top rule) | Description (+ `.line-detail` identity when `show_line_details`; a frozen line discount always prints), Qty, Price, Amount |
+| Totals | `.paper-totals`, last row `.total` | Frozen total facts; `show_discount` off hides only a zero discount row |
+| References | `.paper-references` | Customer reference, notes and other frozen references; always printed |
+| Terms | `.paper-terms` | When `show_terms`: offered terms and payment days (not due date, validity or provenance, nor days already in the Due row) |
+| Payment | `.paper-payment`, `.paper-returns` | Frozen payment details and return policy |
+| Signature | `.paper-signature` | Quotes only: "Accepted by" with a `.signature-line` ("Name and date"); "For {shop}" with `prepared_by` when the quote's creator has a display name (never a login name or email) |
+| Footer | `.paper-footer` | Quote note, footer text, "QAR · Non-tax document", document, snapshot and "Template {simple|detailed} v2" |
+
+`split` puts the meta beside the parties under an accent rule; `ledger` grids and stripes the lines and colours the total; `tight` and `roomy` set the gaps. Paid and balance rows are never printed: a snapshot holds no live balance. Simple/Detailed does not change the version 2 paper.
 
 ### Sale credit note
 

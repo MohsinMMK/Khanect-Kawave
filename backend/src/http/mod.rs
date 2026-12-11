@@ -31,6 +31,7 @@ mod database_views;
 mod day_lists;
 mod dining_tables;
 pub(crate) mod document_delivery;
+mod document_figures;
 mod fulfillment;
 mod google_auth;
 mod health;
@@ -1113,6 +1114,8 @@ pub(crate) fn router_with_document_dependencies(
         .merge(agents::routes())
         .merge(quote_approval::staff_routes())
         .merge(invoice_followup::staff_routes())
+        // ---- Lane BE-A: register, quote and dashboard figures ----
+        .merge(document_figures::staff_routes())
         .layer(middleware::from_fn(reject_unmounted_transaction_dates))
         .layer(middleware::from_fn_with_state(
             state.clone(),

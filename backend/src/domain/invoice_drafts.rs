@@ -59,6 +59,12 @@ pub struct InvoiceDraftContent {
     /// only when the sale posts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_on: Option<String>,
+    /// Invoice title and look (0136), frozen into the sale when it posts.
+    /// Omitted when absent so earlier content hashes are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<super::document_appearance::DocumentAppearance>,
 }
 
 /// One possibly incomplete line. Only `kind` is required while editing.
@@ -251,6 +257,16 @@ pub fn validate_content(content: &InvoiceDraftContent) -> Result<DraftDerivedFac
         true,
     )?;
     optional_money(content.discount_amount.as_deref(), "discount_amount")?;
+    if let Some(title) = content.title.as_deref()
+        && super::document_appearance::normalized_title(Some(title))?.as_deref() != Some(title)
+    {
+        return Err(AppError::validation(
+            "Write the title without spaces at the start or end.",
+        ));
+    }
+    if let Some(look) = &content.appearance {
+        look.validate()?;
+    }
     validate_terms(content)?;
     if content.lines.len() > MAX_DRAFT_LINES {
         return Err(AppError::validation(format!(
@@ -680,6 +696,36 @@ pub async fn list_invoice_draft_page(
     Ok(InvoiceDraftPage { items, next_cursor })
 }
 
+/// Open drafts the actor sees, with the draft list's own search: the
+/// register's Drafts tab count.
+pub async fn count_open_invoice_drafts(
+    pool: &PgPool,
+    actor: DraftActor<'_>,
+    search: Option<&str>,
+) -> Result<i64, AppError> {
+    let search = search.map(str::trim).filter(|value| !value.is_empty());
+    if search.is_some_and(|value| value.chars().count() > MAX_SEARCH_CHARS) {
+        return Err(AppError::validation("Search is too long."));
+    }
+    Ok(sqlx::query_scalar(concat!(
+        "SELECT COUNT(*) FROM invoice_drafts d
+         LEFT JOIN parties p ON p.id = d.party_id
+         JOIN users cu ON cu.id = d.created_by_user_id
+         WHERE d.status = 'open'
+           AND ($1::text IS NULL OR d.created_by_user_id = $1)
+           AND ($2::text IS NULL OR strpos(lower(
+                 COALESCE(p.display_name, 'Walk-in customer') || ' ' ||
+                 COALESCE(d.content->>'customer_reference', '') || ' ' || ",
+        crate::staff_name_sql!("cu."),
+        "),
+                 lower($2)) > 0)"
+    ))
+    .bind(actor.scope_filter())
+    .bind(search)
+    .fetch_one(pool)
+    .await?)
+}
+
 /// Optional top-level link on `POST /api/sales`; removed before the strict
 /// `SaleRequest` so existing idempotency hashes are unchanged without it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -806,6 +852,23 @@ pub async fn consume_draft_tx(
     if consumed.rows_affected() != 1 {
         return Err(draft_changed());
     }
+    // Title and look (0136): the draft's own, else the shop default, frozen
+    // before the sale's render snapshot seals at commit. Nothing is written
+    // when there is neither, so such a sale renders exactly as before.
+    sqlx::query(
+        "INSERT INTO document_issue_appearances (document_id, title, appearance)
+         SELECT $1, look.title, look.appearance
+         FROM (SELECT d.content->>'title' AS title,
+                      COALESCE(NULLIF(d.content->'appearance', 'null'::jsonb),
+                               s.document_appearance_default) AS appearance
+               FROM invoice_drafts d CROSS JOIN shop_settings s
+               WHERE d.id = $2 AND s.id = 1) look
+         WHERE look.title IS NOT NULL OR look.appearance IS NOT NULL",
+    )
+    .bind(document_id)
+    .bind(&link.draft_id)
+    .execute(&mut **tx)
+    .await?;
     audit_tx(
         tx,
         AUDIT_ENTITY,

@@ -13,7 +13,7 @@ Related: [documents](documents.md), [quotes](quotes.md), [API](../api.md), [deve
 
 ## Selection and rendering
 
-- `ArtifactSelection { template: 'simple' | 'detailed', template_version: 1, paper: 'a4' | 'a5' | 'thermal' }`. Any other `template_version` is rejected.
+- `ArtifactSelection { template: 'simple' | 'detailed', template_version: 1 | 2, paper: 'a4' | 'a5' | 'thermal' }`. Any other `template_version` is rejected. The server replaces it with the snapshot's version before hashing, finding or storing an artifact or delivery: 2 for a snapshot with a frozen look, otherwise 1 ([title and look](documents.md#title-and-look-0136)). Version 1 output is unchanged.
 - Paper: A4 210 × 297 mm (14 mm margin), A5 148 × 210 mm (10 mm margin, compact spacing), thermal 80 mm width (4 mm margin). Thermal page height is measured from content (40–2,000 mm per page) and longer output paginates.
 - Field visibility follows [Simple and Detailed visibility](documents.md#simple-and-detailed-visibility). On the server, the Simple sales receipt rule applies only to documents labelled Invoice. Quotations keep their full frozen facts in both templates.
 - HTML is fully escaped. Fonts (DM Sans, Montserrat, Noto Sans Arabic) are bundled as data URLs; hashes are in `document_delivery/fonts/manifest.json`. CSP: `default-src 'none'`, nonce-only script, `img-src 'none'` unless the snapshot froze a logo (`img-src data:`).

@@ -56,6 +56,11 @@ pub struct SalesWorkCreate {
     pub terms: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub customer_reference: Option<String>,
+    /// Quote title and look (0136), frozen when the quote is sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<super::document_appearance::DocumentAppearance>,
     pub lines: Vec<SalesWorkLineWrite>,
 }
 
@@ -83,6 +88,13 @@ pub struct SalesWorkUpdate {
         deserialize_with = "super::catalog::deserialize_optional_nullable"
     )]
     pub customer_reference: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "super::catalog::deserialize_optional_nullable"
+    )]
+    pub title: Option<Option<String>>,
+    #[serde(default, deserialize_with = "super::document_settings::present")]
+    pub appearance: Option<Option<super::document_appearance::DocumentAppearance>>,
     pub lines: Vec<SalesWorkLineWrite>,
 }
 
@@ -181,6 +193,10 @@ pub struct SalesWorkView {
     pub valid_until: Option<String>,
     pub terms: Option<String>,
     pub customer_reference: Option<String>,
+    /// Title and look kept on the draft (0136); `null` when not set. A sent
+    /// quote shows what it froze in its revision's render document.
+    pub title: Option<String>,
+    pub appearance: Option<super::document_appearance::DocumentAppearance>,
     pub total: String,
     /// Persisted captured total. Action-specific promotion-adjusted amounts
     /// being accepted live in the previews below; `total` never substitutes
@@ -898,6 +914,19 @@ pub struct SalesWorkSummary {
     /// clock (`expires_at <= now()`), so the Expired badge never trusts the
     /// browser clock. False when no revision is current.
     pub expired: bool,
+    /// Number of the current quote version; omitted without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revision_number: Option<i32>,
+    /// When the first quote version was sent (issued).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sent_at: Option<String>,
+    /// Who started the record.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_name: Option<String>,
+    /// Customer link openings over every version (0136); left out when the
+    /// quote has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view_count: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -974,10 +1003,9 @@ pub struct SalesWorkFilter<'a> {
 
 impl<'a> SalesWorkFilter<'a> {
     fn validated(self) -> Result<Self, AppError> {
-        if self
-            .kind
-            .is_some_and(|value| !matches!(value, "held_cart" | "quotation" | "sales_order"))
-        {
+        if self.kind.is_some_and(|value| {
+            !matches!(value, "held_cart" | "quotation" | "sales_order" | "quote")
+        }) {
             return Err(AppError::validation(
                 "This kind of sale or order is not recognised.",
             ));
@@ -996,6 +1024,7 @@ impl<'a> SalesWorkFilter<'a> {
                     | "expired"
                     | "expiring"
                     | "waiting"
+                    | "approved"
             )
         }) {
             return Err(AppError::validation("This stage is not recognised."));
@@ -1012,42 +1041,58 @@ impl<'a> SalesWorkFilter<'a> {
 /// binds `$1` kind, `$2` stage and `$3` search.
 macro_rules! sales_work_rows_sql {
     () => {
-        "
+        concat!("
     SELECT swi.id, swi.work_number, swi.kind, swi.status, swi.version,
            swi.party_id, p.display_name AS party_name, swi.created_at, swi.updated_at,
-           qr.state AS quote_state, qr.expires_at,
-           COALESCE(qr.expires_at <= now(), false) AS expired,
+           qr.state AS quote_state,
+           -- A version expires at its validity end or when staff mark it (0136).
+           LEAST(qr.expires_at, qx.marked_at) AS expires_at,
+           COALESCE(LEAST(qr.expires_at, qx.marked_at) <= now(), false) AS expired,
+           (SELECT SUM(v.view_count) FROM quote_grant_views v
+            JOIN quote_resource_grants g ON g.id = v.grant_id
+            WHERE g.work_item_id = swi.id)::bigint AS view_count,
+           qr.revision_number,
+           (SELECT MIN(first_rev.issued_at) FROM quote_revisions first_rev
+            WHERE first_rev.work_item_id = swi.id) AS sent_at,
+           (SELECT ",
+        crate::staff_name_sql!("owner."),
+        " FROM users owner WHERE owner.id = swi.created_by_user_id) AS owner_name,
            COUNT(swl.id) AS line_count,
            COALESCE(SUM(COALESCE(swl.net_entitlement, swl.line_amount, ROUND(swl.quantity * swl.unit_price, business_money_scale()))), 0) AS total
     FROM sales_work_items swi
     LEFT JOIN parties p ON p.id = swi.party_id
     LEFT JOIN sales_work_lines swl ON swl.work_item_id = swi.id
     LEFT JOIN quote_revisions qr ON qr.id = swi.quote_revision_id
-    WHERE ($1::text IS NULL OR swi.kind = $1)
+    LEFT JOIN quote_revision_expiries qx ON qx.revision_id = qr.id
+    WHERE ($1::text IS NULL OR swi.kind = $1
+           -- The Quotes register: quotes, and orders a quote became.
+           OR ($1 = 'quote' AND (swi.kind = 'quotation' OR swi.quote_revision_id IS NOT NULL)))
       AND ($2::text IS NULL OR
            CASE $2
                WHEN 'closed' THEN swi.status IN ('fulfilled', 'cancelled')
+               -- The customer or staff approved the current version.
+               WHEN 'approved' THEN qr.state = 'accepted'
                WHEN 'declined' THEN swi.status = 'issued' AND qr.state = 'declined'
                WHEN 'expired' THEN swi.status = 'issued' AND qr.state = 'pending'
-                                   AND qr.expires_at <= now()
+                                   AND LEAST(qr.expires_at, qx.marked_at) <= now()
                -- Same predicate as the `expiring_soon` total.
                WHEN 'expiring' THEN swi.status = 'issued' AND qr.state = 'pending'
-                                    AND qr.expires_at > now()
+                                    AND LEAST(qr.expires_at, qx.marked_at) > now()
                                     AND qr.expires_at <= now() + interval '7 days'
                -- Sent and pending, not `expired`; excludes declined quotes.
                WHEN 'waiting' THEN swi.status = 'issued' AND qr.state = 'pending'
-                                   AND (qr.expires_at IS NULL OR qr.expires_at > now())
+                                   AND (qr.expires_at IS NULL OR LEAST(qr.expires_at, qx.marked_at) > now())
                ELSE swi.status = $2 END)
       AND ($3::text IS NULL OR
            strpos(lower(swi.work_number || ' ' || COALESCE(p.display_name, 'Walk-in customer')),
-                  lower($3)) > 0)"
+                  lower($3)) > 0)")
     };
 }
 
 /// Closes `sales_work_rows_sql!` (after any extra `AND` conditions).
 macro_rules! sales_work_group_sql {
     () => {
-        " GROUP BY swi.id, p.display_name, qr.state, qr.expires_at"
+        " GROUP BY swi.id, p.display_name, qr.state, qr.expires_at, qr.revision_number, qx.marked_at"
     };
 }
 
@@ -1069,6 +1114,12 @@ fn sales_work_summary_row(row: sqlx::postgres::PgRow) -> Result<SalesWorkSummary
             .try_get::<Option<DateTime<Utc>>, _>("expires_at")?
             .map(|value| value.to_rfc3339()),
         expired: row.try_get("expired")?,
+        revision_number: row.try_get("revision_number")?,
+        sent_at: row
+            .try_get::<Option<DateTime<Utc>>, _>("sent_at")?
+            .map(|value| value.to_rfc3339()),
+        owner_name: row.try_get("owner_name")?,
+        view_count: row.try_get("view_count")?,
     })
 }
 
@@ -1284,6 +1335,226 @@ pub async fn sales_work_totals(
     })
 }
 
+/// Row counts for the Quotes register tabs. Each bucket is exactly the rows
+/// of the page with the same `kind`, `search` and that `stage`: `drafts` is
+/// `draft`, `sent` is `waiting`, `approved`, `declined` and `expired`.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct SalesWorkStageCounts {
+    pub all: i64,
+    pub drafts: i64,
+    pub sent: i64,
+    pub approved: i64,
+    pub declined: i64,
+    pub expired: i64,
+}
+
+pub async fn sales_work_stage_counts(
+    pool: &PgPool,
+    search: Option<&str>,
+    kind: Option<&str>,
+) -> Result<SalesWorkStageCounts, AppError> {
+    let filter = SalesWorkFilter {
+        search,
+        kind,
+        stage: None,
+        party_id: None,
+    }
+    .validated()?;
+    let mut counts = SalesWorkStageCounts {
+        all: 0,
+        drafts: 0,
+        sent: 0,
+        approved: 0,
+        declined: 0,
+        expired: 0,
+    };
+    // One count per stage through the page's own predicate, so a tab's
+    // count is always the length of its list.
+    for stage in [
+        None,
+        Some("draft"),
+        Some("waiting"),
+        Some("approved"),
+        Some("declined"),
+        Some("expired"),
+    ] {
+        let count: i64 = sqlx::query_scalar(concat!(
+            "SELECT COUNT(*) FROM (",
+            sales_work_rows_sql!(),
+            sales_work_group_sql!(),
+            ") work"
+        ))
+        .bind(filter.kind)
+        .bind(stage)
+        .bind(filter.search)
+        .fetch_one(pool)
+        .await?;
+        match stage {
+            None => counts.all = count,
+            Some("draft") => counts.drafts = count,
+            Some("waiting") => counts.sent = count,
+            Some("approved") => counts.approved = count,
+            Some("declined") => counts.declined = count,
+            _ => counts.expired = count,
+        }
+    }
+    Ok(counts)
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct QuoteKpiPoint {
+    pub period_end: chrono::NaiveDate,
+    pub amount: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct QuoteKpiBucket {
+    pub count: i64,
+    pub total: String,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct QuoteApprovedBucket {
+    pub count: i64,
+    pub total: String,
+    /// Eight weekly points ending today, oldest first.
+    pub series: Vec<QuoteKpiPoint>,
+}
+
+/// Quote figures over the last `days` shop days. Sent is the first version's
+/// issue time; approved and declined are the customer's or staff's decision
+/// on a version, by the shop date it was made.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct QuoteKpis {
+    /// Sent quotes still waiting on the customer now (not expired).
+    pub open: QuoteKpiBucket,
+    /// Versions approved in the period, at their frozen totals.
+    pub approved: QuoteApprovedBucket,
+    /// Approved out of decided (approved plus declined) in the period, as a
+    /// percent with one decimal; `None` when nothing was decided.
+    pub approval_rate: Option<String>,
+    /// The same for the period just before, of the same length.
+    pub approval_rate_prev: Option<String>,
+    /// Median hours from first sent to approved, one decimal.
+    pub median_hours_to_approve: Option<String>,
+    pub period_from: chrono::NaiveDate,
+    pub period_to: chrono::NaiveDate,
+}
+
+fn approval_rate(approved: i64, declined: i64) -> Option<String> {
+    let decided = approved + declined;
+    (decided > 0).then(|| {
+        let rate =
+            (Decimal::from(approved) / Decimal::from(decided) * Decimal::from(100)).round_dp(1);
+        format!("{rate:.1}")
+    })
+}
+
+pub async fn quote_kpis(pool: &PgPool, days: i64) -> Result<QuoteKpis, AppError> {
+    if !(1..=366).contains(&days) {
+        return Err(AppError::validation("Choose between 1 and 366 days."));
+    }
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let today: chrono::NaiveDate =
+        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date")
+            .fetch_one(&mut *tx)
+            .await?;
+    let period_from = today - chrono::Duration::days(days - 1);
+    let prev_to = period_from - chrono::Duration::days(1);
+    let prev_from = prev_to - chrono::Duration::days(days - 1);
+    let open = sqlx::query(concat!(
+        "SELECT COUNT(*) AS open_count, COALESCE(SUM(total), 0) AS open_total FROM (",
+        sales_work_rows_sql!(),
+        sales_work_group_sql!(),
+        ") work"
+    ))
+    .bind(Some("quote"))
+    .bind(Some("waiting"))
+    .bind(None::<String>)
+    .fetch_one(&mut *tx)
+    .await?;
+    let decided = sqlx::query(
+        "WITH approvals AS (
+            SELECT (ar.accepted_at AT TIME ZONE business_time_zone())::date AS decided_on,
+                   ar.accepted_at, (qr.public_snapshot->>'net')::numeric AS total,
+                   (SELECT MIN(first_rev.issued_at) FROM quote_revisions first_rev
+                    WHERE first_rev.work_item_id = ar.work_item_id) AS sent_at
+            FROM quote_approval_receipts ar JOIN quote_revisions qr ON qr.id = ar.revision_id
+         ), declines AS (
+            SELECT (dr.declined_at AT TIME ZONE business_time_zone())::date AS decided_on
+            FROM quote_decline_receipts dr
+         )
+         SELECT
+            (SELECT COUNT(*) FROM approvals WHERE decided_on BETWEEN $1 AND $2) AS approved_count,
+            (SELECT COALESCE(SUM(total), 0) FROM approvals WHERE decided_on BETWEEN $1 AND $2) AS approved_total,
+            (SELECT COUNT(*) FROM declines WHERE decided_on BETWEEN $1 AND $2) AS declined_count,
+            (SELECT COUNT(*) FROM approvals WHERE decided_on BETWEEN $3 AND $4) AS prev_approved_count,
+            (SELECT COUNT(*) FROM declines WHERE decided_on BETWEEN $3 AND $4) AS prev_declined_count,
+            (SELECT percentile_cont(0.5) WITHIN GROUP (
+                        ORDER BY EXTRACT(EPOCH FROM (accepted_at - sent_at))::numeric / 3600)
+             FROM approvals WHERE decided_on BETWEEN $1 AND $2 AND sent_at IS NOT NULL
+            )::numeric AS median_hours",
+    )
+    .bind(period_from)
+    .bind(today)
+    .bind(prev_from)
+    .bind(prev_to)
+    .fetch_one(&mut *tx)
+    .await?;
+    let ends = super::sales_figures::week_ends(today);
+    let series = sqlx::query(
+        "WITH approvals AS (
+            SELECT (ar.accepted_at AT TIME ZONE business_time_zone())::date AS decided_on,
+                   (qr.public_snapshot->>'net')::numeric AS total
+            FROM quote_approval_receipts ar JOIN quote_revisions qr ON qr.id = ar.revision_id
+         ), points AS (SELECT unnest($1::date[]) AS period_end)
+         SELECT p.period_end, COUNT(a.total) AS approved_count, COALESCE(SUM(a.total), 0) AS approved_total
+         FROM points p
+         LEFT JOIN approvals a ON a.decided_on > p.period_end - 7 AND a.decided_on <= p.period_end
+         GROUP BY p.period_end ORDER BY p.period_end",
+    )
+    .bind(&ends)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let median: Option<Decimal> = decided.try_get("median_hours")?;
+    Ok(QuoteKpis {
+        open: QuoteKpiBucket {
+            count: open.try_get("open_count")?,
+            total: money_string(open.try_get("open_total")?),
+        },
+        approved: QuoteApprovedBucket {
+            count: decided.try_get("approved_count")?,
+            total: money_string(decided.try_get("approved_total")?),
+            series: series
+                .iter()
+                .map(|row| {
+                    Ok(QuoteKpiPoint {
+                        period_end: row.try_get("period_end")?,
+                        amount: money_string(row.try_get("approved_total")?),
+                        count: row.try_get("approved_count")?,
+                    })
+                })
+                .collect::<Result<_, AppError>>()?,
+        },
+        approval_rate: approval_rate(
+            decided.try_get("approved_count")?,
+            decided.try_get("declined_count")?,
+        ),
+        approval_rate_prev: approval_rate(
+            decided.try_get("prev_approved_count")?,
+            decided.try_get("prev_declined_count")?,
+        ),
+        median_hours_to_approve: median.map(|hours| format!("{:.1}", hours.round_dp(1))),
+        period_from,
+        period_to: today,
+    })
+}
+
 fn parse_sales_work_cursor(value: &str) -> Result<(DateTime<Utc>, String), AppError> {
     let (timestamp, id) = value
         .rsplit_once('~')
@@ -1317,6 +1588,8 @@ pub async fn create_sales_work(
         terms: validate_draft_terms(request.terms.as_deref())?,
         customer_reference: validate_draft_reference(request.customer_reference.as_deref())?,
     };
+    let title = super::document_appearance::normalized_title(request.title.as_deref())?;
+    let appearance = super::document_appearance::normalized_appearance(request.appearance.clone())?;
     let payload_hash = hash_payload(&serde_json::to_value(&request).unwrap_or_default());
     let mut tx = pool.begin().await?;
     // Serialize same-key retries so the second one replays instead of
@@ -1378,10 +1651,11 @@ pub async fn create_sales_work(
             break candidate;
         }
     };
-    sqlx::query("INSERT INTO sales_work_items (id,work_number,kind,status,party_id,memo,warranty_policy_id,created_by_user_id,idempotency_key,payload_hash,valid_until,terms,customer_reference) VALUES ($1,$2,$3,'draft',$4,$5,$6,$7,$8,$9,$10,$11,$12)")
+    sqlx::query("INSERT INTO sales_work_items (id,work_number,kind,status,party_id,memo,warranty_policy_id,created_by_user_id,idempotency_key,payload_hash,valid_until,terms,customer_reference,title,appearance) VALUES ($1,$2,$3,'draft',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)")
         .bind(&id).bind(&work_number).bind(&kind).bind(&request.party_id).bind(&memo)
         .bind(&request.warranty_policy_id).bind(actor_id).bind(request.idempotency_key.trim()).bind(&payload_hash)
         .bind(offer.valid_until).bind(&offer.terms).bind(&offer.customer_reference)
+        .bind(&title).bind(appearance.as_ref().map(sqlx::types::Json))
         .execute(&mut *tx).await?;
     replace_lines(&mut tx, &id, &lines).await?;
     audit(
@@ -1420,6 +1694,16 @@ pub async fn update_sales_work(
         .as_ref()
         .map(|value| validate_draft_reference(value.as_deref()))
         .transpose()?;
+    let title = request
+        .title
+        .as_ref()
+        .map(|value| super::document_appearance::normalized_title(value.as_deref()))
+        .transpose()?;
+    let appearance = request
+        .appearance
+        .clone()
+        .map(super::document_appearance::normalized_appearance)
+        .transpose()?;
     let mut tx = pool.begin().await?;
     let row = sqlx::query("SELECT status,version FROM sales_work_items WHERE id=$1 FOR UPDATE")
         .bind(id)
@@ -1451,6 +1735,8 @@ pub async fn update_sales_work(
             valid_until=CASE WHEN $6 THEN $7 ELSE valid_until END,
             terms=CASE WHEN $8 THEN $9 ELSE terms END,
             customer_reference=CASE WHEN $10 THEN $11 ELSE customer_reference END,
+            title=CASE WHEN $12 THEN $13 ELSE title END,
+            appearance=CASE WHEN $14 THEN $15 ELSE appearance END,
             version=version+1,updated_at=now() WHERE id=$1",
     )
     .bind(id)
@@ -1464,6 +1750,10 @@ pub async fn update_sales_work(
     .bind(terms.clone().flatten())
     .bind(customer_reference.is_some())
     .bind(customer_reference.clone().flatten())
+    .bind(title.is_some())
+    .bind(title.clone().flatten())
+    .bind(appearance.is_some())
+    .bind(appearance.clone().flatten().map(sqlx::types::Json))
     .execute(&mut *tx)
     .await?;
     audit(
@@ -1678,7 +1968,7 @@ pub(crate) async fn accept_frozen_quote_tx(
             "Some items are no longer available. Approving does not reserve stock.",
         ));
     }
-    let changed = sqlx::query("UPDATE sales_work_items SET kind='sales_order',status='accepted',accepted_by_user_id=$2,accepted_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp() WHERE id=$1 AND version=$3 AND kind='quotation' AND status='issued' AND quote_revision_id=$4 AND EXISTS(SELECT 1 FROM quote_revisions qr WHERE qr.id=$4 AND qr.state='pending' AND qr.expires_at>clock_timestamp())")
+    let changed = sqlx::query("UPDATE sales_work_items SET kind='sales_order',status='accepted',accepted_by_user_id=$2,accepted_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp() WHERE id=$1 AND version=$3 AND kind='quotation' AND status='issued' AND quote_revision_id=$4 AND EXISTS(SELECT 1 FROM quote_revisions qr WHERE qr.id=$4 AND qr.state='pending' AND qr.expires_at>clock_timestamp()) AND NOT EXISTS(SELECT 1 FROM quote_revision_expiries x WHERE x.revision_id=$4)")
         .bind(id).bind(actor_id).bind(expected_version).bind(revision_id).execute(&mut **tx).await?.rows_affected();
     if changed != 1 {
         return Err(AppError::conflict(
@@ -2067,6 +2357,24 @@ pub async fn fulfill_sales_work_authorized(
         false,
         Some(id),
     )
+    .await?;
+    // Title and look (0136): what the accepted quote froze, else the order's
+    // own, else the shop default; captured before the sale's snapshot seals.
+    sqlx::query(
+        "INSERT INTO document_issue_appearances (document_id, title, appearance)
+         SELECT $1, look.title, look.appearance
+         FROM (SELECT COALESCE(qr.public_snapshot->>'title', swi.title) AS title,
+                      COALESCE(qr.public_snapshot->'appearance', swi.appearance,
+                               s.document_appearance_default) AS appearance
+               FROM sales_work_items swi CROSS JOIN shop_settings s
+               LEFT JOIN quote_revisions qr
+                 ON qr.id = swi.quote_revision_id AND qr.state = 'accepted'
+               WHERE swi.id = $2 AND s.id = 1) look
+         WHERE look.title IS NOT NULL OR look.appearance IS NOT NULL",
+    )
+    .bind(&document_id)
+    .bind(id)
+    .execute(&mut *tx)
     .await?;
     let fulfillment_id = new_id();
     // The fulfillment link commits atomically with the posted sale; insert
@@ -2502,6 +2810,12 @@ async fn load_sales_work(pool: &PgPool, id: &str) -> Result<SalesWorkView, AppEr
             .map(|day| day.format("%Y-%m-%d").to_string()),
         terms: header.try_get("terms")?,
         customer_reference: header.try_get("customer_reference")?,
+        title: header.try_get("title")?,
+        appearance: header
+            .try_get::<Option<serde_json::Value>, _>("appearance")?
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| AppError::internal())?,
         total: money_string(total),
         keep_preview,
         refresh_preview,

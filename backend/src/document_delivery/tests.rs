@@ -66,6 +66,11 @@ pub(super) fn fixture() -> RenderSnapshot {
         transaction_date_source: None,
         issuer_presentation: None,
         service: Vec::new(),
+        title: None,
+        appearance: None,
+        prepared_by: None,
+        headline: None,
+        meta: Vec::new(),
     }
 }
 pub(super) fn selection() -> ArtifactSelection {

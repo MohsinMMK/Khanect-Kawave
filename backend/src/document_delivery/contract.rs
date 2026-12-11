@@ -104,6 +104,24 @@ pub struct RenderSnapshot {
     /// and guests. Empty keeps historical JSON/input hashes unchanged.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub service: Vec<DisplayFact>,
+    /// Frozen title and look (0136). A snapshot with a look renders with
+    /// template version 2; without one, exactly as version 1. None keeps
+    /// historical JSON/input hashes unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<crate::domain::document_appearance::DocumentAppearance>,
+    /// Who signs a quote for the shop (version 2 quotes only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepared_by: Option<String>,
+    /// Version 2 lead line: `value` is the frozen total, `label` the shop
+    /// date text after it (`due 9 Jan 2027`, `valid until 17 Dec 2026`),
+    /// empty when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headline: Option<DisplayFact>,
+    /// Version 2 meta rows (number, issued, due or valid until).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meta: Vec<DisplayFact>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DisplayFact {
@@ -121,6 +139,13 @@ pub struct RenderLine {
     /// None keeps historical JSON/input hashes unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discount: Option<String>,
+}
+
+/// `2027-01-09` as `9 Jan 2027`; any other text is returned unchanged.
+pub fn display_day(day: &str) -> String {
+    chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
+        .map(|date| date.format("%-d %b %Y").to_string())
+        .unwrap_or_else(|_| day.to_owned())
 }
 
 pub fn safe_id(value: &str) -> bool {
@@ -175,6 +200,15 @@ impl RenderSnapshot {
         if let Some(presentation) = &self.issuer_presentation {
             presentation.validate().map_err(DeliveryError::Validation)?;
         }
+        if self
+            .appearance
+            .as_ref()
+            .is_some_and(|look| look.validate().is_err())
+            || (self.appearance.is_none()
+                && (self.prepared_by.is_some() || self.headline.is_some() || !self.meta.is_empty()))
+        {
+            return Err(DeliveryError::Validation("snapshot look"));
+        }
         let bytes =
             serde_json::to_vec(self).map_err(|_| DeliveryError::Validation("snapshot encoding"))?;
         if bytes.len() > 2_000_000 {
@@ -192,10 +226,19 @@ pub struct ArtifactSelection {
 }
 impl ArtifactSelection {
     pub fn validate(&self) -> DeliveryResult<()> {
-        if self.template_version != 1 {
+        if !matches!(self.template_version, 1 | 2) {
             return Err(DeliveryError::Validation("unsupported template version"));
         }
         Ok(())
+    }
+
+    /// The template version is the snapshot's, never the caller's: 2 for a
+    /// snapshot with a frozen look (0136), otherwise 1.
+    pub fn for_snapshot(&self, snapshot: &RenderSnapshot) -> Self {
+        Self {
+            template_version: if snapshot.appearance.is_some() { 2 } else { 1 },
+            ..self.clone()
+        }
     }
 }
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]

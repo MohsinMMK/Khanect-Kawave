@@ -316,8 +316,55 @@ async fn dispatch_report(
         "audit" if include_books => audit_report(conn, filter, cursor).await,
         "audit" => Err(AppError::forbidden()),
         "stock_age" => stock_age_report(conn, filter, include_books, cursor).await,
+        "sales_vs_collected_monthly" | "payment_mix" | "daily_sales_series" => {
+            figure_report(conn, kind, filter, cursor).await
+        }
         _ => Err(AppError::validation("This report does not exist.")),
     }
+}
+
+/// Dashboard figures (lane BE-A): every point at once, no cursor. Rows and
+/// their definitions are in `sales_figures`.
+async fn figure_report(
+    conn: &mut PgConnection,
+    kind: &str,
+    filter: &OperationalReportFilter,
+    cursor: Option<&KeyCursor>,
+) -> Result<OperationalReport, AppError> {
+    use super::sales_figures;
+    if cursor.is_some() {
+        return Err(AppError::validation(
+            "This report shows every point at once. Refresh the report.",
+        ));
+    }
+    let (rows, definition) = match kind {
+        "sales_vs_collected_monthly" => (
+            sales_figures::sales_vs_collected_monthly(conn, filter.to_date).await?,
+            "Twelve shop months ending with the month of the end date (today when none). Sales is the total of posted sales dated in the month, cancelled sales left out. Collected is money received by shop date: payments taken at the sale and customer receipts in cash, card or bank transfer, never on-account amounts, deposits, store credit or trade-ins.",
+        ),
+        "payment_mix" => (
+            sales_figures::payment_mix(conn, filter.from_date, filter.to_date).await?,
+            "Money received in the period (this month so far when no dates are given) by method: payments taken at the sale and customer receipts, cancelled documents left out. Share is the method's percent of the whole.",
+        ),
+        _ => (
+            sales_figures::daily_sales_series(conn, filter.to_date).await?,
+            "Fourteen shop days ending on the end date (today when none): the total and number of posted sales each day, cancelled sales left out.",
+        ),
+    };
+    Ok(OperationalReport {
+        kind: kind.into(),
+        definition: definition.into(),
+        availability: if rows.is_empty() {
+            "empty"
+        } else {
+            "available"
+        }
+        .into(),
+        unavailable_fields: Vec::new(),
+        filters: applied(filter),
+        rows,
+        next_cursor: None,
+    })
 }
 
 /// Keep v1 opaque cursors and real recorded timestamps. Resolve their immutable
