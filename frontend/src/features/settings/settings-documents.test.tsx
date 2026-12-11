@@ -275,6 +275,77 @@ describe("DocumentSettingsSection", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
   })
 
+  it("hides the document look on a server without appearance_default", async () => {
+    stubFetch(() => json(settings))
+    await setup()
+    expect(screen.queryByRole("radiogroup", { name: "Layout" })).toBeNull()
+    expect(documentSettingsDraft(settings).appearance_default).toBeNull()
+    expect(
+      documentSettingsPatch(
+        {
+          ...documentSettingsDraft(settings),
+          appearance_default: {
+            layout: "split",
+            accent: "#2a6fdb",
+            spacing: "tight",
+            show_logo: true,
+            show_line_details: true,
+            show_discount: true,
+            show_terms: true,
+          },
+        },
+        settings,
+        7
+      )
+    ).toEqual({ expected_version: 7 })
+  })
+
+  it("edits and saves the shop's default document look when the server keeps one", async () => {
+    const look = {
+      layout: "classic",
+      accent: "#171717",
+      spacing: "roomy",
+      show_logo: true,
+      show_line_details: true,
+      show_discount: true,
+      show_terms: true,
+    }
+    const withLook = { ...settings, appearance_default: look } as ShopSettings
+    const calls = stubFetch(
+      ({ body }) => json({ ...withLook, ...body, configuration_version: 8 }),
+      () => withLook
+    )
+    // The spacing control measures its chosen segment; jsdom has no observer.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    const { user } = await setup(true, withLook)
+    const layout = screen.getByRole("radiogroup", { name: "Layout" })
+    expect(within(layout).getByRole("radio", { name: "Classic" })).toBeChecked()
+    await user.click(within(layout).getByRole("radio", { name: "Ledger" }))
+    await user.click(screen.getByRole("radio", { name: "Blue" }))
+    await user.click(screen.getByRole("button", { name: "Tight" }))
+    await user.click(screen.getByRole("button", { name: "Discount" }))
+    expect(screen.getByText("1 unsaved change")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0]?.body).toEqual({
+      expected_version: 7,
+      appearance_default: {
+        ...look,
+        layout: "ledger",
+        accent: "#2a6fdb",
+        spacing: "tight",
+        show_discount: false,
+      },
+    })
+  })
+
   it("discards every unsaved change at once, then saves the default style and paper chosen in Look", async () => {
     const calls = stubFetch(({ body }) =>
       json({ ...settings, ...body, configuration_version: 8 })
