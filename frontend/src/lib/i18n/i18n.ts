@@ -12,7 +12,6 @@ import { consoleAr, consoleEn } from "./messages/console"
 import type { consolePagesEn } from "./messages/console-pages-en"
 import { homeAr, homeEn } from "./messages/home"
 import { onboardingAr, onboardingEn } from "./messages/onboarding"
-import { permissionsAr, permissionsEn } from "./messages/permissions"
 import { settingsAr, settingsEn } from "./messages/settings"
 import type { settingsPagesEn } from "./messages/settings-pages-en"
 import { shellAr, shellEn } from "./messages/shell"
@@ -32,7 +31,6 @@ const CORE_MESSAGES = {
     ...shellEn,
     ...settingsEn,
     ...stepUpEn,
-    ...permissionsEn,
     ...homeEn,
     ...onboardingEn,
     ...consoleEn,
@@ -41,7 +39,6 @@ const CORE_MESSAGES = {
     ...shellAr,
     ...settingsAr,
     ...stepUpAr,
-    ...permissionsAr,
     ...homeAr,
     ...onboardingAr,
     ...consoleAr,

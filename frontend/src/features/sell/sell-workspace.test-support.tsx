@@ -254,23 +254,88 @@ export function cartPane() {
   return screen.getByRole("region", { name: "Cart" })
 }
 
-/**
- * The review's Back in the cart's bar. The items beside the cart are inert
- * through review, so a browser hides their own Back; jsdom does not.
- */
-export function reviewBack() {
-  return within(cartPane()).getByRole("button", { name: "Back" })
+/** The checkout page: its bill on the left, one question on the right. */
+export function checkoutPage() {
+  return screen.getByRole("region", { name: "Checkout" })
 }
 
-// The cart closes and the sale page takes focus on the next frame; wait for
-// it so the next interaction does not lose focus to that move.
-export async function continueToPayment(user: User) {
+/** The checkout's Back: the previous question, or the cart from the first. */
+export function reviewBack() {
+  return within(checkoutPage()).getByRole("button", { name: "Back" })
+}
+
+/** Presses Back until the cart is shown again. */
+export async function backToCart(user: User) {
+  for (let presses = 0; presses < 4; presses++) {
+    if (screen.queryByRole("region", { name: "Checkout" }) === null) break
+    await user.click(reviewBack())
+  }
+  await screen.findByRole("region", { name: "New sale" })
+}
+
+/** Waits for the checkout's next question or its settled summary. */
+async function findCheckoutQuestion() {
+  return waitFor(() => {
+    const page = checkoutPage()
+    const question = within(page).queryByRole("heading", {
+      name: /^(Who is it for|How are they paying|Ready to complete|Nothing to pay|How much cash|Take the|Put it on)/,
+    })
+    expect(question).not.toBeNull()
+    return question as HTMLElement
+  })
+}
+
+/** Answers Customer with the chosen row, else Walk-in customer. */
+async function answerCustomer(user: User) {
+  const page = checkoutPage()
+  if (!within(page).queryByRole("heading", { name: "Who is it for?" })) return
+  const list = within(page).getByRole("list", { name: "Customers" })
+  const chosen = within(list).queryAllByRole("button", { pressed: true })[0]
+  await user.click(
+    chosen ?? within(list).getByRole("button", { name: "Walk-in customer" })
+  )
+  await waitFor(() =>
+    expect(
+      within(checkoutPage()).queryByRole("heading", { name: "Who is it for?" })
+    ).toBeNull()
+  )
+}
+
+/** Opens the checkout's payment methods, wherever the sale is now. */
+export async function openPaymentQuestion(user: User) {
+  const page = checkoutPage()
+  const other = within(page).queryByRole("button", { name: "Pay another way" })
+  if (other) await user.click(other)
+}
+
+/** Taps a payment method's row, as named on the Payment question. */
+export async function tapPaymentRow(user: User, name: string | RegExp) {
+  const list = await screen.findByRole("list", { name: "Payment methods" })
+  await user.click(
+    within(list).getByRole("button", {
+      name: typeof name === "string" ? new RegExp(`^${name}`) : name,
+    })
+  )
+}
+
+/**
+ * Continues from the cart and answers the checkout's Customer and Payment
+ * questions (the chosen customer, else Walk-in; `method` by its name), so the
+ * sale lands on Amount. It stops early when nothing is left to pay.
+ */
+export async function continueToPayment(user: User, method = "Cash") {
   await showCart(user)
   // Continue waits for the cart's last save, as it does for a seller.
   const next = screen.getByRole("button", { name: "Continue to payment" })
   await waitFor(() => expect(next).toBeEnabled())
   await user.click(next)
+  await findSalePage("Checkout")
+  await findCheckoutQuestion()
   await waitFor(() => expect(document.body).not.toHaveFocus())
+  await answerCustomer(user)
+  const question = await findCheckoutQuestion()
+  if (!question.textContent?.startsWith("How are they paying")) return
+  await tapPaymentRow(user, method)
 }
 
 // Chooses an accessory in Find an accessory's list by its item code, which
@@ -295,14 +360,64 @@ export async function changeAccessory(user: User) {
 }
 
 export async function openMoreDetails(user: User) {
-  const trigger = screen.getByRole("button", { name: "More details" })
+  const trigger = screen.getByRole("button", { name: /^More details/ })
   if (trigger.getAttribute("aria-expanded") !== "true")
     await user.click(trigger)
 }
 
+/** The bill's More details row, whatever summary it carries. */
+export function moreDetailsButton() {
+  return screen.getByRole("button", { name: /^More details/ })
+}
+
+/** Chooses how the rest is paid, from Amount or Payment, ending on Amount. */
 export async function choosePaymentMethod(user: User, name: string) {
-  await user.click(screen.getByRole("combobox", { name: "Payment method" }))
-  await user.click(await screen.findByRole("option", { name }))
+  await openPaymentQuestion(user)
+  await tapPaymentRow(user, name)
+}
+
+/**
+ * Takes one part of a split: chooses the method, sets its amount and adds it.
+ * Starts from Amount or Payment; leaves the sale on Payment for the rest.
+ */
+export async function addSplitPayment(
+  user: User,
+  method: string,
+  amount: string,
+  cashGiven?: string
+) {
+  await openPaymentQuestion(user)
+  const split = screen.queryByRole("button", { name: "Split between payments" })
+  if (split) await user.click(split)
+  await tapPaymentRow(user, method)
+  const field = await screen.findByLabelText("Amount paid")
+  await user.clear(field)
+  await user.type(field, amount)
+  if (cashGiven)
+    await user.click(
+      within(screen.getByRole("group", { name: "Quick cash" })).getByRole(
+        "button",
+        { name: `QAR ${cashGiven}` }
+      )
+    )
+  await user.click(screen.getByRole("button", { name: "Add payment" }))
+}
+
+/** Chooses a customer at the checkout by its row; the bill reopens the question. */
+export async function chooseCheckoutCustomer(user: User, name: string) {
+  if (
+    !within(checkoutPage()).queryByRole("heading", { name: "Who is it for?" })
+  )
+    await user.click(
+      within(screen.getByRole("region", { name: "Bill" })).getByRole("button", {
+        name: /^Customer/,
+      })
+    )
+  const list = await screen.findByRole("list", { name: "Customers" })
+  await user.click(
+    // A customer's picture may lead its name with initials.
+    within(list).getByRole("button", { name: new RegExp(name) })
+  )
 }
 
 export async function removePaymentIfApplied(user: User, name: string) {
@@ -314,7 +429,7 @@ export async function removePaymentIfApplied(user: User, name: string) {
 
 /**
  * The sale's page frame on the Sell page, by its title: "New sale",
- * "Review sale", "Sale complete" or "Held sales".
+ * "Checkout", "Sale complete" or "Held sales".
  */
 export function salePage(name: string | RegExp) {
   return screen.getByRole("region", { name })

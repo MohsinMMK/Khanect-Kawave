@@ -23,6 +23,7 @@ import {
 } from "./money-workspace-test-support"
 import {
   chooseService,
+  continueToPayment,
   layOutSale,
   restoreSaleLayout,
 } from "@/features/sell/sell-workspace.test-support"
@@ -249,12 +250,9 @@ describe("cashier cash attribution to the shop till", () => {
     await waitFor(() => expect(fee).toHaveValue("150.00"))
     await user.click(fee)
     await user.keyboard("{Enter}")
-    await user.click(
-      screen.getByRole("button", { name: "Continue to payment" })
-    )
-    expect(screen.getByRole("combobox", { name: "Till" })).toHaveTextContent(
-      `Till opened ${formatShop(ownerTill.opened_at)}`
-    )
+    await continueToPayment(user)
+    // The one open till is used without asking.
+    expect(screen.queryByRole("combobox", { name: "Till" })).toBeNull()
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Complete sale" })

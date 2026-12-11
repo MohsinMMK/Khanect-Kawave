@@ -8,7 +8,6 @@ import { MANUAL_DISCOUNT_REPLACEMENT_DENIED_MESSAGE } from "./sale-payments"
 import {
   continueToPayment,
   json,
-  openMoreDetails,
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
   sellVariantList,
@@ -162,7 +161,7 @@ describe("Sell till rules", () => {
     const user = userEvent.setup()
     await typeImei(user)
     await continueToPayment(user)
-    await openMoreDetails(user)
+    await user.click(screen.getByRole("button", { name: /^Discount\s*Add/ }))
     // The promotion preview may still be loading when payment opens.
     expect(
       await screen.findByText(
@@ -184,7 +183,7 @@ describe("Sell till rules", () => {
     const user = userEvent.setup()
     await typeImei(user)
     await continueToPayment(user)
-    await openMoreDetails(user)
+    await user.click(screen.getByRole("button", { name: /^Discount\s*Add/ }))
     const discount = screen.getByLabelText("Manual discount")
     await user.clear(discount)
     await user.type(discount, "5")

@@ -14,7 +14,7 @@ import {
 } from "@/features/sell/sale-workspace-provider"
 import { OnboardingHost } from "@/components/onboarding/onboarding-host"
 import "@/components/mobile-section-dock.css"
-import { lazy, Suspense, useRef, type ReactNode } from "react"
+import { lazy, Suspense, useRef, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useRouterState } from "@tanstack/react-router"
 import { useTheme } from "@/components/theme-provider"
@@ -163,6 +163,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const job = user ? jobOf(user) : undefined
   // A job with one page has no search, sale or alerts.
   const onePage = Boolean(onlyPage(job))
+  // The checkout takes the whole page, so the side menu folds to its icons.
+  const [checkoutShown, setCheckoutShown] = useState(false)
   useLiveOrders(
     user && (features.table_service || features.rooms) && job !== "housekeeping"
       ? `${user.current_business?.business_id}:${user.id}:${user.business_context?.context_key}`
@@ -216,7 +218,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           </main>
         </div>
       ) : user ? (
-        <SaleWorkspaceProvider separateMount disabled={onePage}>
+        <SaleWorkspaceProvider
+          separateMount
+          disabled={onePage}
+          onCheckoutChange={setCheckoutShown}
+        >
           <RecordPeekProvider>
             <SkipLink />
             <AppFrame
@@ -241,7 +247,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               insetVariant={hasMobileDock ? "mobile-dock" : "default"}
               insetOverflow={hasMobilePageHeader ? "clip" : "hidden"}
               mainRef={pageRef}
-              panelHidden={fullPage}
+              panelHidden={fullPage || (pathname === "/sell" && checkoutShown)}
               mainClassName={
                 fullPage
                   ? "p-0 sm:p-0 xl:p-0"

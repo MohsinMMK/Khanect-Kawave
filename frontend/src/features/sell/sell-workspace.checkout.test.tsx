@@ -4,15 +4,22 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 import { keys } from "@/lib/query-keys"
 import {
+  addSplitPayment,
+  checkoutPage,
+  chooseCheckoutCustomer,
   choosePaymentMethod,
   continueToPayment,
+  moreDetailsButton,
   deferred,
+  findSalePage,
   json,
   openMoreDetails,
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
   sellVariantList,
   findPageScan,
+  openPaymentQuestion,
+  tapPaymentRow,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -135,8 +142,10 @@ async function a3Payment(user: ReturnType<typeof userEvent.setup>) {
   await scanA3Item(user)
   await continueToPayment(user)
   await waitFor(() =>
-    expect(screen.getByLabelText("Amount paid")).toHaveValue("42.35")
+    expect(screen.getByRole("button", { name: "Complete sale" })).toBeEnabled()
   )
+  // Cash is paid in full, so no amount is asked.
+  expect(screen.queryByLabelText("Amount paid")).toBeNull()
 }
 
 describe("Sell simplified checkout", () => {
@@ -150,20 +159,12 @@ describe("Sell simplified checkout", () => {
     const { commands, fetchMock, queryClient } = a3Fixture()
     const user = userEvent.setup()
     await a3Payment(user)
-    expect(
-      screen.getByRole("button", { name: "More details" })
-    ).toHaveAttribute("aria-expanded", "false")
-    expect(
-      screen.getByText("Today (shop time) · September")
-    ).toBeInTheDocument()
-    // Payment and the live check share one step.
-    const review = screen.getByRole("region", {
-      name: "Check before saving",
-    })
-    expect(within(review).getByText("Today (shop time)")).toBeInTheDocument()
-    expect(within(review).queryByText(/server default/)).toBeNull()
-    expect(within(review).getByText("Accounting period")).toBeInTheDocument()
-    expect(within(review).getByText("September")).toBeInTheDocument()
+    // The bill's More details row carries the date and the period.
+    expect(moreDetailsButton()).toHaveAttribute("aria-expanded", "false")
+    expect(moreDetailsButton()).toHaveAccessibleName(
+      /^More details\s*Today \(shop time\) · September$/
+    )
+    expect(screen.queryByText(/server default/)).toBeNull()
 
     const originalFetch = fetchMock.getMockImplementation()!
     const replacement = {
@@ -207,9 +208,7 @@ describe("Sell simplified checkout", () => {
         screen.getByRole("button", { name: "Complete sale" })
       ).toBeDisabled()
     )
-    expect(
-      screen.getByRole("button", { name: "More details" })
-    ).toHaveAttribute("aria-expanded", "true")
+    expect(moreDetailsButton()).toHaveAttribute("aria-expanded", "true")
     expect(
       screen.getByText(/Chosen accounting period: September\./)
     ).toBeInTheDocument()
@@ -278,15 +277,18 @@ describe("Sell simplified checkout", () => {
         screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
-    expect(
-      screen.getByText("Today (shop time) · September")
-    ).toBeInTheDocument()
+    expect(moreDetailsButton()).toHaveAccessibleName(
+      /^More details\s*Today \(shop time\) · September$/
+    )
     expect(
       screen.queryByRole("combobox", { name: "Accounting period" })
     ).not.toBeInTheDocument()
-    expect(screen.getByLabelText("Amount paid")).toHaveValue("42.35")
+    // Cash is paid in full: the amount is not asked.
+    expect(screen.queryByLabelText("Amount paid")).toBeNull()
     await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Review sale" })).toHaveFocus()
+      expect(
+        screen.getByRole("heading", { name: "How much cash did they give?" })
+      ).toHaveFocus()
     )
     expect(screen.queryByText("Server truth")).not.toBeInTheDocument()
     expect(screen.queryByText(/Idempotency/)).not.toBeInTheDocument()
@@ -320,14 +322,14 @@ describe("Sell simplified checkout", () => {
     const sheets = [screen.getByRole("region", { name: "Sale complete" })]
     expect(sheets[0]).toContainElement(title)
     await waitFor(() => expect(title).toHaveFocus())
-    expect(within(sheets[0]!).getByText("SI-42 is saved")).toBeInTheDocument()
+    expect(within(sheets[0]!).getByText("SI-42")).toBeInTheDocument()
     // Only a café order with server-given facts shows an order number.
     expect(within(sheets[0]!).queryByText("Order")).toBeNull()
     const newSale = within(sheets[0]!).getByRole("button", {
       name: "New sale",
     })
     const receipt = within(sheets[0]!).getByRole("link", {
-      name: "View receipt",
+      name: "See the invoice",
     })
     expect(newSale).toHaveClass("bg-primary")
     expect(receipt).not.toHaveClass("bg-primary")
@@ -345,33 +347,29 @@ describe("Sell simplified checkout", () => {
     expect(screen.queryByRole("dialog")).toBeNull()
   })
 
-  it("keeps the items in sight but out of reach through Review and Sale complete when wide", async () => {
-    // The harness's sale takes the window's 1024 px: the cart sits beside.
+  it("replaces the sale page through Checkout and Sale complete", async () => {
     a3Fixture()
     const user = userEvent.setup()
     await a3Payment(user)
-    const items = screen.getByRole("group", {
-      name: "Add sale items",
-      hidden: true,
-    })
-    const sale = items.closest<HTMLElement>('[data-slot="sell-sale"]')!
-    expect(sale).toHaveAttribute("data-cart-beside")
-    expect(items).toHaveAttribute("inert")
-    expect(items).toBeDisabled()
-    expect(sale).toContainElement(screen.getByLabelText("Amount paid"))
-    expect(items).not.toContainElement(screen.getByLabelText("Amount paid"))
+    // The items and the cart are gone, so nothing in them can be changed.
+    expect(screen.queryByRole("region", { name: "New sale" })).toBeNull()
+    expect(
+      screen.queryByRole("group", { name: "Add sale items", hidden: true })
+    ).toBeNull()
+    expect(
+      within(checkoutPage()).getByLabelText("Cash given")
+    ).toBeInTheDocument()
 
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Complete sale" })
-      ).toBeEnabled()
-    )
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
     await screen.findByRole("heading", { name: "Sale complete" })
-    const saved = screen.getByText("SI-42 is saved")
-    expect(sale).toContainElement(saved)
-    expect(items).not.toContainElement(saved)
-    expect(items).toHaveAttribute("inert")
+    expect(screen.queryByRole("region", { name: "New sale" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Checkout" })).toBeNull()
+    expect(
+      within(screen.getByRole("region", { name: "Sale complete" })).getByText(
+        "SI-42"
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText("Cash given")).toBeNull()
     expect(screen.queryByLabelText("Amount paid")).toBeNull()
   })
 
@@ -407,13 +405,16 @@ describe("Sell simplified checkout", () => {
     const { fetchMock } = a3Fixture()
     const user = userEvent.setup()
     await a3Payment(user)
+    await user.click(
+      within(screen.getByRole("region", { name: "Bill" })).getByRole("button", {
+        name: /^Customer/,
+      })
+    )
     await user.type(
-      screen.getByRole("combobox", { name: "Customer" }),
+      await screen.findByRole("textbox", { name: "Find a customer" }),
       "Zed Mobile"
     )
-    await user.click(
-      await screen.findByRole("option", { name: "Add customer “Zed Mobile”" })
-    )
+    await user.click(screen.getByRole("button", { name: "New customer" }))
     const create = await screen.findByRole("dialog", { name: "Add customer" })
     expect(within(create).getByRole("textbox", { name: /name/i })).toHaveValue(
       "Zed Mobile"
@@ -422,9 +423,12 @@ describe("Sell simplified checkout", () => {
       within(create).getByRole("button", { name: "Save and select" })
     )
     await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: "Customer" })).toHaveValue(
-        "Zed Mobile"
-      )
+      expect(
+        within(screen.getByRole("region", { name: "Bill" })).getByRole(
+          "button",
+          { name: /^Customer\s*Zed Mobile/ }
+        )
+      ).toBeInTheDocument()
     )
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/parties",
@@ -447,8 +451,7 @@ describe("Sell simplified checkout", () => {
     )
     const user = userEvent.setup()
     await a3Payment(user)
-    await user.click(screen.getByRole("combobox", { name: "Customer" }))
-    await user.click(await screen.findByRole("option", { name: "Aisha" }))
+    await chooseCheckoutCustomer(user, "Aisha")
     expect(
       await screen.findByText("Loading customer balance…")
     ).toBeInTheDocument()
@@ -472,17 +475,22 @@ describe("Sell simplified checkout", () => {
     const { commands } = a3Fixture()
     const user = userEvent.setup()
     await a3Payment(user)
-    for (const note of [10, 50, 100, 200, 500]) {
-      await user.click(screen.getByRole("button", { name: `QAR ${note}` }))
-      expect(screen.getByLabelText("Cash handed over")).toHaveValue(
-        `${note}.00`
-      )
+    const quick = within(screen.getByRole("group", { name: "Quick cash" }))
+    await user.click(quick.getByRole("button", { name: "Exact" }))
+    expect(screen.getByLabelText("Cash given")).toHaveValue("42.35")
+    for (const note of [50, 100, 500]) {
+      await user.click(quick.getByRole("button", { name: `QAR ${note}` }))
+      expect(screen.getByLabelText("Cash given")).toHaveValue(`${note}`)
     }
-    await user.click(screen.getByRole("button", { name: "QAR 10" }))
-    expect(screen.getByText(/Still needed ·/)).toHaveTextContent("QAR 32.35")
-    expect(screen.getByRole("button", { name: "Complete sale" })).toBeDisabled()
-    await user.click(screen.getByRole("button", { name: "QAR 100" }))
-    expect(screen.getByText(/Change ·/)).toHaveTextContent("QAR 57.65")
+    await user.clear(screen.getByLabelText("Cash given"))
+    await user.type(screen.getByLabelText("Cash given"), "10")
+    const result = screen
+      .getByText("Still needed")
+      .closest("#sell-cash-received-result")
+    expect(result).toHaveTextContent("QAR 32.35")
+    await user.click(quick.getByRole("button", { name: "QAR 100" }))
+    expect(result).toHaveTextContent("Change to give")
+    expect(result).toHaveTextContent("QAR 57.65")
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Complete sale" })
@@ -496,12 +504,15 @@ describe("Sell simplified checkout", () => {
   })
 
   it("adds/removes split payments, prefills the new balance and removes only the selected same-method payment", async () => {
-    a3Fixture()
+    const { commands } = a3Fixture()
     const user = userEvent.setup()
     await a3Payment(user)
-    await user.clear(screen.getByLabelText("Amount paid"))
-    await user.type(screen.getByLabelText("Amount paid"), "10")
-    await user.click(screen.getByRole("button", { name: "Add payment" }))
+    await addSplitPayment(user, "Cash", "10")
+    // The rest is asked next; the first part is not lost.
+    await screen.findByRole("heading", {
+      name: "How are they paying the rest?",
+    })
+    await choosePaymentMethod(user, "Cash")
     expect(
       screen.getByRole("button", { name: /^Remove Cash payment/ })
     ).toBeEnabled()
@@ -509,6 +520,7 @@ describe("Sell simplified checkout", () => {
     await user.clear(screen.getByLabelText("Amount paid"))
     await user.type(screen.getByLabelText("Amount paid"), "5")
     await user.click(screen.getByRole("button", { name: "Add payment" }))
+    await choosePaymentMethod(user, "Cash")
     expect(
       screen.getAllByRole("button", { name: /^Remove Cash payment/ })
     ).toHaveLength(2)
@@ -522,13 +534,17 @@ describe("Sell simplified checkout", () => {
     await choosePaymentMethod(user, "Card terminal")
     expect(screen.getByLabelText("Amount paid")).toHaveValue("37.35")
     await user.type(screen.getByLabelText("Terminal reference"), "CARD-1")
-    await user.click(screen.getByRole("button", { name: "Add payment" }))
-    expect(screen.getByLabelText("Amount paid")).toHaveValue("0.00")
-    await user.click(
-      screen.getByRole("button", { name: /^Remove Cash payment/ })
-    )
-    expect(screen.getByLabelText("Amount paid")).toHaveValue("5.00")
-    expect(screen.getByLabelText("Terminal reference")).toHaveValue("CARD-1")
+    await user.click(screen.getByRole("button", { name: "Complete sale" }))
+    await screen.findByRole("heading", { name: "Sale complete" })
+    // One card payment for the rest, one cash payment for the part kept.
+    expect(commands[0].settlements).toEqual([
+      { method: "cash", amount: "5.00", cash_session_id: null },
+      {
+        method: "card_terminal",
+        amount: "37.35",
+        terminal_reference: "CARD-1",
+      },
+    ])
   })
 
   it("requires an attached customer before reviewing an on-account sale", async () => {
@@ -536,9 +552,19 @@ describe("Sell simplified checkout", () => {
     const user = userEvent.setup()
     await a3Payment(user)
     await choosePaymentMethod(user, "On account")
-    expect(screen.getByRole("button", { name: "Complete sale" })).toBeDisabled()
-    await user.click(screen.getByRole("combobox", { name: "Customer" }))
-    await user.click(await screen.findByRole("option", { name: "Aisha" }))
+    // No customer yet: the checkout asks for one and cannot complete.
+    await screen.findByRole("heading", { name: "Who is it for?" })
+    expect(
+      screen.getByText("An on-account sale needs a customer.")
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Complete sale" })).toBeNull()
+    await user.click(
+      within(screen.getByRole("list", { name: "Customers" })).getByRole(
+        "button",
+        { name: /Aisha/ }
+      )
+    )
+    await screen.findByRole("heading", { name: "Put it on their account" })
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Complete sale" })
@@ -555,10 +581,8 @@ describe("Sell simplified checkout", () => {
       screen.getByRole("combobox", { name: "Accounting period" })
     )
     await user.click(await screen.findByRole("option", { name: "September" }))
-    await user.click(screen.getByRole("button", { name: "More details" }))
-    expect(
-      screen.getByRole("button", { name: "More details" })
-    ).toHaveAttribute("aria-expanded", "false")
+    await user.click(moreDetailsButton())
+    expect(moreDetailsButton()).toHaveAttribute("aria-expanded", "false")
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Complete sale" })
@@ -588,32 +612,32 @@ describe("Sell simplified checkout", () => {
         screen.getByRole("button", { name: "Complete sale" })
       ).toBeDisabled()
     )
-    expect(
-      screen.getByRole("button", { name: "More details" })
-    ).toHaveAttribute("aria-expanded", "true")
+    expect(moreDetailsButton()).toHaveAttribute("aria-expanded", "true")
     expect(
       screen.getByText(/The chosen accounting period is no longer open/)
     ).toBeInTheDocument()
     expect(
-      screen.getByText("Choose an open period under More details to continue.")
+      screen.getByText("Choose an open period under More details on the bill.")
     ).toBeInTheDocument()
   })
 
-  it("opens More details on a credit-limit rejection so the owner can give a reason", async () => {
+  it("asks the owner for a reason on a credit-limit rejection", async () => {
     const { commands, fetchMock } = a3Fixture(undefined, "owner")
     const user = userEvent.setup()
     await a3Payment(user)
     await choosePaymentMethod(user, "On account")
-    await user.click(screen.getByRole("combobox", { name: "Customer" }))
-    await user.click(await screen.findByRole("option", { name: "Aisha" }))
+    await user.click(
+      within(screen.getByRole("list", { name: "Customers" })).getByRole(
+        "button",
+        { name: /Aisha/ }
+      )
+    )
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
-    expect(
-      screen.getByRole("button", { name: "More details" })
-    ).toHaveAttribute("aria-expanded", "false")
+    expect(moreDetailsButton()).toHaveAttribute("aria-expanded", "false")
     const originalFetch = fetchMock.getMockImplementation()!
     fetchMock.mockImplementation(async (input, init) => {
       if (input.endsWith("/api/sales") && init?.method === "POST") {
@@ -634,22 +658,26 @@ describe("Sell simplified checkout", () => {
     })
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
     await screen.findByText("Give a reason for going over the credit limit.")
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "More details" })
-      ).toHaveAttribute("aria-expanded", "true")
-    )
-    expect(screen.getByLabelText("Reason for extra credit")).toBeVisible()
+    // The reason is asked right on the question, not behind More details.
+    expect(
+      await screen.findByLabelText("Reason for extra credit")
+    ).toBeVisible()
+    expect(moreDetailsButton()).toHaveAttribute("aria-expanded", "false")
   })
 
   it("keeps applied payments removable when a discount brings the sale total to zero", async () => {
     a3Fixture()
     const user = userEvent.setup()
     await a3Payment(user)
-    await user.click(screen.getByRole("button", { name: "Add payment" }))
-    await openMoreDetails(user)
+    await addSplitPayment(user, "Cash", "10")
+    await user.click(screen.getByRole("button", { name: /^Discount\s*Add/ }))
     await user.clear(screen.getByLabelText("Manual discount"))
     await user.type(screen.getByLabelText("Manual discount"), "42.35")
+    // The payment taken is more than is now owed, so it cannot complete.
+    await screen.findByRole("heading", { name: "Paid too much" })
+    expect(checkoutPage()).toHaveTextContent(
+      /The payments are .* more than the total/
+    )
     expect(screen.getByRole("button", { name: "Complete sale" })).toBeDisabled()
     await user.click(
       screen.getByRole("button", { name: /^Remove Cash payment/ })
@@ -659,7 +687,34 @@ describe("Sell simplified checkout", () => {
         screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
+    expect(
+      screen.getByRole("heading", { name: "Nothing to pay" })
+    ).toBeInTheDocument()
     expect(screen.queryByLabelText("Amount paid")).not.toBeInTheDocument()
+  })
+
+  it("says why a part payment waits, and keeps its amount when the method changes", async () => {
+    a3Fixture()
+    const user = userEvent.setup()
+    await a3Payment(user)
+    await openPaymentQuestion(user)
+    await user.click(
+      screen.getByRole("button", { name: "Split between payments" })
+    )
+    await tapPaymentRow(user, "Card")
+    const field = await screen.findByLabelText("Amount paid")
+    await user.clear(field)
+    await user.type(field, "10")
+    const add = screen.getByRole("button", { name: "Add payment" })
+    expect(add).toBeDisabled()
+    expect(add).toHaveAccessibleDescription(
+      "Enter the terminal reference to add this payment."
+    )
+    await user.click(screen.getByRole("button", { name: "Pay another way" }))
+    await screen.findByRole("heading", { name: /paying 10\b/ })
+    await tapPaymentRow(user, "Cash")
+    expect(await screen.findByLabelText("Amount paid")).toHaveValue("10")
+    expect(screen.getByRole("button", { name: "Add payment" })).toBeEnabled()
   })
 
   it("drives payment, customer, discount, help and completion from the keyboard", async () => {
@@ -668,14 +723,20 @@ describe("Sell simplified checkout", () => {
     await scanA3Item(user)
     const scanner = await findPageScan()
     fireEvent.keyDown(scanner, { code: "KeyP", altKey: true })
-    expect(screen.queryByText("Amount due")).not.toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Checkout" })).toBeNull()
     fireEvent.keyDown(window, { code: "Enter", altKey: true })
     expect(commands).toHaveLength(0)
     fireEvent.keyDown(window, { code: "KeyP", altKey: true })
-    await screen.findByText("Amount due")
+    await findSalePage("Checkout")
+    await screen.findByRole("heading", { name: "Who is it for?" })
+    // Completing waits for the amount question.
+    fireEvent.keyDown(window, { code: "Enter", altKey: true })
+    expect(commands).toHaveLength(0)
     fireEvent.keyDown(window, { code: "KeyC", altKey: true })
     await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: "Customer" })).toHaveFocus()
+      expect(
+        screen.getByRole("textbox", { name: "Find a customer" })
+      ).toHaveFocus()
     )
     fireEvent.keyDown(window, { code: "KeyD", altKey: true })
     await waitFor(() =>
@@ -701,11 +762,9 @@ describe("Sell simplified checkout", () => {
     await waitFor(() =>
       expect(screen.getByLabelText("Manual discount")).toHaveFocus()
     )
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Complete sale" })
-      ).toBeEnabled()
-    )
+    // Answer Customer and Payment; Alt+Enter then completes the amount.
+    await user.click(screen.getByRole("button", { name: "Walk-in customer" }))
+    await user.click(await screen.findByRole("button", { name: /^Cash/ }))
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Complete sale" })

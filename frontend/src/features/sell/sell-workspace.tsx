@@ -15,10 +15,10 @@ import {
 } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
-  CheckmarkCircle02Icon,
-  Invoice01Icon,
+  Delete02Icon,
   KeyboardIcon,
   PauseIcon,
+  PrinterIcon,
   ShoppingCart01Icon,
 } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -41,7 +41,13 @@ import {
 import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
-import { addMoney, moneyEqual, subMoney, zeroMoney } from "@/lib/money"
+import {
+  addMoney,
+  moneyEqual,
+  moneyPositive,
+  subMoney,
+  zeroMoney,
+} from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { useShop } from "@/lib/business-type"
 import { settingsQueryOptions } from "@/lib/settings-query"
@@ -114,7 +120,11 @@ import { sessionRuntime } from "@/lib/session-runtime"
 import { heldCartContent, resumeHeldCart } from "./held-cart-content"
 import type { SellOrderLink } from "./sell-page-slot"
 import { tableTitle } from "./kitchen-note"
-import { printKitchenTickets } from "./kitchen-ticket"
+import {
+  kitchenTicketChanges,
+  printKitchenTicket,
+  printKitchenTickets,
+} from "./kitchen-ticket"
 import { useHeldCart, heldCartConflict } from "./use-held-cart"
 import { useHeldCartPages } from "./use-held-cart-pages"
 import { type SaleEntry, type SaleEntryKind } from "./sale-entry"
@@ -122,6 +132,7 @@ import { useSaleDetails } from "./use-sale-details"
 import { useSaleOrder } from "./use-sale-order"
 import { useSalePayment } from "./use-sale-payment"
 import { useScanDraft } from "./use-scan-draft"
+import type { SellHold } from "./sale-hold"
 import { SellCartBar } from "./sell-cart-bar"
 import { SellSaleAlerts } from "./sell-sale-alerts"
 import { useSellItemTab } from "./use-sell-item-tab"
@@ -130,8 +141,13 @@ import { useSellCards } from "./use-sell-cards"
 import { useSaleChoices } from "./use-sale-choices"
 import { useSaleAmounts } from "./use-sale-amounts"
 import { useMoreDetails } from "./use-more-details"
-import { SellReviewStep } from "./sell-review-step"
 import { SellCartPane } from "./sell-cart-pane"
+import { SellCheckout } from "./sell-checkout"
+import { SellOrderOptions } from "./sell-order-options"
+import type { SellOrderTitle } from "./sell-cart-header"
+import { cartHeaderSubtitle, cartHeaderTitle } from "./sell-cart-title"
+import { checkoutFirstStage } from "./checkout-steps"
+import { useCheckoutStage } from "./use-checkout-stage"
 import { SellItemForms } from "./sell-item-forms"
 import { SellItemsPane } from "./sell-items-pane"
 import { useCartLineFacts } from "./use-cart-line-facts"
@@ -156,6 +172,7 @@ export function SellWorkspace({
   onStartTable,
   onGuardChange,
   onCartChange,
+  onCheckoutChange,
 }: {
   /** Whether the Sell page shows; the draft is kept while it does not. */
   open: boolean
@@ -173,6 +190,8 @@ export function SellWorkspace({
   onGuardChange?: (guarded: boolean) => void
   /** Whether the cart holds anything, for a page that would close the sale. */
   onCartChange?: (filled: boolean) => void
+  /** Whether the checkout fills the page, so the side menu can fold. */
+  onCheckoutChange?: (shown: boolean) => void
 }) {
   const { user } = useAuth()
   // Changing a saved price follows the per-person permission; supplier
@@ -216,13 +235,15 @@ export function SellWorkspace({
     (pending: boolean) => setCartEditPending(pending),
     []
   )
+  // 0 is the cart; 1 is the checkout, which asks one question at a time.
   const [checkoutStep, setCheckoutStep] = useState(0)
-  // Review and Sale complete live in the cart, so it shows through them.
-  const cartShown =
-    checkoutStep !== 0 || Boolean(postedSale) || (cartOpen ?? wide)
+  const checkout = useCheckoutStage()
+  const [discountOpen, setDiscountOpen] = useState(false)
+  const inCheckout = checkoutStep === 1 || Boolean(postedSale)
+  const cartShown = cartOpen ?? wide
   // A narrow screen's open cart gets its own band: Items, then "Cart"
   // (owner direction, 11 Dec 2026).
-  const cartBand = !wide && cartShown && checkoutStep === 0 && !postedSale
+  const cartBand = !wide && cartShown && !inCheckout
   // The narrow cart's two buttons replace each other: the one that comes
   // takes the keyboard from the one that left.
   const cartSwitch = useRef<HTMLButtonElement>(null)
@@ -236,7 +257,7 @@ export function SellWorkspace({
     switchPressed.current = true
     setCartOpen(next)
   }
-  const previousSheetView = useRef<number | "posted">(0)
+  const previousSheetView = useRef("cart")
   // The form staff opened to enter an item by hand, or null when the page
   // shows its section (keys, cards, or a form when the shop has neither).
   const [entry, setEntry] = useState<SaleEntry | null>(null)
@@ -382,7 +403,6 @@ export function SellWorkspace({
     setMemo,
     creditOverrideReason,
     setCreditOverrideReason,
-    creditReasonRequested,
     setCreditReasonRequested,
   } = saleDetails
   const scanDraft = useScanDraft()
@@ -427,6 +447,11 @@ export function SellWorkspace({
       (checkoutStep >= 1 || lines.some((line) => line.kind === "device")),
   })
   useEffect(() => onCartChange?.(cartFilled), [cartFilled, onCartChange])
+  const checkoutShown = open && inCheckout
+  useEffect(() => {
+    onCheckoutChange?.(checkoutShown)
+    return () => onCheckoutChange?.(false)
+  }, [checkoutShown, onCheckoutChange])
   const cards = useSellCards({
     variants,
     lines,
@@ -503,10 +528,11 @@ export function SellWorkspace({
     showAddons(null)
   }
 
-  async function changeCustomer(nextPartyId: string) {
+  /** Resolves to whether the sale now has this customer. */
+  async function changeCustomer(nextPartyId: string): Promise<boolean> {
     if (cartEditPending) {
       toast.error("Wait for the cart change to save before changing customer")
-      return
+      return false
     }
     const sequence = customerChangeSequence.current + 1
     customerChangeSequence.current = sequence
@@ -515,22 +541,24 @@ export function SellWorkspace({
     if (!lines.length) {
       setPartyId(nextPartyId)
       setPendingPartyId(null)
-      return
+      return true
     }
     try {
       const repriced = await repriceLinesForCustomer(lines, nextPartyId)
-      if (customerChangeSequence.current !== sequence) return
+      if (customerChangeSequence.current !== sequence) return false
       setPartyId(nextPartyId)
       setLines(repriced)
       setPendingPartyId(null)
+      return true
     } catch (error) {
-      if (customerChangeSequence.current !== sequence) return
+      if (customerChangeSequence.current !== sequence) return false
       setPendingPartyId(null)
       toast.error(
         error instanceof ApiRequestError
           ? error.message
           : "Could not refresh customer pricing"
       )
+      return false
     }
   }
 
@@ -562,24 +590,6 @@ export function SellWorkspace({
     appliedCustomerRequest.current = customerRequest.id
     applyCustomerRequest(customerRequest.partyId)
   }, [customerRequest])
-
-  // The posted result replaces the review on the same page, so it moves
-  // focus to the title like a step change.
-  const sheetView = postedSale ? "posted" : checkoutStep
-  useEffect(() => {
-    if (!open || previousSheetView.current === sheetView) return
-    previousSheetView.current = sheetView
-    const frame = window.requestAnimationFrame(() => {
-      const page = document.querySelector<HTMLElement>(
-        '[data-slot="sell-page"]'
-      )
-      page
-        ?.querySelector<HTMLElement>('[data-slot="workspace-title"]')
-        ?.focus({ preventScroll: true })
-      page?.scrollIntoView?.({ block: "start" })
-    })
-    return () => window.cancelAnimationFrame(frame)
-  }, [open, sheetView])
 
   const amounts = useSaleAmounts({
     lines,
@@ -661,6 +671,8 @@ export function SellWorkspace({
       void transactionDate.refresh()
       setPostedSale(document)
       onCompleted()
+      // The Sale complete page says it; someone on another page is told.
+      if (!open) toast.success(`Invoice ${document.doc_number} saved.`)
       // Table service: the sale sent the kitchen what it did not have yet
       // (0121). A failed read only skips the print; the kitchen screen has it.
       if (tableService)
@@ -940,16 +952,7 @@ export function SellWorkspace({
     transactionDate,
     checkoutStep,
     memo,
-    warrantyId,
-    discount,
-    discountError,
-    discountReasonShown,
-    manualDiscountReason,
-    creditOverrideReason,
-    creditReasonRequested,
-    user,
   })
-  const { setMoreDetailsOpen } = moreDetails
   const loading =
     periods.isPending ||
     parties.isPending ||
@@ -967,6 +970,7 @@ export function SellWorkspace({
     checkoutStep,
   })
   const {
+    remainingBalance,
     nextAmount,
     nextSettlement,
     pendingPayment,
@@ -974,7 +978,35 @@ export function SellWorkspace({
     postingSettlement,
   } = paymentDraft
   const tenderTotal = settlementsDraftTotal(postingSettlement, true)
-  const zeroNet = draftNet !== null && moneyEqual(draftNet, zeroMoney())
+  const cartReady = Boolean(lines.length > 0 && draftGross)
+  // Nothing is left to pay: a discount covers it, or the payments do.
+  const settled = remainingBalance !== null && !moneyPositive(remainingBalance)
+
+  // Each of the checkout's questions, and its result, takes focus as it
+  // comes; so does the sale when Back returns to it.
+  const sheetView = postedSale
+    ? "posted"
+    : checkoutStep === 1
+      ? settled && checkout.stage !== "customer"
+        ? "settled"
+        : checkout.stage
+      : "cart"
+  useEffect(() => {
+    if (!open || previousSheetView.current === sheetView) return
+    previousSheetView.current = sheetView
+    const frame = window.requestAnimationFrame(() => {
+      const page = document.querySelector<HTMLElement>(
+        '[data-slot="sell-page"]'
+      )
+      const heading =
+        page?.querySelector<HTMLElement>('[data-slot="checkout-question"]') ??
+        page?.querySelector<HTMLElement>('[data-slot="workspace-title"]')
+      heading?.focus({ preventScroll: true })
+      page?.scrollIntoView?.({ block: "start" })
+      if (page) page.scrollTop = 0
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [open, sheetView])
   const hasOnAccount = Boolean(postingSettlement.on_account.trim())
   const cashTillNeedsSelection =
     Boolean(postingSettlement.cash.trim()) && resumedTillNeedsSelection
@@ -1022,6 +1054,9 @@ export function SellWorkspace({
     hasOnAccount,
     partyId,
     paymentReady: paymentForReview !== null,
+    paymentMethod,
+    terminalReference: settlement.terminal_reference,
+    stillToPay: !settled,
     checkingTotal: promotionPreview.isPending || !cartSettled,
   })
   const selectedTill = cash.data?.find(
@@ -1093,16 +1128,34 @@ export function SellWorkspace({
     setCashReceived("")
     submitSale({ tender, periodLabel, heldCartLink })
   }
-  function focusPaymentField(id: string) {
+  function startCheckout() {
+    if (checkoutStep === 1) return
+    checkout.enter(
+      checkoutFirstStage({
+        customerChosen: Boolean(pendingPartyId ?? partyId),
+        tableService,
+      })
+    )
     setCheckoutStep(1)
-    // The discount sits behind More details.
-    if (id === "discount") setMoreDetailsOpen(true)
-    setShortcutFocus(id)
+  }
+  function leaveQuestion() {
+    // With nothing left to pay, the amount stands in for the payment.
+    const shown =
+      settled && checkout.stage !== "customer" ? "payment" : checkout.stage
+    const before = checkout.before(shown)
+    if (before) checkout.goTo(before)
+    else setCheckoutStep(0)
+  }
+  function openDiscount() {
+    setDiscountOpen(true)
+    setShortcutFocus("discount")
   }
   useEffect(() => {
     if (!shortcutFocus || checkoutStep !== 1 || !open) return
     const frame = window.requestAnimationFrame(() => {
-      document.getElementById(shortcutFocus)?.focus({ preventScroll: true })
+      const field = document.getElementById(shortcutFocus)
+      field?.focus({ preventScroll: true })
+      field?.scrollIntoView?.({ block: "nearest" })
       setShortcutFocus(null)
     })
     return () => window.cancelAnimationFrame(frame)
@@ -1111,16 +1164,25 @@ export function SellWorkspace({
     region: saleRegionRef,
     enabled: open && !loading && !postedSale && !checkoutPending,
     onPay: () => {
-      if (canComplete && lines.length > 0 && draftGross) setCheckoutStep(1)
+      if (canComplete && cartReady) startCheckout()
     },
     onComplete: () => {
-      if (checkoutStep === 1 && canPost) void completeSale()
+      const ready =
+        checkoutStep === 1 &&
+        checkout.stage !== "customer" &&
+        (settled || checkout.stage === "amount")
+      if (ready && canPost) void completeSale()
     },
     onCustomer: () => {
-      if (canComplete) focusPaymentField("sell-customer")
+      if (!canComplete || !cartReady) return
+      startCheckout()
+      checkout.goTo("customer")
+      setShortcutFocus("sell-customer")
     },
     onDiscount: () => {
-      if (canComplete) focusPaymentField("discount")
+      if (!canComplete || !cartReady) return
+      startCheckout()
+      openDiscount()
     },
     onHold: () => {
       if (!heldListOpen && lines.length) void holdSale()
@@ -1191,19 +1253,9 @@ export function SellWorkspace({
     )
   }
 
-  const cartReady = Boolean(lines.length > 0 && draftGross)
-  // Off the cart step, the items beside it are shown but cannot be changed.
-  const itemsLocked = checkoutStep !== 0 || Boolean(postedSale)
-  const checkoutTitle = postedSale
-    ? "Sale complete"
-    : checkoutStep === 1
-      ? "Review sale"
-      : "New sale"
-  const checkoutIcon = postedSale
-    ? CheckmarkCircle02Icon
-    : checkoutStep === 1
-      ? Invoice01Icon
-      : ShoppingCart01Icon
+  const tablesLocked = held.pending || resumePending
+  // The sale is on its way out, so its items cannot be changed.
+  const itemsLocked = inCheckout
 
   function currentHeldContent(
     tender: SettlementDraft = settlement,
@@ -1217,7 +1269,12 @@ export function SellWorkspace({
       manualDiscountReason,
       warrantyId,
       settlement: tender,
-      ...(includeNext && checkoutStep === 1
+      // Only a payment the seller is looking at on Amount; a question not
+      // yet answered saves nothing, so a resumed sale asks it again.
+      ...(includeNext &&
+      checkoutStep === 1 &&
+      checkout.stage === "amount" &&
+      !settled
         ? { plannedMethod: paymentMethod, plannedAmount: nextAmount }
         : {}),
       orderType,
@@ -1542,73 +1599,270 @@ export function SellWorkspace({
         {resumeConfirmation}
       </>
     )
+  // A customer no longer in the list still shows as one.
+  const customerName =
+    customerOptions.find((customer) => customer.value === partyId)?.label ??
+    (partyId ? "Customer" : undefined)
+  const changeCustomerNow = (next: string) => void changeCustomer(next)
+  const titleParts = {
+    tableService,
+    orderType,
+    tableLabel,
+    channelName: saleChannel?.name,
+    customerName,
+  }
+  const orderTitle: SellOrderTitle = {
+    title: cartHeaderTitle(titleParts),
+    subtitle:
+      staySummary ??
+      cartHeaderSubtitle({
+        ...titleParts,
+        guests: saleOrder.guests,
+        orderNumber: held.active?.order_number ?? null,
+        itemCount: lines.length,
+        titleIsCustomer: !tableService,
+      }),
+    options: (
+      <SellOrderOptions
+        saleOrder={saleOrder}
+        tablesLocked={tablesLocked}
+        channelsOffered={channelsOffered}
+        saleChannel={saleChannel}
+        switchChannel={switchChannel}
+        openTableOrders={openTableOrders}
+        onTablesOpen={() => void heldPages.refetch()}
+        partyId={partyId}
+        pendingPartyId={pendingPartyId}
+        onChangeCustomer={changeCustomerNow}
+        parties={parties.data ?? []}
+        canAddCustomer={can(user, "party_write")}
+        checkoutPending={checkoutPending}
+      />
+    ),
+    optionsDisabled: checkoutPending || (tableService && tablesLocked),
+  }
+  const hold: SellHold = {
+    held,
+    resumePending,
+    salePosting,
+    checkoutPending,
+    tableService,
+    onHold: () => void holdSale(),
+  }
+  const saleAlerts = (
+    <SellSaleAlerts
+      promotionReviewRequired={promotionReviewRequired}
+      promotionRefreshing={promotionPreview.isFetching}
+      promotionReady={Boolean(promotionPreview.data?.token)}
+      onReviewPromotion={() => setPromotionReviewRequired(false)}
+      initialReplacementFor={initialReplacementFor}
+      exchangeReturn={exchangeReturn}
+      saleTotal={lines.length && !postedSale ? draftNet : null}
+      held={held}
+      heldPostingConflict={heldPostingConflict}
+      resumeError={resumeError}
+      resumedReview={Boolean(held.active && checkoutStep === 1 && !postedSale)}
+      checkoutPending={checkoutPending}
+      onReload={requestResume}
+    />
+  )
+  const reprintTicket = () =>
+    void printKitchenTicket({
+      changes: kitchenTicketChanges([], saleOrder.kitchenSent),
+      tableLabel,
+      orderType,
+      title: "Kitchen · reprint",
+      customerName,
+    })
+  const dialogs = (
+    <>
+      <SellShortcutsDialog
+        open={shortcutsOpen}
+        onOpenChange={setShortcutsOpen}
+        tableService={tableService}
+        canComplete={canComplete}
+      />
+      <SellDiscardDialog
+        open={discardOpen}
+        onOpenChange={setDiscardOpen}
+        pending={checkoutPending}
+        onDiscard={() => {
+          setDiscardOpen(false)
+          if (
+            salePosting.isRetained() ||
+            held.isRetained() ||
+            resumeInFlight.current
+          )
+            return
+          onStartAnother()
+        }}
+      />
+    </>
+  )
+  if (inCheckout)
+    return (
+      <>
+        {resumeConfirmation}
+        <SellCheckout
+          open={open}
+          frameRef={attachSaleRegion}
+          stage={checkout.stage}
+          settled={settled}
+          onStage={checkout.goTo}
+          onBack={leaveQuestion}
+          actions={[
+            ...(saleOrder.kitchenSent.length
+              ? [
+                  {
+                    label: "Reprint ticket",
+                    icon: PrinterIcon,
+                    onSelect: reprintTicket,
+                  },
+                ]
+              : []),
+            {
+              label: "Keyboard shortcuts",
+              icon: KeyboardIcon,
+              onSelect: () => setShortcutsOpen(true),
+            },
+            {
+              label: "Discard",
+              icon: Delete02Icon,
+              destructive: true,
+              disabled: checkoutPending,
+              onSelect: () => setDiscardOpen(true),
+            },
+          ]}
+          alerts={saleAlerts}
+          bill={{
+            orderTitle,
+            lines,
+            facts,
+            images: variantImages,
+            amounts,
+            saleOrder,
+            saleDetails,
+            canOverridePrice,
+            discountOpen,
+            onOpenDiscount: openDiscount,
+            customerId: partyId,
+            customerName,
+            warrantyOptions:
+              features.warranties && warrantyOptions.length
+                ? warrantyOptions
+                : null,
+            moreDetails,
+            transactionDate,
+            periodId,
+            periodUnavailable,
+            onPeriodChange: (value) => {
+              markPeriodTouched()
+              setReviewPeriodLabel(undefined)
+              setPeriodId(value)
+            },
+            openPeriodOptions,
+            reviewPeriodLabel,
+            appliedPayments,
+            pending: checkoutPending,
+          }}
+          hold={hold}
+          salePosting={salePosting}
+          postingErrorShown={!promotionReviewRequired && !heldPostingConflict}
+          salePayment={salePayment}
+          paymentDraft={paymentDraft}
+          settlement={settlement}
+          onSettlementChange={(next) => {
+            if (next.cash_session_id !== settlement.cash_session_id)
+              markTillTouched()
+            setSettlement(next)
+          }}
+          hasOnAccount={hasOnAccount}
+          sessions={cash.data ?? []}
+          savedTillMissing={savedTillUnavailable && cashTillSelectionMissing}
+          requireTillSelection={
+            resumedTillNeedsSelection && Boolean(postingSettlement.cash.trim())
+          }
+          onRemovePayment={removePayment}
+          onAddPayment={applyNextPayment}
+          onComplete={() => void completeSale()}
+          canPost={canPost}
+          blockedReason={reviewBlockedReason}
+          confirmLine={lineEdits.confirmLine}
+          onCustomer={changeCustomer}
+          pendingPartyId={pendingPartyId}
+          parties={parties.data ?? []}
+          canAddCustomer={can(user, "party_write")}
+          creditReason={
+            user?.role === "owner" &&
+            (saleDetails.creditReasonRequested || creditOverrideReason.trim())
+              ? {
+                  value: creditOverrideReason,
+                  onChange: saleDetails.setCreditOverrideReason,
+                }
+              : null
+          }
+          postedSale={postedSale}
+          changeDue={changeDue}
+          onStartAnother={onStartAnother}
+        />
+        {dialogs}
+      </>
+    )
   return (
     <>
       {resumeConfirmation}
       <SellPageSurface
         open={open}
-        title={cartBand ? "Cart" : checkoutTitle}
-        label={checkoutTitle}
+        title={cartBand ? "Cart" : "New sale"}
+        label="New sale"
         onItems={cartBand ? () => switchCart(false) : undefined}
         itemsRef={cartSwitch}
-        description={postedSale?.doc_number}
-        icon={checkoutIcon}
-        moreActions={
-          postedSale
-            ? []
-            : [
-                {
-                  label: "Keyboard shortcuts",
-                  icon: KeyboardIcon,
-                  onSelect: () => setShortcutsOpen(true),
-                },
-              ]
-        }
+        icon={ShoppingCart01Icon}
+        moreActions={[
+          {
+            label: "Keyboard shortcuts",
+            icon: KeyboardIcon,
+            onSelect: () => setShortcutsOpen(true),
+          },
+        ]}
         actions={
-          postedSale ? undefined : (
-            <>
-              {/* Waiting held sales stay in sight for the cashier. */}
-              {checkoutStep === 0 ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={
-                    checkoutPending ||
-                    held.pending ||
-                    held.uncertain ||
-                    resumePending
-                  }
-                  onClick={() => setHeldListOpen(true)}
-                >
-                  {tableService ? "Orders" : "Held"}
-                  {heldCount !== undefined
-                    ? ` (${heldCount}${heldPages.hasNextPage ? "+" : ""})`
-                    : ""}
-                </Button>
-              ) : null}
-              {/* Opens and closes the cart; Review and Sale complete keep
-                  it open, so it shows on the sale's first step only. */}
-              {checkoutStep === 0 ? (
-                <Toggle
-                  ref={cartSwitch}
-                  variant="outline"
-                  size="sm"
-                  pressed={cartShown}
-                  onPressedChange={switchCart}
-                  aria-label={`Cart ${lines.length} ${lines.length === 1 ? "item" : "items"}`}
-                >
-                  <HugeiconsIcon
-                    icon={ShoppingCart01Icon}
-                    data-icon="inline-start"
-                  />
-                  {/* The space makes the visible text "Cart 0", part of
-                      the spoken name, as the gap alone does not. */}
-                  Cart <Badge variant="secondary">{lines.length}</Badge>
-                </Toggle>
-              ) : null}
-            </>
-          )
+          <>
+            {/* Waiting held sales stay in sight for the cashier. */}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={
+                checkoutPending ||
+                held.pending ||
+                held.uncertain ||
+                resumePending
+              }
+              onClick={() => setHeldListOpen(true)}
+            >
+              {tableService ? "Orders" : "Held"}
+              {heldCount !== undefined
+                ? ` (${heldCount}${heldPages.hasNextPage ? "+" : ""})`
+                : ""}
+            </Button>
+            {/* Opens and closes the cart. */}
+            <Toggle
+              ref={cartSwitch}
+              variant="outline"
+              size="sm"
+              pressed={cartShown}
+              onPressedChange={switchCart}
+              aria-label={`Cart ${lines.length} ${lines.length === 1 ? "item" : "items"}`}
+            >
+              <HugeiconsIcon
+                icon={ShoppingCart01Icon}
+                data-icon="inline-start"
+              />
+              {/* The space makes the visible text "Cart 0", part of
+                  the spoken name, as the gap alone does not. */}
+              Cart <Badge variant="secondary">{lines.length}</Badge>
+            </Toggle>
+          </>
         }
         body="fill"
         pending={checkoutPending}
@@ -1618,25 +1872,7 @@ export function SellWorkspace({
           wide={wide}
           cartShown={cartShown}
           itemsKey={JSON.stringify(catalogView)}
-          top={
-            <SellSaleAlerts
-              promotionReviewRequired={promotionReviewRequired}
-              promotionRefreshing={promotionPreview.isFetching}
-              promotionReady={Boolean(promotionPreview.data?.token)}
-              onReviewPromotion={() => setPromotionReviewRequired(false)}
-              initialReplacementFor={initialReplacementFor}
-              exchangeReturn={exchangeReturn}
-              saleTotal={lines.length && !postedSale ? draftNet : null}
-              held={held}
-              heldPostingConflict={heldPostingConflict}
-              resumeError={resumeError}
-              resumedReview={Boolean(
-                held.active && checkoutStep === 1 && !postedSale
-              )}
-              checkoutPending={checkoutPending}
-              onReload={requestResume}
-            />
-          }
+          top={saleAlerts}
           items={
             <SellItemsPane
               itemTab={itemTab}
@@ -1655,7 +1891,7 @@ export function SellWorkspace({
               quickKeys={quickKeys}
               addonPanels={addonPanels}
               acceptScannedIdentifier={acceptScannedIdentifier}
-              shown={checkoutStep === 0 || wide}
+              shown
               disabled={held.pending || held.uncertain || resumePending}
               onOpenEntry={openEntry}
               deviceIdentity={features.device_identity}
@@ -1701,36 +1937,15 @@ export function SellWorkspace({
           cart={
             <SellCartPane
               saleOrder={saleOrder}
-              checkoutStep={checkoutStep}
-              tablesLocked={held.pending || resumePending}
-              channelsOffered={channelsOffered}
-              saleChannel={saleChannel}
-              switchChannel={switchChannel}
-              openTableOrders={openTableOrders}
-              onTablesOpen={() => void heldPages.refetch()}
-              partyId={partyId}
-              customerName={
-                partyId
-                  ? customerOptions.find(
-                      (customer) => customer.value === partyId
-                    )?.label
-                  : undefined
-              }
-              pendingPartyId={pendingPartyId}
-              onChangeCustomer={(next) => void changeCustomer(next)}
-              parties={parties.data ?? []}
-              canAddCustomer={can(user, "party_write")}
-              orderNumber={held.active?.order_number ?? null}
+              orderTitle={orderTitle}
+              customerName={customerName}
               onDiscard={() => setDiscardOpen(true)}
               checkoutPending={checkoutPending}
               cartEditPending={cartEditPending}
               onCartEditPending={handleCartEditPending}
-              postedSale={postedSale}
-              changeDue={changeDue}
               lines={lines}
               promotionReviewRequired={promotionReviewRequired}
               lineEdits={lineEdits}
-              subtitle={staySummary}
               facts={facts}
               warranty={
                 warrantyOptions.length
@@ -1745,108 +1960,21 @@ export function SellWorkspace({
               addonItems={addonItems}
               addons={addons}
               addonPanels={addonPanels}
-              review={
-                checkoutStep === 1 && !postedSale ? (
-                  <SellReviewStep
-                    amounts={amounts}
-                    saleOrder={saleOrder}
-                    salePayment={salePayment}
-                    paymentDraft={paymentDraft}
-                    saleDetails={saleDetails}
-                    moreDetails={moreDetails}
-                    salePosting={salePosting}
-                    user={user}
-                    canOverridePrice={canOverridePrice}
-                    lines={lines}
-                    confirmLine={lineEdits.confirmLine}
-                    transactionDate={transactionDate}
-                    settlement={settlement}
-                    setSettlement={setSettlement}
-                    tenderTotal={tenderTotal}
-                    zeroNet={zeroNet}
-                    hasOnAccount={hasOnAccount}
-                    paymentReviewItems={paymentReviewItems}
-                    applyNextPayment={applyNextPayment}
-                    removePayment={removePayment}
-                    sessions={cash.data ?? []}
-                    savedTillMissing={
-                      savedTillUnavailable && cashTillSelectionMissing
-                    }
-                    requireTillSelection={
-                      resumedTillNeedsSelection &&
-                      Boolean(postingSettlement.cash.trim())
-                    }
-                    onTillChosen={markTillTouched}
-                    partyId={partyId}
-                    pendingPartyId={pendingPartyId}
-                    onCustomerChange={(next) => void changeCustomer(next)}
-                    parties={parties.data ?? []}
-                    customerOptions={customerOptions}
-                    periodId={periodId}
-                    periodUnavailable={periodUnavailable}
-                    onPeriodChange={(value) => {
-                      markPeriodTouched()
-                      setReviewPeriodLabel(undefined)
-                      setPeriodId(value)
-                    }}
-                    openPeriodOptions={openPeriodOptions}
-                    reviewPeriodLabel={reviewPeriodLabel}
-                    warrantiesOn={features.warranties}
-                    warrantyPolicies={warranties.data}
-                    checkoutPending={checkoutPending}
-                    canPost={canPost}
-                    postingErrorShown={
-                      !promotionReviewRequired && !heldPostingConflict
-                    }
-                  />
-                ) : null
-              }
             />
           }
           cartBar={
             <SellCartBar
-              lines={lines}
+              hasLines={lines.length > 0}
               draftGross={draftGross}
               cartReady={cartReady}
-              checkoutStep={checkoutStep}
-              held={held}
-              resumePending={resumePending}
-              salePosting={salePosting}
-              checkoutPending={checkoutPending}
-              tableService={tableService}
-              canPost={canPost}
+              hold={hold}
               canComplete={canComplete}
-              reviewBlockedReason={reviewBlockedReason}
-              postedSale={postedSale}
-              onHold={() => void holdSale()}
-              onStep={setCheckoutStep}
-              onComplete={() => void completeSale()}
-              onStartAnother={onStartAnother}
+              onContinue={startCheckout}
             />
           }
         />
       </SellPageSurface>
-      <SellShortcutsDialog
-        open={shortcutsOpen}
-        onOpenChange={setShortcutsOpen}
-        tableService={tableService}
-        canComplete={canComplete}
-      />
-      <SellDiscardDialog
-        open={discardOpen}
-        onOpenChange={setDiscardOpen}
-        pending={checkoutPending}
-        onDiscard={() => {
-          setDiscardOpen(false)
-          if (
-            salePosting.isRetained() ||
-            held.isRetained() ||
-            resumeInFlight.current
-          )
-            return
-          onStartAnother()
-        }}
-      />
+      {dialogs}
     </>
   )
 }

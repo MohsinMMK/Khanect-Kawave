@@ -5,6 +5,7 @@ import {
   salePaymentLabels,
   saleTillLabel,
   type SaleAppliedPayment,
+  type SalePaymentMethod,
 } from "./sale-payments"
 
 /** Why the sale cannot be completed yet, or null when it can. */
@@ -21,6 +22,9 @@ export function saleBlockedReason({
   partyId,
   paymentReady,
   checkingTotal,
+  paymentMethod,
+  terminalReference,
+  stillToPay,
 }: {
   discountError: boolean
   checkoutPending: boolean
@@ -34,17 +38,28 @@ export function saleBlockedReason({
   partyId: string
   paymentReady: boolean
   checkingTotal: boolean
+  paymentMethod: SalePaymentMethod
+  terminalReference: string
+  /** Something is left to pay, so the typed payment matters. */
+  stillToPay: boolean
 }) {
+  const payment =
+    stillToPay && paymentMethod === "card" && !terminalReference.trim()
+      ? "Enter the terminal reference to continue."
+      : stillToPay && paymentMethod === "cash"
+        ? "Check the amount and the cash given."
+        : "Check the amount paid and the card reference."
+
   return discountError
-    ? "Fix the manual discount under More details to complete the sale."
+    ? "Fix the discount on the bill to complete the sale."
     : checkoutPending
       ? "Finish the current sale action before continuing."
       : canPost
         ? null
         : !periodId || periodUnavailable
-          ? "Choose an open period under More details to continue."
+          ? "Choose an open period under More details on the bill."
           : !dateCanPost
-            ? "Check the date under More details before continuing."
+            ? "Check the date under More details on the bill."
             : refreshingTills
               ? "Refreshing open tills…"
               : cashTillSelectionMissing
@@ -52,7 +67,7 @@ export function saleBlockedReason({
                 : hasOnAccount && !partyId
                   ? "Choose a customer for the on-account payment."
                   : !paymentReady
-                    ? "Check the amount paid, cash handed over and card reference."
+                    ? payment
                     : checkingTotal
                       ? "Checking the sale total…"
                       : "Check the items and match payments to the amount due before continuing."

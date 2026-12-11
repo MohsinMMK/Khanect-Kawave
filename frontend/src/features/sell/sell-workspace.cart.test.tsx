@@ -19,7 +19,8 @@ import {
   sellVariantList,
   chooseService,
   openEntry,
-  reviewBack,
+  backToCart,
+  chooseCheckoutCustomer,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -493,12 +494,10 @@ describe("sale cart", () => {
     await openMoreDetails(user)
     await user.click(screen.getByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: "September" }))
-    const customer = screen.getByRole("combobox", { name: "Customer" })
     for (const name of ["Trade customer", "Customer A", "Customer B"]) {
-      await user.click(customer)
-      await user.click(await screen.findByRole("option", { name }))
+      await chooseCheckoutCustomer(user, name)
       await waitFor(() =>
-        expect(screen.queryByText("Refreshing customer pricing…")).toBeNull()
+        expect(screen.queryByText("Updating prices…")).toBeNull()
       )
       await waitFor(() =>
         expect(screen.getAllByText("QAR 25.00").length).toBeGreaterThan(0)
@@ -510,8 +509,7 @@ describe("sale cart", () => {
     expect(
       screen.getByText(/prices you changed or entered/)
     ).toBeInTheDocument()
-    await user.clear(screen.getByLabelText("Amount paid"))
-    await user.type(screen.getByLabelText("Amount paid"), "25")
+    await choosePaymentMethod(user, "Cash")
     expect(screen.getByRole("button", { name: "Complete sale" })).toBeDisabled()
     await user.click(
       screen.getByRole("button", { name: "Confirm Case at QAR 25.00" })
@@ -630,8 +628,6 @@ describe("sale cart", () => {
     await user.click(screen.getByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: "September" }))
     await choosePaymentMethod(user, "Card terminal")
-    await user.clear(screen.getByLabelText("Amount paid"))
-    await user.type(screen.getByLabelText("Amount paid"), "40")
     await user.type(screen.getByLabelText("Terminal reference"), "TERMINAL-1")
     await waitFor(() =>
       expect(
@@ -645,7 +641,7 @@ describe("sale cart", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Promotion changed. Check the total."
     )
-    await user.click(reviewBack())
+    await backToCart(user)
     await openCart(user, 1)
     expect(cartField("Unit price for Setup")).toBeDisabled()
     await user.click(

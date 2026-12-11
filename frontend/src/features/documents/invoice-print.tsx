@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState, type ReactElement } from "react"
 import { createPortal } from "react-dom"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Download01Icon, PrinterIcon } from "@hugeicons/core-free-icons"
@@ -45,9 +45,10 @@ type InvoicePrintPdf = {
 
 /**
  * Where the trigger sits: a page header (icon only on phones) or a sheet
- * footer beside other default-size actions (always labelled).
+ * footer beside other default-size actions (always labelled). An element
+ * brings its own look and words (the checkout's Print receipt row).
  */
-type InvoicePrintTrigger = "header" | "footer"
+type InvoicePrintTrigger = "header" | "footer" | ReactElement
 
 type InvoicePrintProps = CustomerInvoiceProps & {
   /** Adds "Download PDF" using the same template and paper. */
@@ -158,24 +159,30 @@ function InvoicePrintDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogTrigger
-          render={
-            <Button
-              type="button"
-              variant="outline"
-              size={trigger === "header" ? "header-action" : "default"}
+        {typeof trigger !== "string" ? (
+          <DialogTrigger render={trigger} />
+        ) : (
+          <DialogTrigger
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                size={trigger === "header" ? "header-action" : "default"}
+              />
+            }
+          >
+            <HugeiconsIcon
+              icon={PrinterIcon}
+              aria-hidden="true"
+              data-icon={trigger === "footer" ? "inline-start" : undefined}
             />
-          }
-        >
-          <HugeiconsIcon
-            icon={PrinterIcon}
-            aria-hidden="true"
-            data-icon={trigger === "footer" ? "inline-start" : undefined}
-          />
-          <span className={trigger === "header" ? "max-sm:sr-only" : undefined}>
-            Print / PDF
-          </span>
-        </DialogTrigger>
+            <span
+              className={trigger === "header" ? "max-sm:sr-only" : undefined}
+            >
+              Print / PDF
+            </span>
+          </DialogTrigger>
+        )}
         <DialogContent variant="print-preview" showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>Print / PDF</DialogTitle>

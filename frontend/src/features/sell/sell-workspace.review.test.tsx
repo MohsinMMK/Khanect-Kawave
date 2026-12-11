@@ -4,18 +4,17 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 import { keys } from "@/lib/query-keys"
 import {
+  addSplitPayment,
   choosePaymentMethod,
   continueToPayment,
   deferred,
   json,
-  openMoreDetails,
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
   sellVariantList,
   chooseService,
   openEntry,
   findPageScan,
-  cartPane,
 } from "./sell-workspace.test-support"
 import type { CashSessionView } from "@/lib/types"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
@@ -154,24 +153,17 @@ describe("cashier sale review", () => {
     tills = [till]
     const user = userEvent.setup()
     await addServiceAndPay(user)
+    // One open till is no choice to ask about: it is used, and no unlinked
+    // note shows.
+    expect(screen.queryByRole("combobox", { name: "Till" })).toBeNull()
+    expect(screen.queryByText(/No open till/)).toBeNull()
     await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: "Till" })).toHaveTextContent(
-        "Till opened 15 Sept 2026, 11:00"
-      )
+      expect(
+        fetchMock.mock.calls.filter(([input]) =>
+          input.endsWith("/api/cash-sessions")
+        ).length
+      ).toBeGreaterThanOrEqual(2)
     )
-    expect(
-      fetchMock.mock.calls.filter(([input]) =>
-        input.endsWith("/api/cash-sessions")
-      ).length
-    ).toBeGreaterThanOrEqual(2)
-    const tillRule = "Cash goes into the open till."
-    expect(screen.getAllByText(tillRule)).toHaveLength(1)
-    expect(
-      screen
-        .getByRole("combobox", { name: "Till" })
-        // The till row: its label, the select and its rule under it.
-        .closest('[data-slot="record-field-row"]')
-    ).toHaveTextContent(tillRule)
     tills = [
       { ...till, status: "closed" },
       {
@@ -185,9 +177,14 @@ describe("cashier sale review", () => {
       await client.invalidateQueries({ queryKey: keys.cash })
     })
     await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: "Till" })).toHaveTextContent(
-        "Till opened 15 Sept 2026, 12:30"
-      )
+      expect(
+        fetchMock.mock.calls.filter(([input]) =>
+          input.endsWith("/api/cash-sessions")
+        ).length
+      ).toBeGreaterThanOrEqual(3)
+    )
+    await waitFor(() =>
+      expect(client.isFetching({ queryKey: keys.sellCash })).toBe(0)
     )
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
     await screen.findByRole("heading", { name: "Sale complete" })
@@ -298,44 +295,33 @@ describe("cashier sale review", () => {
     renderSellWorkspace("owner")
     const user = userEvent.setup()
     await addServiceAndPay(user)
-    await openMoreDetails(user)
+    await user.click(screen.getByRole("button", { name: /^Discount\s*Add/ }))
     const discount = screen.getByLabelText("Manual discount")
     expect(discount).toHaveAttribute("inputmode", "decimal")
-    // The row carries the invalid state; its label turns red from it.
-    const row = document
-      .querySelector('label[for="discount"]')
-      ?.closest('[data-slot="record-field-row"]')
-    expect(row).not.toHaveAttribute("data-invalid")
     for (const value of ["0.00abc", "10,5", "1.234", "-1", "151"]) {
       fireEvent.change(discount, { target: { value } })
       expect(discount).toHaveAttribute("aria-invalid", "true")
-      expect(row).toHaveAttribute("data-invalid", "true")
       expect(document.getElementById("sell-discount-error")).toHaveTextContent(
         /Enter a discount/
       )
       expect(
-        screen.getByText(
-          "Fix the manual discount under More details to complete the sale."
-        )
+        screen.getByText("Fix the discount on the bill to complete the sale.")
       ).toBeInTheDocument()
       expect(
         screen.getByRole("button", { name: "Complete sale" })
       ).toBeDisabled()
-      expect(screen.queryByText("Checking total…")).toBeNull()
+      expect(screen.queryByText("Checking…")).toBeNull()
       expect(screen.queryByText("Complete the previous step")).toBeNull()
     }
     fireEvent.change(discount, { target: { value: "0" } })
-    expect(discount).toHaveAttribute("aria-invalid", "false")
-    expect(row).not.toHaveAttribute("data-invalid")
+    expect(discount).not.toHaveAttribute("aria-invalid", "true")
     expect(
-      screen.queryByText(
-        "Fix the manual discount under More details to complete the sale."
-      )
+      screen.queryByText("Fix the discount on the bill to complete the sale.")
     ).toBeNull()
     expect(screen.getByRole("button", { name: "Complete sale" })).toBeEnabled()
   })
 
-  it("shows individual split payments, till, card reference and change in live, frozen and posted review at 1280px", async () => {
+  it("shows split payments taken, the card reference and the change when the sale is complete at 1280px", async () => {
     Object.defineProperty(window, "innerWidth", {
       configurable: true,
       value: 1280,
@@ -350,36 +336,16 @@ describe("cashier sale review", () => {
     renderSellWorkspace("owner")
     const user = userEvent.setup()
     await addServiceAndPay(user)
-    fireEvent.change(screen.getByLabelText("Amount paid"), {
-      target: { value: "50" },
-    })
-    await user.click(screen.getByRole("button", { name: "QAR 100" }))
-    await user.click(screen.getByRole("button", { name: "Add payment" }))
-    fireEvent.change(screen.getByLabelText("Amount paid"), {
-      target: { value: "25" },
-    })
-    await user.click(screen.getByRole("button", { name: "Add payment" }))
+    await addSplitPayment(user, "Cash", "50", "100")
+    await addSplitPayment(user, "Cash", "25")
     await choosePaymentMethod(user, "Card terminal")
     await user.type(screen.getByLabelText("Terminal reference"), "TERM-123")
-    const review = screen.getByRole("region", {
-      name: "Check before saving",
-    })
-    const cardRow = () =>
-      within(review).getByText("Payment 3 · Card terminal").nextElementSibling
-    expect(
-      within(review).getByText("Payment 1 · Cash").nextElementSibling
-    ).toHaveTextContent("QAR 50.00 · Till opened 15 Sept 2026, 11:00")
-    expect(
-      within(review).getByText("Payment 2 · Cash").nextElementSibling
-    ).toHaveTextContent("QAR 25.00")
-    expect(cardRow()).toHaveTextContent("QAR 75.00 · TERM-123")
-    expect(
-      within(review).getByText("Change").nextElementSibling
-    ).toHaveTextContent("QAR 50.00")
-    expect(within(review).queryByText("Saved sale")).toBeNull()
-    expect(within(review).queryByText("Recorded time")).toBeNull()
+    const taken = within(screen.getByRole("list", { name: "Payments taken" }))
+    expect(taken.getAllByRole("listitem")).toHaveLength(2)
+    expect(taken.getAllByRole("listitem")[0]).toHaveTextContent("QAR 50.00")
+    expect(taken.getAllByRole("listitem")[1]).toHaveTextContent("QAR 25.00")
+    expect(screen.getByLabelText("Amount paid")).toHaveValue("75.00")
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
-    expect(cardRow()).toHaveTextContent("QAR 75.00 · TERM-123")
     expect(posts[0]?.settlements).toEqual([
       { method: "cash", amount: "75.00", cash_session_id: "till-1" },
       {
@@ -393,18 +359,17 @@ describe("cashier sale review", () => {
     })
     await user.click(await screen.findByRole("button", { name: "Try again" }))
     await screen.findByRole("heading", { name: "Sale complete" })
-    // The items beside the cart are inert, so a browser leaves their
-    // added-item note out; jsdom does not, so look in the cart.
-    const changeDue = within(cartPane()).getByRole("status")
-    expect(changeDue).toHaveTextContent("Change due QAR 50.00")
+    const changeDue = screen
+      .getAllByRole("status")
+      .find((status) => /Change to give/.test(status.textContent ?? ""))!
+    expect(changeDue).toHaveTextContent("Change to give QAR 50.00")
     expect(changeDue).toHaveAttribute("aria-atomic", "true")
-    expect(within(cartPane()).getAllByRole("status")).toHaveLength(1)
     expect(within(changeDue).getByText("QAR 50.00")).toHaveClass(
       "text-xl",
       "tabular-nums"
     )
     expect(
-      screen.getByRole("link", { name: "View receipt" })
+      screen.getByRole("link", { name: "See the invoice" })
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "New sale" })).toBeInTheDocument()
     expect(posts[1]).toEqual(posts[0])

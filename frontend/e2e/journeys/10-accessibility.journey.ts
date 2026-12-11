@@ -1,4 +1,5 @@
 import { expectAccessible, looks, useLook } from "../support/accessibility"
+import { openCheckout } from "../support/checkout"
 import { expect, test } from "../support/journey"
 import { publicPages, screens, settingsPages } from "../support/screens"
 
@@ -58,6 +59,20 @@ for (const look of looks) {
       await page.goto("/sell")
       await expect(page.getByRole("region", { name: "New sale" })).toBeVisible()
       await page.waitForLoadState("networkidle")
+      await expectAccessible(page)
+    })
+
+    test("the checkout", async ({ page }) => {
+      // Arabic labels these controls too; the sale's own words are English.
+      await page.goto("/sell")
+      const { checkout } = await openCheckout(page)
+      await expectAccessible(page)
+      await checkout
+        .getByRole("button", { name: "Walk-in customer" })
+        .last()
+        .click()
+      await expectAccessible(page)
+      await checkout.getByRole("button", { name: "Cash", exact: true }).click()
       await expectAccessible(page)
     })
 

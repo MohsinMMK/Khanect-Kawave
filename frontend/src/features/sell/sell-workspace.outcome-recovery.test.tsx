@@ -25,6 +25,8 @@ import {
   renderSellWorkspace,
   sellVariantList,
   openEntry,
+  addSplitPayment,
+  backToCart,
   reviewBack,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
@@ -141,8 +143,6 @@ describe("sale outcome recovery", () => {
     )
     await user.click(await screen.findByRole("option", { name: "September" }))
     await choosePaymentMethod(user, "Bank transfer")
-    await user.clear(screen.getByLabelText("Amount paid"))
-    await user.type(screen.getByLabelText("Amount paid"), "50")
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Complete sale" })
@@ -174,11 +174,12 @@ describe("sale outcome recovery", () => {
       expect(reviewBack()).toBeDisabled()
       await user.click(reviewBack())
       await user.keyboard("{Escape}")
+      // Back does nothing while the outcome is unknown: still the checkout.
       expect(
-        screen.getByRole("region", { name: "Review sale" })
+        screen.getByRole("region", { name: "Checkout" })
       ).toBeInTheDocument()
       expect(
-        screen.queryByRole("button", { name: "Cart actions" })
+        screen.queryByRole("region", { name: "New sale" })
       ).not.toBeInTheDocument()
       expect(
         screen.queryByRole("heading", { name: "Sale complete" })
@@ -217,7 +218,7 @@ describe("sale outcome recovery", () => {
       ).toBeInTheDocument()
       expect(commands).toHaveLength(2)
       expect(commands[1]).toEqual(commands[0])
-      expect(screen.getByText("SI-REPLAY is saved")).toBeInTheDocument()
+      expect(screen.getByText("SI-REPLAY")).toBeInTheDocument()
     }
   })
 
@@ -297,7 +298,7 @@ describe("sale outcome recovery", () => {
       screen.getByRole("button", { name: /^Remove Bank transfer payment/ })
     ).toBeEnabled()
     expect(reviewBack()).toBeEnabled()
-    await user.click(reviewBack())
+    await backToCart(user)
     await openCartLine(user, "Case")
     const price = screen.getByLabelText("Unit price for Case")
     expect(price).toBeEnabled()
@@ -331,9 +332,14 @@ describe("sale outcome recovery", () => {
       screen.getByRole("button", { name: /^Remove Bank transfer payment/ })
     ).toBeEnabled()
     await removePaymentIfApplied(user, "Bank transfer")
-    await user.clear(screen.getByLabelText("Amount paid"))
-    await user.type(screen.getByLabelText("Amount paid"), "49")
-    expect(screen.getByRole("button", { name: "Complete sale" })).toBeDisabled()
+    await addSplitPayment(user, "Bank transfer", "49")
+    // Part of the sale cannot complete it: the rest is asked next.
+    expect(
+      screen.queryByRole("button", { name: "Complete sale" })
+    ).not.toBeInTheDocument()
+    await screen.findByRole("heading", {
+      name: "How are they paying the rest?",
+    })
     expect(validation.commands).toHaveLength(1)
   })
 
@@ -403,25 +409,21 @@ describe("sale outcome recovery", () => {
     await waitFor(() => expect(commands).toHaveLength(1))
     // The sale keeps its page and review across the 768px breakpoint.
     resize(390)
-    expect(
-      screen.getByRole("region", { name: "Review sale" })
-    ).toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Checkout" })).toBeInTheDocument()
     expect(reviewBack()).toBeDisabled()
     expect(screen.getByRole("button", { name: /Completing/ })).toBeDisabled()
-    expect(
-      screen.getByText("Payment 1 · Bank transfer").nextElementSibling
-    ).toHaveTextContent("QAR 50.00")
     await act(async () => {
       pending.reject(new TypeError("Lost response"))
     })
     await screen.findByText("We couldn’t confirm the sale was saved")
     resize(1440)
-    expect(
-      screen.getByRole("region", { name: "Review sale" })
-    ).toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Checkout" })).toBeInTheDocument()
     expect(reviewBack()).toBeDisabled()
+    // The attempted payment is what the review shows, frozen.
     expect(
-      screen.getByText("Payment 1 · Bank transfer").nextElementSibling
+      within(
+        screen.getByRole("region", { name: "Check before saving" })
+      ).getByText("Payment 1 · Bank transfer").nextElementSibling
     ).toHaveTextContent("QAR 50.00")
     await user.click(screen.getByRole("button", { name: "Try again" }))
     await screen.findByRole("heading", { name: "Sale complete" })

@@ -27,6 +27,8 @@ export function WorkspaceTitle({
 }
 
 const sectionTitleSizes = {
+  /** The one question a page asks (the checkout's steps). */
+  lg: "text-xl",
   default: "text-lg",
   sm: "text-sm",
 } as const

@@ -284,7 +284,6 @@ describe("useSalePosting", () => {
     act(() => hook.result.current.submit(() => ({ command, review: [] })))
     await waitFor(() => expect(callbacks.onPosted).toHaveBeenCalledWith(posted))
     await waitFor(() => expect(toast.warning).toHaveBeenCalledOnce())
-    expect(toast.success).toHaveBeenCalledWith("Invoice INV-1 saved.")
     expect(toast.warning).toHaveBeenCalledWith(
       "Sale saved. Reload the page to see the latest totals."
     )

@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test"
 
 import { useLook } from "../support/accessibility"
+import { openCheckout } from "../support/checkout"
 import { expect, test } from "../support/journey"
 import { publicPages, screens, settingsPages } from "../support/screens"
 import {
@@ -81,6 +82,20 @@ for (const theme of themes) {
         page.locator('[role="group"][data-layout="list"]').first()
       ).toBeVisible()
       await pictured(page, "sell-list")
+    })
+
+    test("the checkout", async ({ page }) => {
+      await page.goto("/sell")
+      const { checkout } = await openCheckout(page)
+      await checkout
+        .getByRole("button", { name: "Walk-in customer" })
+        .last()
+        .click()
+      await checkout.getByRole("button", { name: "Cash", exact: true }).click()
+      await expect(
+        checkout.getByRole("button", { name: "Complete sale" })
+      ).toBeVisible()
+      await pictured(page, "checkout")
     })
 
     for (const [path, title] of screens) {

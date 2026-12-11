@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Copy01Icon } from "@hugeicons/core-free-icons"
+import { cn } from "@/lib/utils"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
@@ -17,6 +18,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { ScanCode } from "@/components/scan-code"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -77,7 +79,8 @@ function createRecovery(error: unknown, uncertain: boolean) {
  * a hash of the secret is stored, so an address cannot be shown again; a
  * replayed create (address null) is explained and offers revoke + new link.
  * `via="whatsapp"` (the WhatsApp chip) is the same dialog with WhatsApp as
- * the main action once the link exists.
+ * the main action once the link exists; `via="code"` (the checkout) is the
+ * same dialog named for the QR code the customer scans.
  */
 export function ShareLinkDialog({
   document,
@@ -87,7 +90,7 @@ export function ShareLinkDialog({
 }: {
   document: DocumentView
   open: boolean
-  via?: "link" | "whatsapp"
+  via?: "link" | "whatsapp" | "code"
   onOpenChange: (open: boolean) => void
 }) {
   const whatsAppFirst = via === "whatsapp"
@@ -183,7 +186,11 @@ export function ShareLinkDialog({
         <DialogContent size="lg">
           <DialogHeader>
             <DialogTitle>
-              {whatsAppFirst ? "Send on WhatsApp" : "Share invoice link"}
+              {whatsAppFirst
+                ? "Send on WhatsApp"
+                : via === "code"
+                  ? "Receipt QR code"
+                  : "Share invoice link"}
             </DialogTitle>
             <DialogDescription>
               Anyone with the link can view invoice{" "}
@@ -204,6 +211,20 @@ export function ShareLinkDialog({
                   create a new link. Expires {formatShop(created.expires_at)}.
                 </AlertDescription>
               </Alert>
+              <figure
+                className={cn(
+                  "flex flex-col items-center gap-2",
+                  via === "code" && "order-first"
+                )}
+              >
+                <ScanCode
+                  value={created.url}
+                  label={`QR code for invoice ${document.doc_number}`}
+                />
+                <figcaption className="text-sm text-muted-foreground">
+                  Scan to open the invoice
+                </figcaption>
+              </figure>
               <Field>
                 <FieldLabel htmlFor="share-link-url">Invoice link</FieldLabel>
                 <Input
@@ -316,7 +337,9 @@ export function ShareLinkDialog({
                   ? "Creating…"
                   : create.uncertain
                     ? "Try again"
-                    : "Create link"}
+                    : via === "code"
+                      ? "Create QR code"
+                      : "Create link"}
               </Button>
             </form>
           )}

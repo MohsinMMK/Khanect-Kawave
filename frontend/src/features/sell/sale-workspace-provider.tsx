@@ -64,11 +64,14 @@ export function SaleWorkspaceProvider({
   children,
   separateMount = false,
   disabled = false,
+  onCheckoutChange,
 }: {
   children: ReactNode
   separateMount?: boolean
   /** This person cannot sell: nothing loads ahead and Alt+N does nothing. */
   disabled?: boolean
+  /** Whether the checkout fills the page. */
+  onCheckoutChange?: (shown: boolean) => void
 }) {
   const t = useT()
   const queryClient = useQueryClient()
@@ -310,6 +313,7 @@ export function SaleWorkspaceProvider({
         }}
         onGuardChange={handleGuardChange}
         onCartChange={handleCartChange}
+        onCheckoutChange={onCheckoutChange}
         onCompleted={() => {
           resetOnNextOpen.current = true
         }}

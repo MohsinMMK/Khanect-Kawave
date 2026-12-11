@@ -79,6 +79,72 @@ export function LineCardTile({
   )
 }
 
+/** What a line shows: its picture, name, amount and one muted line. */
+export function LineCardSummary({
+  tile,
+  name,
+  amount,
+  status,
+  details,
+}: {
+  tile: ReactNode
+  name: string
+  amount: string
+  /** A status dot and word before the details. */
+  status?: { tone: "warning" | "success"; text: string }
+  details: string
+}) {
+  return (
+    <>
+      {tile}
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex items-baseline justify-between gap-3">
+          <span className="min-w-0 text-sm font-medium break-words">
+            {name}
+          </span>
+          <span className="shrink-0 text-sm font-medium whitespace-nowrap tabular-nums">
+            {amount}
+          </span>
+        </span>
+        {status || details ? (
+          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            {status ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "size-1.5 shrink-0 rounded-full",
+                    status.tone === "warning" ? "bg-warning" : "bg-success"
+                  )}
+                />
+                <span className="shrink-0">{status.text}</span>
+              </>
+            ) : null}
+            {details ? (
+              <span className="min-w-0 truncate">
+                {status ? "· " : ""}
+                {details}
+              </span>
+            ) : null}
+          </span>
+        ) : null}
+      </span>
+    </>
+  )
+}
+
+/** A line that is only read, on a bill: the same picture and words, no card. */
+export function LineCardStatic({ children }: { children: ReactNode }) {
+  return (
+    <li
+      data-slot="line-card"
+      className="flex min-w-0 items-center gap-3.5 py-2"
+    >
+      {children}
+    </li>
+  )
+}
+
 /**
  * The top row, one button that opens and closes the card. `name` is its
  * spoken name; the visible name, amount and muted line follow the pictures.
@@ -120,39 +186,13 @@ export function LineCardTop({
       onClick={onToggle}
       className="flex w-full min-w-0 items-center gap-3.5 rounded-xl text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      {tile}
-      <span className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="flex items-baseline justify-between gap-3">
-          <span className="min-w-0 text-sm font-medium break-words">
-            {name}
-          </span>
-          <span className="shrink-0 text-sm font-medium whitespace-nowrap tabular-nums">
-            {amount}
-          </span>
-        </span>
-        {status || details ? (
-          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            {status ? (
-              <>
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full",
-                    status.tone === "warning" ? "bg-warning" : "bg-success"
-                  )}
-                />
-                <span className="shrink-0">{status.text}</span>
-              </>
-            ) : null}
-            {details ? (
-              <span className="min-w-0 truncate">
-                {status ? "· " : ""}
-                {details}
-              </span>
-            ) : null}
-          </span>
-        ) : null}
-      </span>
+      <LineCardSummary
+        tile={tile}
+        name={name}
+        amount={amount}
+        status={status}
+        details={details}
+      />
     </button>
   )
 }

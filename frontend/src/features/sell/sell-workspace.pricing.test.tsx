@@ -18,6 +18,7 @@ import {
 } from "@/lib/scale-label"
 import {
   changeAccessory,
+  chooseCheckoutCustomer,
   choosePaymentMethod,
   continueToPayment,
   deferred,
@@ -26,13 +27,13 @@ import {
   openMoreDetails,
   pickAccessory,
   registerSellWorkspaceTestHooks,
-  removePaymentIfApplied,
   renderSellWorkspace,
   sellVariant,
   sellVariantList,
   chooseService,
   findEntryOffered,
   openEntry,
+  backToCart,
   reviewBack,
   cartPane,
 } from "./sell-workspace.test-support"
@@ -402,23 +403,26 @@ describe("sequential sale", () => {
     await user.type(screen.getByLabelText("Fee (QAR)"), "50")
     await user.click(screen.getByRole("button", { name: "Add service" }))
     await openCart(user, 1)
-    await continueToPayment(user)
-    // Wide, the items stay in sight beside the review but out of reach.
-    expect(
-      screen.getByRole("group", { name: "Add sale items", hidden: true })
-    ).toHaveAttribute("inert")
-    expect(screen.getByText("Amount due")).toBeInTheDocument()
+    await continueToPayment(user, "Card terminal")
+    // The checkout takes the page: the items are out of reach.
+    expect(screen.queryByRole("region", { name: "New sale" })).toBeNull()
+    const total = () =>
+      within(screen.getByRole("region", { name: "Bill" })).getByRole("status", {
+        name: "Total",
+      })
+    await waitFor(() => expect(total()).toHaveTextContent("40.00"))
     await openMoreDetails(user)
     await user.click(screen.getByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: "September" }))
+    // More than is left to pay cannot complete the sale.
+    await user.click(screen.getByRole("button", { name: "Pay another way" }))
+    await user.click(
+      screen.getByRole("button", { name: "Split between payments" })
+    )
     await choosePaymentMethod(user, "Card terminal")
-    await removePaymentIfApplied(user, "Card terminal")
     await user.clear(screen.getByLabelText("Amount paid"))
     await user.type(screen.getByLabelText("Amount paid"), "50")
     expect(screen.getByRole("button", { name: "Complete sale" })).toBeDisabled()
-    await removePaymentIfApplied(user, "Card terminal")
-    await user.clear(screen.getByLabelText("Amount paid"))
-    await choosePaymentMethod(user, "Card terminal")
     await user.clear(screen.getByLabelText("Amount paid"))
     await user.type(screen.getByLabelText("Amount paid"), "40")
     await user.type(screen.getByLabelText("Terminal reference"), "TERMINAL-1")
@@ -428,25 +432,22 @@ describe("sequential sale", () => {
         screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
-    await user.click(reviewBack())
-    expect(screen.queryByText("Amount due")).not.toBeInTheDocument()
+    await backToCart(user)
     await openCart(user, 1)
     expect(
       within(cartPane()).getByRole("heading", { level: 2 })
     ).toHaveTextContent("Walk-in customer")
-    await continueToPayment(user)
+    await continueToPayment(user, "Card terminal")
     expect(screen.getByLabelText("Terminal reference")).toHaveValue(
       "TERMINAL-1"
     )
+    await user.click(screen.getByRole("button", { name: /^Discount\s*Add/ }))
     await user.clear(screen.getByLabelText("Manual discount"))
     await user.type(screen.getByLabelText("Manual discount"), "5.00")
     await user.type(
       screen.getByLabelText("Promotion replacement reason"),
       "staff replacement"
     )
-    await removePaymentIfApplied(user, "Card terminal")
-    await user.clear(screen.getByLabelText("Amount paid"))
-    await user.type(screen.getByLabelText("Amount paid"), "45")
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Complete sale" })
@@ -456,11 +457,18 @@ describe("sequential sale", () => {
     expect(screen.getByLabelText("Terminal reference")).toHaveValue(
       "TERMINAL-1"
     )
-    await removePaymentIfApplied(user, "Card terminal")
+    // Part of the sale cannot complete it: Add payment is offered instead.
+    await user.click(screen.getByRole("button", { name: "Pay another way" }))
+    await user.click(
+      screen.getByRole("button", { name: "Split between payments" })
+    )
+    await choosePaymentMethod(user, "Card terminal")
     await user.clear(screen.getByLabelText("Amount paid"))
     await user.type(screen.getByLabelText("Amount paid"), "30")
-    expect(screen.getByRole("button", { name: "Complete sale" })).toBeDisabled()
-    await removePaymentIfApplied(user, "Card terminal")
+    expect(
+      screen.queryByRole("button", { name: "Complete sale" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Add payment" })).toBeEnabled()
     await user.clear(screen.getByLabelText("Amount paid"))
     await user.type(screen.getByLabelText("Amount paid"), "45")
     await waitFor(() =>
@@ -487,7 +495,9 @@ describe("sequential sale", () => {
     expect(
       await screen.findByRole("heading", { name: "Sale complete" })
     ).toBeInTheDocument()
-    await user.click(await screen.findByRole("link", { name: "View receipt" }))
+    await user.click(
+      await screen.findByRole("link", { name: "See the invoice" })
+    )
     expect(await screen.findByText("Posted sale")).toBeInTheDocument()
     expect(posts[1].idempotency_key).toBe(posts[0].idempotency_key)
     expect(posts[1].settlements[0].amount).toBe("45.00")
@@ -632,21 +642,22 @@ describe("sequential sale", () => {
     await user.click(screen.getByRole("button", { name: "Add service" }))
     await openCart(user, 1)
     await continueToPayment(user)
-    const customer = screen.getByRole("combobox", { name: "Customer" })
-    await user.click(customer)
-    await user.click(
-      await screen.findByRole("option", { name: "Unavailable pricing" })
-    )
+    await chooseCheckoutCustomer(user, "Unavailable pricing")
 
     await waitFor(() => expect(failedRepricing).toBeGreaterThan(0))
-    await waitFor(() => expect(customer).toBeEnabled())
-    expect(customer).toHaveValue("")
+    const customers = within(screen.getByRole("list", { name: "Customers" }))
+    // The prior customer stays: the sale is still for the walk-in.
+    await waitFor(() =>
+      expect(
+        customers.getByRole("button", { name: /Walk-in customer/ })
+      ).toBeEnabled()
+    )
+    expect(
+      customers.getByRole("button", { name: /Walk-in customer/ })
+    ).toHaveAttribute("aria-pressed", "true")
     expect((await screen.findAllByText("QAR 90.00")).length).toBeGreaterThan(0)
 
-    await user.click(customer)
-    await user.click(
-      await screen.findByRole("option", { name: "Manual customer" })
-    )
+    await chooseCheckoutCustomer(user, "Manual customer")
     expect(
       await screen.findByText("Price needs confirmation")
     ).toBeInTheDocument()
@@ -702,15 +713,16 @@ describe("sequential sale", () => {
     await user.click(screen.getByRole("button", { name: "Add service" }))
     await openCart(user, 1)
     await continueToPayment(user)
-    const customer = screen.getByRole("combobox", { name: "Customer" })
-    await user.click(customer)
-    await user.click(
-      await screen.findByRole("option", { name: "Slow customer" })
-    )
+    await chooseCheckoutCustomer(user, "Slow customer")
 
-    await waitFor(() => expect(customer).toBeDisabled())
+    const slow = () =>
+      within(screen.getByRole("list", { name: "Customers" })).getByRole(
+        "button",
+        { name: /Slow customer/ }
+      )
+    await waitFor(() => expect(slow()).toBeDisabled())
     expect(reviewBack()).toBeDisabled()
-    expect(screen.getByText("Refreshing customer pricing…")).toBeInTheDocument()
+    expect(screen.getByText("Updating prices…")).toBeInTheDocument()
     finishRepricing?.(
       json({
         price: "80.00",
@@ -719,7 +731,6 @@ describe("sequential sale", () => {
         price_group_id: "trade",
       })
     )
-    await waitFor(() => expect(customer).toBeEnabled())
     await waitFor(() =>
       expect(screen.getAllByText("QAR 80.00").length).toBeGreaterThan(0)
     )

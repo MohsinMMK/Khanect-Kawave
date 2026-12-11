@@ -1,3 +1,4 @@
+import { permissionsAr } from "./permissions-ar"
 import { settingsDeviceAr } from "./settings-device-ar"
 import { settingsDocumentsAr } from "./settings-documents-ar"
 import { settingsHelpAr } from "./settings-help-ar"
@@ -13,4 +14,6 @@ export const settingsPagesAr = {
   ...settingsTeamAr,
   ...settingsProfileAr,
   ...settingsHelpAr,
+  // The Console, which loads these pages too, also names permissions.
+  ...permissionsAr,
 }

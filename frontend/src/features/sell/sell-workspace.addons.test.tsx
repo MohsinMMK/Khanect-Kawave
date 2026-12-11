@@ -469,9 +469,14 @@ describe("sell payment total", () => {
     await openCart(user, 2)
     const next = () =>
       screen.getByRole("button", { name: "Continue to payment" })
-    const due = () => screen.getByText("Amount due").parentElement!
+    const due = () =>
+      within(screen.getByRole("region", { name: "Bill" })).getByRole("status", {
+        name: "Total",
+      })
     await waitFor(() => expect(next()).toBeEnabled())
     await user.click(next())
+    // A shop with tables starts at how they pay.
+    await screen.findByRole("heading", { name: "How are they paying?" })
     await waitFor(() => expect(due()).toHaveTextContent("19.00"))
     await user.click(reviewBack())
 
@@ -480,15 +485,20 @@ describe("sell payment total", () => {
     await openCartLine(user, "Flat white")
     fireEvent.click(screen.getByRole("button", { name: "Remove Flat white" }))
     fireEvent.click(next())
-    expect(due()).toHaveTextContent("Checking total…")
+    expect(due()).toHaveTextContent("Checking…")
     expect(screen.queryByRole("button", { name: "Split the bill" })).toBeNull()
-    expect(screen.getByRole("button", { name: "Add payment" })).toBeDisabled()
+    fireEvent.click(
+      within(screen.getByRole("list", { name: "Payment methods" })).getByRole(
+        "button",
+        { name: /^Cash/ }
+      )
+    )
     expect(screen.getByRole("button", { name: "Complete sale" })).toBeDisabled()
 
     await waitFor(() => expect(due()).toHaveTextContent("3.00"))
+    await user.click(screen.getByRole("button", { name: "Pay another way" }))
     expect(
       screen.getByRole("button", { name: "Split the bill" })
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Add payment" })).toBeEnabled()
   })
 })

@@ -27,8 +27,11 @@ import { SaleWorkspaceProvider } from "./sale-workspace-provider"
 import { SellPage } from "./sell-page"
 import { useNewSale } from "./use-new-sale"
 import {
+  choosePaymentMethod,
   chooseService,
+  continueToPayment,
   findEntryOffered,
+  openMoreDetails,
   layOutSale,
   restoreSaleLayout,
   reviewBack,
@@ -272,14 +275,11 @@ async function startService(user: ReturnType<typeof userEvent.setup>) {
     expect(screen.getByLabelText("Fee (QAR)")).toHaveValue("50.00")
   )
   await user.click(screen.getByRole("button", { name: "Add service" }))
-  await user.click(screen.getByRole("button", { name: "Continue to payment" }))
-  await user.click(screen.getByRole("button", { name: "More details" }))
+  await continueToPayment(user)
+  await openMoreDetails(user)
   await user.click(screen.getByRole("combobox", { name: "Accounting period" }))
   await user.click(await screen.findByRole("option", { name: "September" }))
-  await user.click(screen.getByRole("combobox", { name: "Payment method" }))
-  await user.click(await screen.findByRole("option", { name: "Bank transfer" }))
-  await user.clear(screen.getByLabelText("Amount paid"))
-  await user.type(screen.getByLabelText("Amount paid"), "50")
+  await choosePaymentMethod(user, "Bank transfer")
 }
 
 describe("global sale workspace", () => {
@@ -403,11 +403,13 @@ describe("global sale workspace", () => {
       screen.getByRole("heading", { name: "Background register" })
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Launch sale" }))
-    // The sale comes back where staff left it: on Review, tender kept.
+    // The sale comes back where staff left it: at the checkout, tender kept.
     expect(
-      await screen.findByRole("region", { name: "Review sale" })
+      await screen.findByRole("region", { name: "Checkout" })
     ).toBeInTheDocument()
-    expect(screen.getByLabelText("Amount paid")).toHaveValue("50")
+    expect(
+      screen.getByRole("heading", { name: "Take the bank transfer" })
+    ).toBeInTheDocument()
     expect(history.location.pathname).toBe("/sell")
     expect(postedKeys).toHaveLength(0)
   })
@@ -505,9 +507,7 @@ describe("global sale workspace", () => {
     ).toBeDisabled()
     await user.click(screen.getByRole("button", { name: "Other page" }))
     expect(history.location.pathname).toBe("/sell")
-    expect(
-      screen.getByRole("region", { name: "Review sale" })
-    ).toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Checkout" })).toBeInTheDocument()
     expect(postedKeys).toHaveLength(1)
     finishPost(json({ id: "sale-1", doc_number: "SI-1", party_id: null }))
     expect(
@@ -552,7 +552,9 @@ describe("global sale workspace", () => {
     )
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
     await screen.findByRole("heading", { name: "Sale complete" })
-    await user.click(await screen.findByRole("link", { name: "View receipt" }))
+    await user.click(
+      await screen.findByRole("link", { name: "See the invoice" })
+    )
     expect(await screen.findByText("Receipt page")).toBeInTheDocument()
     expect(history.location.pathname).toBe("/documents/sale-1")
   })
@@ -591,9 +593,7 @@ describe("global sale workspace", () => {
     await user.click(screen.getByRole("button", { name: "Other page" }))
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     expect(history.location.pathname).toBe("/sell")
-    expect(
-      screen.getByRole("region", { name: "Review sale" })
-    ).toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Checkout" })).toBeInTheDocument()
     expect(reviewBack()).toBeDisabled()
     holdPost = null
     await user.click(screen.getByRole("button", { name: "Try again" }))

@@ -1,3 +1,4 @@
+import { permissionsEn } from "./permissions"
 import { settingsDeviceEn } from "./settings-device"
 import { settingsDocumentsEn } from "./settings-documents"
 import { settingsHelpEn } from "./settings-help"
@@ -13,4 +14,6 @@ export const settingsPagesEn = {
   ...settingsTeamEn,
   ...settingsProfileEn,
   ...settingsHelpEn,
+  // The Console, which loads these pages too, also names permissions.
+  ...permissionsEn,
 }

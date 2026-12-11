@@ -3,9 +3,11 @@ import type { UseQueryResult } from "@tanstack/react-query"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
 import { HEADER_BAND_TITLE, HeaderBand } from "@/components/header-band"
+import { PAGE_BLEED } from "@/components/page-bleed"
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { cn } from "cn"
 import { useT } from "@/lib/i18n/i18n"
 
 /*
@@ -54,7 +56,12 @@ export function RecordPage({
 }) {
   const t = useT()
   return (
-    <div className="-mx-4 -mt-6 sm:-mx-6 sm:-mt-8 xl:-mx-10 @4xl/page-frame:-mb-8 @4xl/page-frame:grid @4xl/page-frame:min-h-svh @4xl/page-frame:grid-cols-[minmax(28rem,34rem)_minmax(0,1fr)]">
+    <div
+      className={cn(
+        PAGE_BLEED,
+        "@4xl/page-frame:-mb-8 @4xl/page-frame:grid @4xl/page-frame:min-h-svh @4xl/page-frame:grid-cols-[minmax(28rem,34rem)_minmax(0,1fr)]"
+      )}
+    >
       <section
         aria-label={label}
         className={`min-w-0 ${RECORD_PAGE_RULE} @4xl/page-frame:border-e`}

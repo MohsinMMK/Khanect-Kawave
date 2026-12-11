@@ -123,6 +123,8 @@ export const buttonVariants = cva(
           "border-transparent bg-primary-foreground text-primary shadow-xs hover:bg-[color-mix(in_oklch,var(--primary-foreground),var(--primary)_8%)] data-pressed:bg-[color-mix(in_oklch,var(--primary-foreground),var(--primary)_8%)] *:data-[slot=button-loading-indicator]:text-primary [:disabled,:active,[data-pressed]]:shadow-none",
         "menu-row":
           "justify-start border-transparent text-foreground hover:bg-accent focus-visible:bg-accent aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground data-pressed:bg-accent *:data-[slot=button-loading-indicator]:text-foreground",
+        // One of a few answers to press (the checkout's quick cash amounts).
+        choice: `${outlineSurface} text-foreground hover:bg-accent/50 aria-pressed:border-primary aria-pressed:bg-primary/10 *:data-[slot=button-loading-indicator]:text-foreground dark:hover:bg-input/64 dark:aria-pressed:bg-primary/25`,
         // Register summary card that doubles as a pressed filter (aria-pressed).
         "summary-card": `${outlineSurface} flex-col items-stretch justify-start rounded-xl text-start whitespace-normal text-foreground before:rounded-[calc(var(--radius-xl)-1px)] hover:bg-accent/50 aria-pressed:border-primary aria-pressed:bg-primary/5 aria-pressed:ring-1 aria-pressed:ring-primary *:data-[slot=button-loading-indicator]:text-foreground dark:hover:bg-input/64 dark:aria-pressed:bg-primary/15`,
         // A sortable column heading: keeps the heading's own type and colour,

@@ -44,7 +44,6 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { variantThumbnailUrl } from "@/lib/api"
 import {
-  displayQuantity,
   formatMoney,
   isQuantityString,
   isWholeQuantity,
@@ -56,7 +55,8 @@ import type { ResolvedPrice } from "@/lib/types"
 
 import { cartLineId } from "./sale-lines"
 import type { CartLineFacts } from "./cart-line-facts"
-import { optionsSummary, type CartLineOption } from "./item-options"
+import { cartLineSummary, cartLineUnit } from "./cart-line-summary"
+import type { CartLineOption } from "./item-options"
 import { hasCardNumberRun, MAX_KITCHEN_NOTE_LENGTH } from "./kitchen-note"
 
 export type ConversionPreview = {
@@ -272,7 +272,7 @@ export const SellCart = memo(function SellCart({
  * A line's 44px picture (owner decision, 4 Dec 2026; size 11 Dec 2026): the
  * item's photo, cropped to fill, else the icon of its kind.
  */
-function CartLineThumbnail({
+export function CartLineThumbnail({
   line,
   icon,
   imageId,
@@ -612,12 +612,7 @@ function CartLineCard({
     }
   }
 
-  const unit =
-    line.kind === "accessory"
-      ? // Whole pieces need no unit; a pack or a weight does.
-        (line.transaction_unit_symbol ??
-        (line.stock_precision_class === "whole" ? null : line.base_unit_symbol))
-      : null
+  const unit = cartLineUnit(line)
 
   const [noteInvalid, setNoteInvalid] = useState(false)
   const [changeError, setChangeError] = useState<string | null>(null)
@@ -633,27 +628,7 @@ function CartLineCard({
     onSetOpen(next)
   }
 
-  const quantityBadge =
-    line.kind === "accessory" && !stay && !unit && Number(line.quantity) > 1
-      ? displayQuantity(line.quantity)
-      : null
-  const optionsText =
-    line.kind === "accessory" ? optionsSummary(line.options) : ""
-  const detailParts = [
-    // A pack or a weight reads with its unit; whole pieces by the badge.
-    ...(line.kind === "accessory" && !stay && unit
-      ? [`${displayQuantity(line.quantity)} ${unit}`]
-      : []),
-    ...(facts?.details ?? []),
-    ...(optionsText ? [optionsText] : []),
-    ...(line.note ? [line.note] : []),
-  ]
-  if (detailParts.length === 0 && !facts?.details?.length) {
-    if (line.kind === "device") detailParts.push(line.identifier)
-    else if (line.kind === "service") detailParts.push("Service")
-  }
-  if (line.price_overridden) detailParts.push("Price changed")
-  const details = detailParts.join(" · ")
+  const { badge: quantityBadge, details } = cartLineSummary(line, facts)
   const amountText = amount ? lineCardAmount(amount) : "Invalid amount"
   const spokenName = [
     line.label,

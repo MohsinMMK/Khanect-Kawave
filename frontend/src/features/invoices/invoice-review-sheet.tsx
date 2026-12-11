@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react"
+import { toast } from "@/lib/toast"
 import { Invoice01Icon } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { cn } from "cn"
@@ -154,6 +155,7 @@ export function InvoiceReviewSheet({
     onPosted: (document) => {
       transactionDate.reset()
       void transactionDate.refresh()
+      toast.success(`Invoice ${document.doc_number} saved.`)
       onPosted(document)
     },
   })
