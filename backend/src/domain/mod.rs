@@ -23,6 +23,7 @@ pub mod custom_properties;
 pub mod customer_register;
 pub mod daily_money;
 pub mod database_views;
+pub mod day_lists;
 pub mod devices;
 pub mod dining_tables;
 pub mod document_activity;

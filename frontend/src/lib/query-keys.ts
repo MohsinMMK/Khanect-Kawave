@@ -60,6 +60,9 @@ export const keys = {
   get labelPrinters() {
     return businessQueryKey(["label-printers"] as const)
   },
+  get dayLists() {
+    return businessQueryKey(["day-lists"] as const)
+  },
   get diningTables() {
     return businessQueryKey(["dining-tables"] as const)
   },

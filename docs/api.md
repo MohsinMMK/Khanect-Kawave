@@ -965,6 +965,10 @@ Tables and kitchen (café step P3, migration 0121):
 
 | Method | Route | Request → response |
 | --- | --- | --- |
+| GET | `/api/day-lists` | `sales_document_read`; `{business_date, tasks: [{id, list, label, ticked_by_name, ticked_at}], notes: [{id, note, written_by_name, written_at}]}`: the opening and closing lists with today's ticks, and the last ten handover notes. Every route below answers the same |
+| PUT | `/api/day-lists/{opening\|closing}` | Owner or accountant; `{tasks: string[]}` replaces the list (at most 40 tasks of 120 characters, each once); a task that keeps its words keeps its tick |
+| POST | `/api/day-lists/tasks/{id}/tick` | `sales_document_read`; `{ticked, business_date}`; another day → `409`, a removed task → `404`. The first tick keeps its name |
+| POST | `/api/handover-notes` | `sales_document_read`; `{id, note}` (2,000 characters); the screen makes `id`, so a retry saves the note once |
 | GET | `/api/dining-tables` | Owner, accountant or cashier; `DiningTable[]` in plan order (`sort_order`, then name) |
 | POST | `/api/dining-tables` | `business_configure`; `{label, area?, seats?, sort_order?}` → 201 `DiningTable`; a new table goes last when `sort_order` is absent |
 | PUT | `/api/dining-tables/{id}` | `business_configure`; same body, replaces the table (an absent `sort_order` keeps its place) → `DiningTable`; missing → `404` "Table not found." |

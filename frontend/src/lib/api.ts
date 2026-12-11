@@ -86,6 +86,8 @@ import type {
   InventoryLocation,
   LabelPrinter,
   LabelPrinterWrite,
+  DayLists,
+  DayTask,
   DiningTable,
   DiningTableWrite,
   SalesChannel,
@@ -920,6 +922,32 @@ export function patchInventoryLocation(
     `/api/inventory/locations/${id}`,
     { body }
   )
+}
+
+export function fetchDayLists() {
+  return apiRequest<DayLists>("GET", "/api/day-lists")
+}
+
+export function saveDayList(list: DayTask["list"], tasks: string[]) {
+  return apiRequest<DayLists>("PUT", `/api/day-lists/${list}`, {
+    body: { tasks },
+  })
+}
+
+export function tickDayTask(
+  id: string,
+  body: { ticked: boolean; business_date: string }
+) {
+  return apiRequest<DayLists>(
+    "POST",
+    `/api/day-lists/tasks/${encodeURIComponent(id)}/tick`,
+    { body }
+  )
+}
+
+/** `id` is made once per note, so a retry saves it once. */
+export function addHandoverNote(body: { id: string; note: string }) {
+  return apiRequest<DayLists>("POST", "/api/handover-notes", { body })
 }
 
 export function fetchDiningTables() {

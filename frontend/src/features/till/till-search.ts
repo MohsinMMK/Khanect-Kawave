@@ -11,6 +11,7 @@ export const TILL_TABS = [
   "returns",
   "expenses",
   "z-reports",
+  "day",
 ] as const
 export type TillTab = (typeof TILL_TABS)[number]
 

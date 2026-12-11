@@ -213,6 +213,107 @@ async fn the_table_plan_is_kept_by_the_owner_and_read_by_staff() {
             .await
             .unwrap();
     assert_eq!(audits, 5, "three adds, one change and one removal");
+
+    day_lists_are_set_by_the_books_and_ticked_by_staff(&router, &owner, &cashier).await;
+}
+
+async fn day_lists_are_set_by_the_books_and_ticked_by_staff(
+    router: &axum::Router,
+    owner: &SessionCookies,
+    cashier: &SessionCookies,
+) {
+    let save = |tasks: Value| json!({ "tasks": tasks });
+    let opening = "/api/day-lists/opening";
+    let body = save(json!(["Turn on the ovens", " ", "Count the till"]));
+    let (status, _) = call(router, Method::PUT, opening, body.clone(), cashier).await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "cashiers do not set the list"
+    );
+    let (status, lists) = call(router, Method::PUT, opening, body, owner).await;
+    assert_eq!(status, StatusCode::OK, "{lists}");
+    assert_eq!(
+        labels(&lists["tasks"]),
+        ["Turn on the ovens", "Count the till"]
+    );
+    let (status, _) = call(
+        router,
+        Method::PUT,
+        opening,
+        save(json!(["Lights", "lights"])),
+        owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a task is listed once");
+
+    let day = lists["business_date"].clone();
+    let id = lists["tasks"][1]["id"].as_str().unwrap().to_owned();
+    let path = format!("/api/day-lists/tasks/{id}/tick");
+    let (status, _) = call(
+        router,
+        Method::POST,
+        &path,
+        json!({"ticked": true, "business_date": "2020-01-01"}),
+        cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "yesterday's screen");
+    for who in [cashier, owner] {
+        let (status, lists) = call(
+            router,
+            Method::POST,
+            &path,
+            json!({"ticked": true, "business_date": day}),
+            who,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{lists}");
+        assert_eq!(
+            lists["tasks"][1]["ticked_by_name"], "kitchen_cashier",
+            "the first tick stands"
+        );
+    }
+    // A task that stays keeps its tick when the list is changed.
+    let (_, lists) = call(
+        router,
+        Method::PUT,
+        opening,
+        save(json!(["Count the till", "Open the doors"])),
+        owner,
+    )
+    .await;
+    assert_eq!(
+        labels(&lists["tasks"]),
+        ["Count the till", "Open the doors"]
+    );
+    assert_eq!(lists["tasks"][0]["id"], json!(id));
+    assert!(lists["tasks"][0]["ticked_at"].is_string());
+    let (_, lists) = call(
+        router,
+        Method::POST,
+        &path,
+        json!({"ticked": false, "business_date": day}),
+        cashier,
+    )
+    .await;
+    assert_eq!(lists["tasks"][0]["ticked_at"], Value::Null);
+
+    // A repeated save of one note keeps one.
+    for _ in 0..2 {
+        let (status, lists) = call(
+            router,
+            Method::POST,
+            "/api/handover-notes",
+            json!({"id": "note-1", "note": " Milk is low "}),
+            cashier,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{lists}");
+        assert_eq!(lists["notes"].as_array().unwrap().len(), 1);
+        assert_eq!(lists["notes"][0]["note"], "Milk is low");
+        assert_eq!(lists["notes"][0]["written_by_name"], "kitchen_cashier");
+    }
 }
 
 async fn menu_item(

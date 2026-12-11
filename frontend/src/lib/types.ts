@@ -2511,6 +2511,26 @@ export type PosHeldCartSummary = {
   created_at: string
   updated_at: string
 }
+/** One task of the opening or closing list, with today's tick (0132). */
+export type DayTask = {
+  id: string
+  list: "opening" | "closing"
+  label: string
+  ticked_by_name: string | null
+  ticked_at: string | null
+}
+export type HandoverNote = {
+  id: string
+  note: string
+  written_by_name: string
+  written_at: string
+}
+export type DayLists = {
+  /** The shop's business day the ticks are for. */
+  business_date: string
+  tasks: DayTask[]
+  notes: HandoverNote[]
+}
 /** Where a held order's kitchen tickets stand (0121); null before any send. */
 export type HeldKitchenStatus = "sent" | "ready" | "served"
 /** The full held cart; the order type and table live in `content`. */

@@ -18,9 +18,11 @@ import {
 } from "@/features/home/dashboard-period"
 import { presetDates } from "@/features/reports/report-period"
 import { fetchOperationalReport } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
 import { useT } from "@/lib/i18n/i18n"
 import { divideMoney, formatMoney, sumMoney, zeroMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
+import { isBooksRole } from "@/lib/roles"
 import type { OperationalReportKind, OperationalReportRow } from "@/lib/types"
 import { useBusinessToday } from "@/lib/use-business-today"
 
@@ -43,7 +45,8 @@ function netValue(row: OperationalReportRow) {
 /** One sales summary for the period; the previous one stays while it reloads. */
 function useSalesSummary(
   kind: OperationalReportKind,
-  dates: { from: string; to: string } | null
+  dates: { from: string; to: string } | null,
+  enabled = true
 ) {
   return useQuery({
     queryKey: keys.operationalReport(kind, {
@@ -56,7 +59,7 @@ function useSalesSummary(
         from_date: dates?.from,
         to_date: dates?.to,
       }),
-    enabled: dates !== null,
+    enabled: enabled && dates !== null,
     placeholderData: keepPreviousData,
   })
 }
@@ -82,6 +85,10 @@ export function DashboardPage({
   const items = useSalesSummary("sales_by_item", dates)
   const sections = useSalesSummary("sales_by_section", dates)
   const channels = useSalesSummary("sales_by_channel", dates)
+  // Who sold what is the owner's and manager's to see.
+  const { user } = useAuth()
+  const books = user ? isBooksRole(user.role) : false
+  const staff = useSalesSummary("sales_by_cashier", dates, books)
 
   const hourRows = hours.data?.rows ?? []
   const salesCount = hourRows.reduce(
@@ -185,6 +192,14 @@ export function DashboardPage({
           rows={sections.data?.rows ?? []}
           ranked={ranked}
         />
+        {books ? (
+          <RankedCard
+            title={t("dashboard.byStaff")}
+            query={staff}
+            rows={staff.data?.rows ?? []}
+            ranked={ranked}
+          />
+        ) : null}
         {/* Channels matter once a sale came through a delivery partner. */}
         {channelRows.some((row) => row.id !== "channel:") ? (
           <RankedCard

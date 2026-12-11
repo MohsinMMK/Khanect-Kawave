@@ -15,6 +15,7 @@ import { useAuth } from "@/lib/auth"
 import { useShop } from "@/lib/business-type"
 import { isBooksRole } from "@/lib/roles"
 
+import { DayLists } from "./day-lists"
 import type { TillSearch, TillTab } from "./till-search"
 import { ZReportsRegister } from "./z-reports-register"
 
@@ -102,6 +103,7 @@ export function TillPage({
     ["returns", "Returns"],
     ...(books ? ([["expenses", "Expenses"]] as [TillTab, string][]) : []),
     ["z-reports", "Z reports"],
+    ["day", "Day"],
   ]
   const tab: TillTab =
     labels.find(([value]) => value === search.tab)?.[0] ?? "sales"
@@ -174,6 +176,18 @@ export function TillPage({
                 void navigate({ to: "/sell", search: { order } })
               }
             />
+          </DatabaseBody>
+        </>
+      ) : tab === "day" ? (
+        <>
+          <WorkspaceToolbar
+            titleBand
+            title="Till"
+            titleIcon={Wallet01Icon}
+            {...titleBand}
+          />
+          <DatabaseBody>
+            <DayLists canEdit={books} />
           </DatabaseBody>
         </>
       ) : tab === "expenses" ? (

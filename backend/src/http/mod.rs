@@ -27,6 +27,7 @@ mod console;
 mod credit_notes;
 mod custom_properties;
 mod database_views;
+mod day_lists;
 mod dining_tables;
 pub(crate) mod document_delivery;
 mod fulfillment;
@@ -518,6 +519,10 @@ pub(crate) fn router_with_document_dependencies(
             "/api/database-views",
             get(database_views::list).put(database_views::save),
         )
+        .route("/api/day-lists", get(day_lists::read))
+        .route("/api/day-lists/{list}", put(day_lists::save))
+        .route("/api/day-lists/tasks/{id}/tick", post(day_lists::tick))
+        .route("/api/handover-notes", post(day_lists::add_note))
         .route(
             "/api/dining-tables",
             get(dining_tables::list).post(dining_tables::create),
