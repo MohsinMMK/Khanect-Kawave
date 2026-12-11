@@ -673,6 +673,16 @@ export type SalesWorkSummary = {
    * hand-built rows (tests, optimistic copies) fall back to `expires_at`.
    */
   expired?: boolean
+  /** The quote's own title, when the server sends one. */
+  title?: string | null
+  /** The current revision's number (v1, v2…), when the server sends it. */
+  revision_number?: number | null
+  /** When the first revision went to the customer. */
+  sent_at?: string | null
+  /** How often the customer opened the quote link. */
+  view_count?: number | null
+  /** Who made the quote. */
+  owner_name?: string | null
 }
 
 export type SalesWorkPage = {

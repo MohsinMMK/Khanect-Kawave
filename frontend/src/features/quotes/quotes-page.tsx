@@ -14,6 +14,13 @@ import {
 } from "@/components/database/database-model"
 import { customLanes } from "@/components/database/database-custom-properties"
 import { DatabaseRegisterPage } from "@/components/database/database-register-page"
+import { QuoteFigures, QuoteTotals } from "./quote-register-summary"
+import {
+  applyQuoteTab,
+  quoteStatusTabs,
+  useQuoteTabCounts,
+  type QuoteTab,
+} from "./quote-register-tabs"
 import type { DatabaseRecordSlot } from "@/components/database/use-database-register-page"
 import { useDocumentSettingsActionGroup } from "@/features/sales-documents/document-settings-action"
 import { useRegisterRow } from "@/features/sales-documents/use-register-row"
@@ -103,6 +110,12 @@ function quotesEmptyWords({
  * opens the record in the side peek (`quote=<id>`), or its full page at
  * `/quotes/$workId`; New opens the quote composer. An old `view=` link
  * opens the matching view once.
+ *
+ * The summary (owner decision, 12 Dec 2026): search in the title band,
+ * status tabs with counts (`status=`; they stand in for the view's Stage
+ * filter, and the views move to View settings), four figures, row numbers
+ * and a totals line. Counts, figures and totals come from the server and
+ * stay out while it has none.
  */
 export function QuotesPage({
   search,
@@ -120,6 +133,16 @@ export function QuotesPage({
   const columns = useMemo(() => quoteColumns(), [])
   const filters = useMemo(() => quoteFilters(), [])
   const groups = useMemo(() => quoteGroups(), [])
+  const counts = useQuoteTabCounts(search.q ?? "")
+  const statusTabs = quoteStatusTabs(
+    counts.data,
+    search.status ?? "all",
+    (next: QuoteTab) =>
+      onSearchChange({
+        status: next === "all" ? undefined : next,
+        quote: undefined,
+      })
+  )
   const fetchPage = useCallback(
     (query: QuoteQuery, offset: number, limit: number, signal?: AbortSignal) =>
       fetchQuotePage(queryClient, query, offset, limit, signal),
@@ -163,7 +186,10 @@ export function QuotesPage({
         source: (columnsOf) => ({
           kind: "paged",
           queryOf: (view, settled) =>
-            quoteQueryOf(view, settled, columnsOf(view)),
+            applyQuoteTab(
+              quoteQueryOf(view, settled, columnsOf(view)),
+              search.status
+            ),
           queryKey: quotePagesKey,
           fetchPage,
           lanes: {
@@ -185,6 +211,11 @@ export function QuotesPage({
         },
       }}
       url={{ search, onChange: onSearchChange }}
+      bandSearch
+      statusTabs={statusTabs}
+      figures={<QuoteFigures />}
+      rowNumbers
+      totals={QuoteTotals}
       legacy={[
         {
           // Tabs, stage, type, sort and page now live in the views.

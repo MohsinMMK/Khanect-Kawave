@@ -6,8 +6,11 @@ import {
   Clock01Icon,
   FileDollarIcon,
   Money03Icon,
+  SentIcon,
   Tag01Icon,
+  TextIcon,
   UserIcon,
+  UserCircleIcon,
 } from "@hugeicons/core-free-icons"
 
 import {
@@ -32,11 +35,12 @@ import {
   type DatabaseView,
 } from "@/components/database/database-model"
 import { IconTile } from "@/components/icon-tile"
+import { Badge } from "@/components/ui/badge"
 import { MoneyText } from "@/components/money-text"
 import { quoteStatusPresentation } from "@/lib/document-status"
 import { formatMoney } from "@/lib/money"
 import type { QuoteRevision } from "@/lib/quote-approval"
-import { formatShopDay } from "@/lib/shop-time"
+import { formatShopDay, shopDay, shopToday } from "@/lib/shop-time"
 import type {
   SalesWorkItem,
   SalesWorkKind,
@@ -82,7 +86,15 @@ export const QUOTE_VIEWS_STORAGE_KEY = "kawave.quotes.views.v1"
 
 const SECONDARY_COLUMNS = ["created", "updated"]
 // The card's subtitle already names the customer.
-const CARD_HIDDEN = [...SECONDARY_COLUMNS, "customer", "type", "expires"]
+const CARD_HIDDEN = [
+  ...SECONDARY_COLUMNS,
+  "customer",
+  "type",
+  "expires",
+  "title",
+  "sent",
+  "owner",
+]
 
 export const DEFAULT_QUOTE_VIEWS: readonly DatabaseView[] = [
   makeView({
@@ -295,10 +307,43 @@ function quoteTile(hideOnPhones = false) {
   )
 }
 
-function shopDayCell(value: string | null) {
+function shopDayCell(value: string | null | undefined) {
   return (
     <DatabaseReadCell>{value ? formatShopDay(value) : ""}</DatabaseReadCell>
   )
+}
+
+/** Whole shop days from today to the quote's last valid day. */
+function daysLeft(expiresAt: string, today = shopToday()): number | null {
+  const end = shopDay(expiresAt)
+  if (!end) return null
+  const [ey, em, ed] = end.split("-").map(Number)
+  const [ty, tm, td] = today.split("-").map(Number)
+  return Math.round(
+    (Date.UTC(ey, em - 1, ed) - Date.UTC(ty, tm - 1, td)) / 86_400_000
+  )
+}
+
+/**
+ * "5 days left" (amber) for a sent quote still waiting that ends within a
+ * week; otherwise its last valid day.
+ */
+export function quoteValidity(
+  row: Row,
+  today?: string
+): { text: string; soon: boolean } | null {
+  if (!row.expires_at) return null
+  const waiting =
+    row.status === "issued" &&
+    row.quote_state === "pending" &&
+    !quoteExpired(row)
+  const left = waiting ? daysLeft(row.expires_at, today) : null
+  if (left === null || left < 0 || left > 7) {
+    return { text: formatShopDay(row.expires_at), soon: false }
+  }
+  const text =
+    left === 0 ? "Ends today" : left === 1 ? "1 day left" : `${left} days left`
+  return { text, soon: true }
 }
 
 /** Every Quotes column; each only shows. */
@@ -322,8 +367,23 @@ export function quoteColumns(): DatabaseColumn<Row>[] {
             label="Quote"
             wrapped={wrapped}
           />
+          {row.revision_number ? (
+            <Badge variant="outline" className="shrink-0">
+              v{row.revision_number}
+            </Badge>
+          ) : null}
         </span>
       ),
+    },
+    {
+      id: "title",
+      label: "Title",
+      icon: TextIcon,
+      width: 220,
+      type: "text",
+      value: (row) => row.title ?? null,
+      preview: (row) => row.title ?? null,
+      cell: (row) => <DatabaseReadCell>{row.title ?? ""}</DatabaseReadCell>,
     },
     propertyColumn<Row>({
       type: "relation",
@@ -375,46 +435,21 @@ export function quoteColumns(): DatabaseColumn<Row>[] {
         quoteStatusPresentation(row.status, row.quote_state, quoteExpired(row))
           .label,
       cell: (row, wrapped) => (
-        <DatabaseSelectCell
-          readOnly
-          value={quoteChipStatus(row)}
-          label="Status"
-          options={QUOTE_STATUS_OPTIONS}
-          wrapped={wrapped}
-        />
+        <span className="flex min-w-0 flex-1 items-center gap-1">
+          <DatabaseSelectCell
+            readOnly
+            value={quoteChipStatus(row)}
+            label="Status"
+            options={QUOTE_STATUS_OPTIONS}
+            wrapped={wrapped}
+          />
+          {row.view_count && quoteChipStatus(row) === "issued" ? (
+            <span className="shrink-0 pe-2 text-xs text-muted-foreground tabular-nums">
+              Viewed ×{row.view_count}
+            </span>
+          ) : null}
+        </span>
       ),
-    },
-    {
-      id: "created",
-      label: "Created",
-      icon: Calendar03Icon,
-      width: 140,
-      type: "date",
-      value: (row) => row.created_at,
-      preview: (row) => formatShopDay(row.created_at),
-      cell: (row) => shopDayCell(row.created_at),
-    },
-    {
-      id: "expires",
-      label: "Valid until",
-      icon: Calendar03Icon,
-      width: 140,
-      type: "date",
-      sortable: true,
-      value: (row) => row.expires_at,
-      preview: (row) => (row.expires_at ? formatShopDay(row.expires_at) : null),
-      cell: (row) => shopDayCell(row.expires_at),
-    },
-    {
-      id: "updated",
-      label: "Last change",
-      icon: Clock01Icon,
-      width: 140,
-      type: "date",
-      sortable: true,
-      value: (row) => row.updated_at,
-      preview: (row) => formatShopDay(row.updated_at),
-      cell: (row) => shopDayCell(row.updated_at),
     },
     {
       id: "total",
@@ -436,6 +471,77 @@ export function quoteColumns(): DatabaseColumn<Row>[] {
         <DatabaseReadCell numeric>
           <MoneyText value={row.total} />
         </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "sent",
+      label: "Sent",
+      icon: SentIcon,
+      width: 140,
+      type: "date",
+      value: (row) => row.sent_at ?? null,
+      preview: (row) => (row.sent_at ? formatShopDay(row.sent_at) : null),
+      cell: (row) => shopDayCell(row.sent_at),
+    },
+    {
+      id: "created",
+      label: "Created",
+      icon: Calendar03Icon,
+      width: 140,
+      type: "date",
+      value: (row) => row.created_at,
+      preview: (row) => formatShopDay(row.created_at),
+      cell: (row) => shopDayCell(row.created_at),
+    },
+    {
+      id: "expires",
+      label: "Valid until",
+      icon: Calendar03Icon,
+      width: 140,
+      type: "date",
+      sortable: true,
+      value: (row) => row.expires_at,
+      preview: (row) => quoteValidity(row)?.text ?? null,
+      cell: (row) => {
+        const validity = quoteValidity(row)
+        return (
+          <DatabaseReadCell>
+            {validity ? (
+              <span
+                className={
+                  validity.soon ? "text-warning-foreground" : undefined
+                }
+              >
+                {validity.text}
+              </span>
+            ) : (
+              ""
+            )}
+          </DatabaseReadCell>
+        )
+      },
+    },
+    {
+      id: "updated",
+      label: "Last change",
+      icon: Clock01Icon,
+      width: 140,
+      type: "date",
+      sortable: true,
+      value: (row) => row.updated_at,
+      preview: (row) => formatShopDay(row.updated_at),
+      cell: (row) => shopDayCell(row.updated_at),
+    },
+    {
+      id: "owner",
+      label: "Owner",
+      icon: UserCircleIcon,
+      width: 160,
+      type: "text",
+      value: (row) => row.owner_name ?? null,
+      preview: (row) => row.owner_name ?? null,
+      cell: (row) => (
+        <DatabaseReadCell>{row.owner_name ?? ""}</DatabaseReadCell>
       ),
     },
   ])
