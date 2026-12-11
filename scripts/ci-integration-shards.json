@@ -88,6 +88,18 @@
           "estimated_seconds": 4.9
         },
         {
+          "name": "live_tests_agents::agents_are_shaped_by_their_manager_and_chats_stay_with_their_person",
+          "estimated_seconds": 4.5
+        },
+        {
+          "name": "live_tests_agents::job_defaults_apply_where_a_person_has_no_adjustment_of_their_own",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_agents::notification_choices_keep_the_existing_email_switches_in_step",
+          "estimated_seconds": 3.4
+        },
+        {
           "name": "live_tests_business_access::configuration::configuration_persists_profile_completion_replay_and_me_without_postings",
           "estimated_seconds": 3.7
         },
@@ -132,10 +144,6 @@
           "estimated_seconds": 5.8
         },
         {
-          "name": "live_tests_credentials::live::switch_presenter_expiring_during_advisory_wait_mints_nothing",
-          "estimated_seconds": 6.7
-        },
-        {
           "name": "live_tests_credit_apply::customer_deposit_pays_a_later_invoice_oldest_first",
           "estimated_seconds": 1.9
         },
@@ -164,32 +172,12 @@
           "estimated_seconds": 4.7
         },
         {
-          "name": "live_tests_database_views::views_are_each_persons_own_and_the_owner_shares_with_the_shop",
-          "estimated_seconds": 4.1
-        },
-        {
           "name": "live_tests_database_views::dashboards_keep_their_cards_and_refuse_a_card_off_the_grid",
           "estimated_seconds": 3.3
         },
         {
-          "name": "live_tests_agents::agents_are_shaped_by_their_manager_and_chats_stay_with_their_person",
-          "estimated_seconds": 4.5
-        },
-        {
-          "name": "live_tests_agents::job_defaults_apply_where_a_person_has_no_adjustment_of_their_own",
-          "estimated_seconds": 4.0
-        },
-        {
-          "name": "live_tests_agents::notification_choices_keep_the_existing_email_switches_in_step",
-          "estimated_seconds": 3.4
-        },
-        {
-          "name": "live_tests_settings_data::activity_log_filters_pages_and_counts_days_and_lists_imports",
-          "estimated_seconds": 3.4
-        },
-        {
-          "name": "live_tests_settings_data::trash_lists_archived_records_and_a_custom_field_comes_back_with_its_values",
-          "estimated_seconds": 3.4
+          "name": "live_tests_database_views::views_are_each_persons_own_and_the_owner_shares_with_the_shop",
+          "estimated_seconds": 4.1
         },
         {
           "name": "live_tests_device_buyback::buying_back_a_sold_phone_takes_in_the_same_device",
@@ -226,10 +214,6 @@
         {
           "name": "live_tests_lifecycle::live::approved_intent_survives_horizon_outage",
           "estimated_seconds": 3.5
-        },
-        {
-          "name": "live_tests_lifecycle::live::concurrent_reset_vs_login_no_post_revocation_session",
-          "estimated_seconds": 7.0
         },
         {
           "name": "live_tests_lifecycle::live::confirmation_checks_the_signup_password",
@@ -370,6 +354,14 @@
         {
           "name": "live_tests_sales_work::non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent",
           "estimated_seconds": 4.1
+        },
+        {
+          "name": "live_tests_settings_data::activity_log_filters_pages_and_counts_days_and_lists_imports",
+          "estimated_seconds": 3.4
+        },
+        {
+          "name": "live_tests_settings_data::trash_lists_archived_records_and_a_custom_field_comes_back_with_its_values",
+          "estimated_seconds": 3.4
         },
         {
           "name": "live_tests_stocktakes::stocktake_drafts_count_preview_rebase_without_posting",
@@ -606,6 +598,22 @@
           "estimated_seconds": 4.2
         },
         {
+          "name": "live_tests_document_figures::document_title_and_look_freeze_at_issue",
+          "estimated_seconds": 2.0
+        },
+        {
+          "name": "live_tests_document_figures::invoice_figures_agree_with_the_register_and_reports",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_document_figures::quote_figures_follow_sending_and_approval",
+          "estimated_seconds": 1.5
+        },
+        {
+          "name": "live_tests_document_figures::quote_views_versions_and_staff_expiry",
+          "estimated_seconds": 1.5
+        },
+        {
           "name": "live_tests_document_paging::document_pages_and_origin_returns_reach_beyond_legacy_cap",
           "estimated_seconds": 7.4
         },
@@ -648,22 +656,6 @@
         {
           "name": "live_tests_invoice_followup::quote_activity_tracks_issue_acceptance_and_conversion",
           "estimated_seconds": 1.3
-        },
-        {
-          "name": "live_tests_document_figures::invoice_figures_agree_with_the_register_and_reports",
-          "estimated_seconds": 3.0
-        },
-        {
-          "name": "live_tests_document_figures::quote_figures_follow_sending_and_approval",
-          "estimated_seconds": 1.5
-        },
-        {
-          "name": "live_tests_document_figures::quote_views_versions_and_staff_expiry",
-          "estimated_seconds": 1.5
-        },
-        {
-          "name": "live_tests_document_figures::document_title_and_look_freeze_at_issue",
-          "estimated_seconds": 2.0
         },
         {
           "name": "live_tests_invoice_terms_discounts::live_tests_invoice_terms_override_is_frozen_audited_and_scoped",
@@ -1062,6 +1054,10 @@
         {
           "name": "live_tests_credentials::live::password_change_enforces_revokes_and_relogin",
           "estimated_seconds": 7.6
+        },
+        {
+          "name": "live_tests_credentials::live::switch_presenter_expiring_during_advisory_wait_mints_nothing",
+          "estimated_seconds": 6.7
         },
         {
           "name": "live_tests_credentials::live::two_factor_gates_managed_sign_in",
@@ -1524,6 +1520,10 @@
         {
           "name": "live_tests_lifecycle::live::concurrent_finalize_emits_single_audit",
           "estimated_seconds": 2.3
+        },
+        {
+          "name": "live_tests_lifecycle::live::concurrent_reset_vs_login_no_post_revocation_session",
+          "estimated_seconds": 7.0
         },
         {
           "name": "live_tests_lifecycle::live::cross_ip_forgot_rotation_single_live_cap",
