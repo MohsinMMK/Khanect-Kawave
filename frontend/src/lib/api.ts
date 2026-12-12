@@ -112,6 +112,7 @@ import type {
   PartyNoteList,
   PosBootstrap,
   SellBootstrap,
+  SellStock,
   SellVariant,
   PartyBalance,
   CreditApplicationRequest,
@@ -208,6 +209,14 @@ export function fetchSellBootstrap() {
 /** The till's items alone: active items of active products, with product facts. */
 export function fetchSellVariants() {
   return apiRequest<SellVariant[]>("GET", "/api/pos/sell-variants")
+}
+
+/** The till's units now for every item one posted document moved stock for. */
+export function fetchSellStock(documentId: string) {
+  return apiRequest<SellStock[]>(
+    "GET",
+    `/api/pos/sell-stock?document_id=${encodeURIComponent(documentId)}`
+  )
 }
 
 export function fetchUsers() {

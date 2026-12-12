@@ -4,7 +4,8 @@ import { toast } from "@/lib/toast"
 import { postSale } from "@/lib/api"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
-import { keys, refreshAfterPosting } from "@/lib/query-keys"
+import { keys } from "@/lib/query-keys"
+import { refreshAfterSale } from "@/lib/sell-stock-refresh"
 import { sessionRuntime } from "@/lib/session-runtime"
 import type { DocumentView } from "@/lib/types"
 import { useBusinessMutation } from "@/lib/use-business-mutation"
@@ -113,8 +114,9 @@ export function useSalePosting({
       queryClient.setQueryData(keys.document(document.id), document)
       onPosted(document)
       // Refresh the page beneath the panel as well as stock, till and
-      // balances. Not awaited, so the next sale can start meanwhile.
-      void refreshAfterPosting(queryClient).then((refreshed) => {
+      // balances; the till's items update only the units this sale moved.
+      // Not awaited, so the next sale can start meanwhile.
+      void refreshAfterSale(queryClient, document.id).then((refreshed) => {
         if (
           sessionRuntime.getSnapshot().epoch === taskEpoch.current &&
           !refreshed

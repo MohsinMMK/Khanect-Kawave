@@ -1,0 +1,54 @@
+import type { QueryClient } from "@tanstack/react-query"
+
+import { fetchSellStock } from "./api"
+import { keys, postingRefreshKeys } from "./query-keys"
+import type { SellVariant } from "./types"
+
+/**
+ * Updates the till's item list after a sale it posted: only the units of the
+ * items the sale moved stock for (its lines, the phones it sold and the
+ * ingredients its recipes used), read from `/api/pos/sell-stock`, instead of
+ * reading every item again. When that read fails, the whole list is read
+ * again as after any other posting.
+ */
+async function patchSellStock(
+  queryClient: QueryClient,
+  documentId: string
+): Promise<void> {
+  try {
+    const moved = await fetchSellStock(documentId)
+    const units = new Map(moved.map((row) => [row.variant_id, row.on_hand]))
+    queryClient.setQueriesData<SellVariant[]>(
+      { queryKey: keys.sellVariants },
+      (list) =>
+        list?.map((variant) =>
+          units.has(variant.id)
+            ? { ...variant, on_hand: units.get(variant.id) ?? null }
+            : variant
+        )
+    )
+  } catch {
+    await queryClient.invalidateQueries({ queryKey: keys.sellVariants })
+  }
+}
+
+/**
+ * `refreshAfterPosting` for a sale: the same refresh, except that the till's
+ * item list has only the moved items' units updated (`patchSellStock`). Every
+ * other posting still reads the whole list again, since a purchase, return,
+ * count or transfer can change any item. Resolves true only when every
+ * refresh succeeded.
+ */
+export async function refreshAfterSale(
+  queryClient: QueryClient,
+  documentId: string
+): Promise<boolean> {
+  const sellVariants = JSON.stringify(keys.sellVariants)
+  const results = await Promise.allSettled([
+    ...postingRefreshKeys()
+      .filter((queryKey) => JSON.stringify(queryKey) !== sellVariants)
+      .map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+    patchSellStock(queryClient, documentId),
+  ])
+  return results.every((result) => result.status === "fulfilled")
+}

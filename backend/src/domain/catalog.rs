@@ -477,15 +477,7 @@ pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppEr
         .map(|row| {
             let tracking_mode: String = row.try_get("tracking_mode")?;
             let stock_mode: String = row.try_get("stock_mode")?;
-            let on_hand = if stock_mode == "made_to_order" {
-                None
-            } else if tracking_mode == "serialized" {
-                Some(quantity_string(rust_decimal::Decimal::from(
-                    row.try_get::<i64, _>("available_devices")?,
-                )))
-            } else {
-                Some(quantity_string(row.try_get("counted_quantity")?))
-            };
+            let on_hand = sell_on_hand(&row, &tracking_mode, &stock_mode)?;
             Ok(SellVariant {
                 id: row.try_get("id")?,
                 sku: row.try_get("sku")?,
@@ -532,6 +524,74 @@ pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppEr
                         Default::default()
                     },
                 ),
+            })
+        })
+        .collect()
+}
+
+/// `SellVariant::on_hand` from a row's `counted_quantity` and
+/// `available_devices`: none for a made-to-order item, the available devices
+/// for a serialized one, else the counted quantity.
+fn sell_on_hand(
+    row: &sqlx::postgres::PgRow,
+    tracking_mode: &str,
+    stock_mode: &str,
+) -> Result<Option<String>, AppError> {
+    Ok(if stock_mode == "made_to_order" {
+        None
+    } else if tracking_mode == "serialized" {
+        Some(quantity_string(rust_decimal::Decimal::from(
+            row.try_get::<i64, _>("available_devices")?,
+        )))
+    } else {
+        Some(quantity_string(row.try_get("counted_quantity")?))
+    })
+}
+
+/// One till item's units now, as `SellVariant::on_hand` gives them.
+#[derive(Debug, Serialize)]
+pub struct SellStock {
+    pub variant_id: String,
+    pub on_hand: Option<String>,
+}
+
+/// The till's units now, at the shop's current location, for every active
+/// item a posted document moved stock for: its lines, the phones it sold and
+/// the ingredients its recipes used. Sell reads this after its own sale
+/// instead of the whole item list. The answer comes from the stock records,
+/// so it is the same however often it is asked; an unknown document, or one
+/// that moved no stock, gives an empty list.
+pub async fn list_sell_stock_for_document(
+    pool: &PgPool,
+    document_id: &str,
+) -> Result<Vec<SellStock>, AppError> {
+    let rows = sqlx::query(
+        "SELECT v.id, v.tracking_mode, v.stock_mode,
+                COALESCE((SELECT SUM(e.quantity)
+                            FROM stock_cost_events e
+                           WHERE e.variant_id = v.id AND e.device_id IS NULL
+                             AND e.location_id = h.current_location_id), 0) AS counted_quantity,
+                (SELECT COUNT(*)
+                   FROM devices x
+                  WHERE x.variant_id = v.id AND x.status = 'available'
+                    AND x.location_id = h.current_location_id) AS available_devices
+         FROM variants v
+         JOIN products p ON p.id = v.product_id
+         JOIN shop_settings h ON h.id = 1
+         WHERE v.is_active AND p.is_active
+           AND v.id IN (SELECT m.variant_id FROM stock_cost_events m WHERE m.document_id = $1)
+         ORDER BY v.id",
+    )
+    .bind(document_id)
+    .fetch_all(pool)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            let tracking_mode: String = row.try_get("tracking_mode")?;
+            let stock_mode: String = row.try_get("stock_mode")?;
+            Ok(SellStock {
+                on_hand: sell_on_hand(&row, &tracking_mode, &stock_mode)?,
+                variant_id: row.try_get("id")?,
             })
         })
         .collect()

@@ -448,6 +448,7 @@ pub(crate) fn router_with_document_dependencies(
         .route("/api/pos/bootstrap", get(pos::bootstrap))
         .route("/api/pos/sell-bootstrap", get(pos::sell_bootstrap))
         .route("/api/pos/sell-variants", get(pos::sell_variants))
+        .route("/api/pos/sell-stock", get(pos::sell_stock))
         .route("/api/users", get(users::list).post(users::create))
         .route("/api/users/{id}", patch(users::patch))
         .route("/api/settings", get(settings::get).patch(settings::patch))
