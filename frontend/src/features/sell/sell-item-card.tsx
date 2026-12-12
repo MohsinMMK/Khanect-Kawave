@@ -44,7 +44,7 @@ const STOCK_BADGE = {
 
 /**
  * The cover of a Sell card or row: the item's photo, else its brand's logo,
- * else its section's icon.
+ * else its section's icon, else a package (a folder means a section).
  */
 export function SellItemPicture({ variant }: { variant: SellVariant }) {
   if (variant.image_id)
@@ -69,7 +69,13 @@ export function SellItemPicture({ variant }: { variant: SellVariant }) {
     )
   return (
     <IconTile size="lg" aria-hidden="true" className="bg-background">
-      <HugeiconsIcon icon={menuSectionIcon(variant.category_icon)} />
+      <HugeiconsIcon
+        icon={
+          variant.category_icon
+            ? menuSectionIcon(variant.category_icon)
+            : Package01Icon
+        }
+      />
     </IconTile>
   )
 }

@@ -60,12 +60,13 @@ export function CheckoutCustomerStep({
     )
   return (
     <>
-      <CheckoutQuestion>Who is it for?</CheckoutQuestion>
-      {onAccount ? (
-        <p className="-mt-3 text-sm text-muted-foreground">
-          An on-account sale needs a customer.
-        </p>
-      ) : null}
+      <CheckoutQuestion
+        description={
+          onAccount ? "An on-account sale needs a customer." : undefined
+        }
+      >
+        Who is it for?
+      </CheckoutQuestion>
       <SearchField
         id="sell-customer"
         aria-label="Find a customer"
@@ -92,11 +93,10 @@ export function CheckoutCustomerStep({
             <ChoiceRow
               leading={
                 <IconTile size="sm">
-                  <HugeiconsIcon icon={UserIcon} size={18} aria-hidden="true" />
+                  <HugeiconsIcon icon={UserIcon} size={16} aria-hidden="true" />
                 </IconTile>
               }
               label="Walk-in customer"
-              trailing="dot"
               selected={customerId === "" && !onAccount}
               onClick={() => onChoose("")}
             />
@@ -123,7 +123,6 @@ export function CheckoutCustomerStep({
                     ? "Has overdue unpaid invoices"
                     : undefined
               }
-              trailing="dot"
               selected={party.id === customerId}
               onClick={() => onChoose(party.id)}
             />

@@ -9,14 +9,20 @@ import {
 
 import { AppSelect } from "@/components/app-select"
 import { LineCardRow } from "@/components/line-card"
-import { MoneyText } from "@/components/money-text"
+import { AmountFigure, MoneyText } from "@/components/money-text"
 import { Button } from "@/components/ui/button"
-import { FieldError } from "@/components/ui/field"
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Input } from "@/components/ui/input"
 import { quickCashNotes } from "@/features/money/cash-shift"
 import {
   displayQuantity,
+  formatMoney,
   moneyAtLeast,
   moneyDecimalsRule,
   moneyEqual,
@@ -71,7 +77,7 @@ export function CheckoutPaymentsTaken({
         >
           <HugeiconsIcon
             icon={salePaymentIcons[payment.method]}
-            size={18}
+            size={16}
             aria-hidden="true"
             className="shrink-0 text-muted-foreground"
           />
@@ -119,12 +125,11 @@ function TerminalReferenceRow({
           autoComplete="off"
         />
       </LineCardRow>
-      <p
-        id="sell-terminal-reference-hint"
-        className="pb-3 text-xs text-muted-foreground"
-      >
-        Never enter a card number.
-      </p>
+      <div className="pb-3">
+        <FieldDescription id="sell-terminal-reference-hint">
+          Never enter a card number.
+        </FieldDescription>
+      </div>
     </>
   )
 }
@@ -181,10 +186,10 @@ function CreditReasonField({
   onChange: (reason: string) => void
 }) {
   return (
-    <div className="flex flex-col gap-2">
-      <label htmlFor="sale-credit-override" className="text-sm font-medium">
+    <Field>
+      <FieldLabel htmlFor="sale-credit-override">
         Reason for extra credit
-      </label>
+      </FieldLabel>
       <Input
         id="sale-credit-override"
         value={reason}
@@ -193,13 +198,10 @@ function CreditReasonField({
         autoComplete="off"
         aria-describedby="sale-credit-override-hint"
       />
-      <p
-        id="sale-credit-override-hint"
-        className="text-xs text-muted-foreground"
-      >
+      <FieldDescription id="sale-credit-override-hint">
         Needed only when the owner allows a sale above the customer’s limit.
-      </p>
-    </div>
+      </FieldDescription>
+    </Field>
   )
 }
 
@@ -364,7 +366,9 @@ export function CheckoutAmountStep({
             ) : null}
             <div id="sell-cash-received-result" aria-live="polite">
               {!received ? null : change === null ? (
-                <p className="pb-3 text-sm text-destructive">
+                // A plain line: the result box is already polite live text,
+                // so an alert here would interrupt while the cash is typed.
+                <p className="pb-3 text-xs text-destructive-foreground">
                   Enter the cash given {moneyDecimalsRule()}.
                 </p>
               ) : (
@@ -372,13 +376,13 @@ export function CheckoutAmountStep({
                   icon={MoneyExchange01Icon}
                   label={short ? "Still needed" : "Change to give"}
                 >
-                  <span
+                  <AmountFigure
                     className={
-                      short ? "text-destructive" : "text-lg text-success"
+                      short ? "text-destructive-foreground" : "text-success"
                     }
                   >
-                    <MoneyText value={short ? change.slice(1) : change} />
-                  </span>
+                    {formatMoney(short ? change.slice(1) : change)}
+                  </AmountFigure>
                 </LineCardRow>
               )}
             </div>
@@ -454,23 +458,24 @@ export function CheckoutSettledStep({
   const change = moneyPositive(changeDue)
   return (
     <>
-      <CheckoutQuestion>
+      <CheckoutQuestion
+        description={
+          overpaid ? (
+            <p role="status">
+              The payments are <MoneyText value={overpaid} /> more than the
+              total. Remove a payment, then take what is left.
+            </p>
+          ) : !appliedPayments.length ? (
+            <p>Discount covers the full sale. No payment is needed.</p>
+          ) : undefined
+        }
+      >
         {overpaid
           ? "Paid too much"
           : appliedPayments.length
             ? "Ready to complete"
             : "Nothing to pay"}
       </CheckoutQuestion>
-      {overpaid ? (
-        <p role="status" className="-mt-3 text-sm text-muted-foreground">
-          The payments are <MoneyText value={overpaid} /> more than the total.
-          Remove a payment, then take what is left.
-        </p>
-      ) : !appliedPayments.length ? (
-        <p className="-mt-3 text-sm text-muted-foreground">
-          Discount covers the full sale. No payment is needed.
-        </p>
-      ) : null}
       <CheckoutPaymentsTaken
         payments={appliedPayments}
         onRemove={onRemovePayment}
@@ -479,9 +484,9 @@ export function CheckoutSettledStep({
         <CheckoutPanel>
           {change ? (
             <LineCardRow icon={MoneyExchange01Icon} label="Change to give">
-              <span className="text-lg text-success">
-                <MoneyText value={changeDue} />
-              </span>
+              <AmountFigure className="text-success">
+                {formatMoney(changeDue)}
+              </AmountFigure>
             </LineCardRow>
           ) : null}
           {card ? (

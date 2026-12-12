@@ -19,7 +19,7 @@ import {
   ArrowDown01Icon,
   ArrowUp01Icon,
   MoreHorizontalIcon,
-  DashboardSquare01Icon,
+  KeyboardIcon,
   Layers01Icon,
   Wrench01Icon,
   DragDropVerticalIcon,
@@ -173,7 +173,7 @@ export function SellPanelGroup({
           {
             id: KEYS_SECTION,
             label: t("shell.sellKeys"),
-            icon: DashboardSquare01Icon,
+            icon: KeyboardIcon,
           },
         ]
       : []),

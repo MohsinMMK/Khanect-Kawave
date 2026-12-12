@@ -48,7 +48,8 @@ import {
   removeCard,
   resizeCard,
   setCardPeriod,
-  sizeLabel,
+  sizeId,
+  sizeName,
   type Dashboard,
   type DashboardCard,
 } from "./dashboard-layout"
@@ -137,7 +138,7 @@ export function DashboardGrid({
     if (next.w === card.w && next.h === card.h) return
     onChange((current) => resizeCard(current, card.id, next))
     onAnnounce(
-      t("dashboard.resized", { title: title(card), size: sizeLabel(next) })
+      t("dashboard.resized", { title: title(card), size: t(sizeName(next)) })
     )
   }
 
@@ -298,32 +299,30 @@ export function DashboardGrid({
                       size="xs"
                       aria-label={t("dashboard.size", {
                         title: name,
-                        size: sizeLabel(card),
+                        size: t(sizeName(card)),
                       })}
                     />
                   }
                 >
-                  <span className="tabular-nums">{sizeLabel(card)}</span>
+                  <span>{t(sizeName(card))}</span>
                   <HugeiconsIcon icon={ArrowDown01Icon} aria-hidden="true" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" width="auto">
                   <DropdownMenuRadioGroup
-                    value={sizeLabel(card)}
+                    value={sizeId(card)}
                     onValueChange={(value: string) => {
                       const chosen = CARD_SIZES.find(
-                        (option) => sizeLabel(option) === value
+                        (option) => sizeId(option) === value
                       )
                       if (chosen) sizeTo(card, chosen.w, chosen.h)
                     }}
                   >
                     {CARD_SIZES.map((option) => (
                       <DropdownMenuRadioItem
-                        key={sizeLabel(option)}
-                        value={sizeLabel(option)}
+                        key={sizeId(option)}
+                        value={sizeId(option)}
                       >
-                        <span className="tabular-nums">
-                          {sizeLabel(option)}
-                        </span>
+                        {t(sizeName(option))}
                       </DropdownMenuRadioItem>
                     ))}
                   </DropdownMenuRadioGroup>
@@ -419,7 +418,7 @@ export function DashboardGrid({
                 <div
                   aria-hidden="true"
                   title={t("dashboard.resize", { title: name })}
-                  className="absolute end-0 bottom-0 hidden size-4 cursor-nwse-resize touch-none @3xl/dashboard:block rtl:cursor-nesw-resize"
+                  className="absolute end-0 bottom-0 hidden size-6 cursor-nwse-resize touch-none @3xl/dashboard:block rtl:cursor-nesw-resize pointer-coarse:size-11"
                   onPointerDown={(event) => resizeStart(card, event)}
                   onPointerMove={resizeMove}
                   onPointerUp={() => resizeEnd(card)}
@@ -428,7 +427,7 @@ export function DashboardGrid({
                     setPreview(null)
                   }}
                 >
-                  <span className="absolute end-1 bottom-1 size-2 rounded-full bg-primary/40" />
+                  <span className="absolute end-1.5 bottom-1.5 size-2 rounded-full bg-primary/40" />
                 </div>
               ) : null}
             </RecordPanel>

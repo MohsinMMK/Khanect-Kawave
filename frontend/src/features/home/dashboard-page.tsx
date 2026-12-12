@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react"
 import {
   ArrowDown01Icon,
   Copy01Icon,
-  DashboardSquare01Icon,
+  DashboardCircleIcon,
   Delete02Icon,
   InformationCircleIcon,
   PencilEdit02Icon,
@@ -30,6 +30,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
+import { FieldDescription } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
@@ -169,7 +170,9 @@ export function DashboardPage({
     changeActive((dashboard) =>
       addCard(dashboard, definition.kind, definition.size)
     )
-    setAnnouncement(t("dashboard.added", { title: t(definition.title) }))
+    // The toast is seen above the open sheet and read out on its own, so
+    // the page's announcer stays quiet (one signal).
+    toast.success(t("dashboard.added", { title: t(definition.title) }))
   }
 
   const empty = Boolean(active && !active.cards.length)
@@ -182,7 +185,7 @@ export function DashboardPage({
         role="region"
         aria-label={t("dashboard.region")}
         title={t("nav.dashboard")}
-        titleIcon={DashboardSquare01Icon}
+        titleIcon={DashboardCircleIcon}
         actions={
           active && !empty ? (
             <Button
@@ -206,6 +209,7 @@ export function DashboardPage({
                 label: t("dashboard.addCard"),
                 onClick: () => setAdding(true),
                 disabled: cardsFull,
+                describedBy: cardsFull ? "dashboard-cards-limit" : undefined,
               }
             : null
         }
@@ -242,7 +246,7 @@ export function DashboardPage({
               <DropdownMenuContent align="start" width="auto" className="w-60">
                 <MenuNameField
                   key={active.id}
-                  icon={DashboardSquare01Icon}
+                  icon={DashboardCircleIcon}
                   defaultValue={active.name}
                   label={t("dashboard.nameLabel")}
                   maxLength={DASHBOARD_NAME_MAX_CHARS}
@@ -277,19 +281,25 @@ export function DashboardPage({
           variant="ghost"
           size="sm"
           disabled={full}
-          title={
-            full
-              ? t("dashboard.limitDashboards", {
-                  count: String(DASHBOARD_MAX_COUNT),
-                })
-              : undefined
-          }
+          aria-describedby={full ? "dashboard-count-limit" : undefined}
           onClick={addDashboard}
         >
           <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
           {t("dashboard.addDashboard")}
         </Button>
       </div>
+      {full ? (
+        <FieldDescription id="dashboard-count-limit">
+          {t("dashboard.limitDashboards", {
+            count: String(DASHBOARD_MAX_COUNT),
+          })}
+        </FieldDescription>
+      ) : null}
+      {cardsFull ? (
+        <FieldDescription id="dashboard-cards-limit">
+          {t("dashboard.limitCards", { count: String(DASHBOARD_MAX_CARDS) })}
+        </FieldDescription>
+      ) : null}
 
       {editing && !empty ? (
         <Alert variant="info" role="note">
@@ -302,14 +312,14 @@ export function DashboardPage({
       ) : null}
 
       {saveState === "unsaved" ? (
-        <p className="text-sm text-muted-foreground" role="status">
-          {t("dashboard.notSaved")}
-        </p>
+        <Alert variant="warning" role="status">
+          <AlertDescription>{t("dashboard.notSaved")}</AlertDescription>
+        </Alert>
       ) : null}
       {loadFailed ? (
-        <p className="text-sm text-muted-foreground" role="status">
-          {t("dashboard.loadFailed")}
-        </p>
+        <Alert variant="warning" role="status">
+          <AlertDescription>{t("dashboard.loadFailed")}</AlertDescription>
+        </Alert>
       ) : null}
 
       {loading ? (
@@ -323,7 +333,7 @@ export function DashboardPage({
         <Empty kind="nothing-yet">
           <EmptyHeader>
             <EmptyMedia variant="icon">
-              <HugeiconsIcon icon={DashboardSquare01Icon} aria-hidden="true" />
+              <HugeiconsIcon icon={DashboardCircleIcon} aria-hidden="true" />
             </EmptyMedia>
             <EmptyTitle>{t("dashboard.empty.title")}</EmptyTitle>
             <EmptyDescription>

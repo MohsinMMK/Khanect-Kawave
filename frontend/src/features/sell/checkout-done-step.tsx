@@ -8,12 +8,7 @@ import {
   Tick02Icon,
 } from "@hugeicons/core-free-icons"
 
-import {
-  ChoiceList,
-  ChoiceRow,
-  ChoiceRowContent,
-  choiceRowClassName,
-} from "@/components/choice-list"
+import { ChoiceList, ChoiceRow } from "@/components/choice-list"
 import { IconTile } from "@/components/icon-tile"
 import { AmountFigure } from "@/components/money-text"
 import { RecordPanel } from "@/components/ui/record-panel"
@@ -40,7 +35,7 @@ const ShareLinkDialog = lazy(() =>
 function RowIcon({ icon }: { icon: typeof PrinterIcon }) {
   return (
     <IconTile size="sm">
-      <HugeiconsIcon icon={icon} size={18} aria-hidden="true" />
+      <HugeiconsIcon icon={icon} size={16} aria-hidden="true" />
     </IconTile>
   )
 }
@@ -72,6 +67,8 @@ export function CheckoutDoneStep({
   return (
     <>
       <div className="flex flex-col items-center gap-3 pt-2 text-center">
+        {/* IconTile has no success tone, so the done mark keeps its own
+            round success tint (DESIGN.md allows rounded-full). */}
         <span className="flex size-14 items-center justify-center rounded-full bg-success/15 text-success">
           <HugeiconsIcon icon={Tick02Icon} size={28} aria-hidden="true" />
         </span>
@@ -124,7 +121,6 @@ export function CheckoutDoneStep({
                 <ChoiceRow
                   leading={<RowIcon icon={PrinterIcon} />}
                   label="Print receipt"
-                  trailing="chevron"
                   disabled
                 />
               }
@@ -140,7 +136,6 @@ export function CheckoutDoneStep({
                   <ChoiceRow
                     leading={<RowIcon icon={PrinterIcon} />}
                     label="Print receipt"
-                    trailing="chevron"
                   />
                 }
               />
@@ -153,23 +148,21 @@ export function CheckoutDoneStep({
               leading={<RowIcon icon={QrCodeIcon} />}
               label="Show QR code"
               hint="The customer scans it to keep the receipt"
-              trailing="chevron"
               onClick={() => setCodeOpen(true)}
             />
           </li>
         ) : null}
         <li>
-          <Link
-            to="/documents/$documentId"
-            params={{ documentId: sale.id }}
-            className={choiceRowClassName}
-          >
-            <ChoiceRowContent
-              leading={<RowIcon icon={Invoice01Icon} />}
-              label="See the invoice"
-              trailing="chevron"
-            />
-          </Link>
+          <ChoiceRow
+            render={
+              <Link
+                to="/documents/$documentId"
+                params={{ documentId: sale.id }}
+              />
+            }
+            leading={<RowIcon icon={Invoice01Icon} />}
+            label="See the invoice"
+          />
         </li>
       </ChoiceList>
       {canShare && codeOpen ? (

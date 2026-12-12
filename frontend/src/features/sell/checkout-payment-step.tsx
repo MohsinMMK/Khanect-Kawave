@@ -4,6 +4,7 @@ import { ChoiceList, ChoiceRow } from "@/components/choice-list"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { Button } from "@/components/ui/button"
+import { FieldDescription } from "@/components/ui/field"
 
 import { CheckoutQuestion } from "./checkout-question"
 import { SALE_PAYMENT_METHODS, salePaymentIcons } from "./checkout-payment"
@@ -53,7 +54,7 @@ export function CheckoutPaymentStep({
                 <IconTile size="sm">
                   <HugeiconsIcon
                     icon={salePaymentIcons[option]}
-                    size={18}
+                    size={16}
                     aria-hidden="true"
                   />
                 </IconTile>
@@ -66,7 +67,6 @@ export function CheckoutPaymentStep({
                     : "Pay later. Needs a customer"
                   : undefined
               }
-              trailing="chevron"
               selected={option === method}
               onClick={() => onChoose(option)}
             />
@@ -78,15 +78,14 @@ export function CheckoutPaymentStep({
           <Button
             type="button"
             variant="ghost"
-            aria-pressed={splitting}
             onClick={() => onSplit(!splitting)}
           >
             {splitting ? "Don’t split the payment" : "Split between payments"}
           </Button>
           {splitting ? (
-            <p role="status" className="px-3 text-sm text-muted-foreground">
+            <FieldDescription role="status">
               Choose how the first part is paid.
-            </p>
+            </FieldDescription>
           ) : null}
         </div>
       ) : null}

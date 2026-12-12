@@ -8,6 +8,8 @@
  * the result and saves it with the person's saved views.
  */
 
+import type { MessageKey } from "@/lib/i18n/i18n"
+
 export const GRID_COLUMNS = 12
 export const CARD_MIN_WIDTH = 3
 export const CARD_MAX_WIDTH = GRID_COLUMNS
@@ -75,8 +77,26 @@ export const CARD_SIZES: readonly { w: number; h: number }[] = [
   { w: 12, h: 2 },
 ]
 
-export function sizeLabel(card: { w: number; h: number }) {
-  return `${card.w}×${card.h}`
+/** A size's identity, for choosing it from a menu. */
+export function sizeId(card: { w: number; h: number }) {
+  return `${card.w}x${card.h}`
+}
+
+/** The plain name of each size the bar offers (width in columns by height in rows). */
+const SIZE_NAMES: Record<string, MessageKey> = {
+  "3x2": "dashboard.size.small",
+  "4x4": "dashboard.size.medium",
+  "6x4": "dashboard.size.half",
+  "8x4": "dashboard.size.wide",
+  "12x4": "dashboard.size.full",
+  "4x6": "dashboard.size.tall",
+  "6x6": "dashboard.size.large",
+  "12x2": "dashboard.size.fullShort",
+}
+
+/** A size's plain name; a size dragged to between two presets is Custom. */
+export function sizeName(card: { w: number; h: number }): MessageKey {
+  return SIZE_NAMES[sizeId(card)] ?? "dashboard.size.custom"
 }
 
 function clamp(value: number, min: number, max: number) {

@@ -3,9 +3,18 @@ import type { ReactNode } from "react"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 
-/** A checkout question. Each step moves focus here. */
-export function CheckoutQuestion({ children }: { children: ReactNode }) {
-  return (
+/**
+ * A checkout question. Each step moves focus here. `description` is the one
+ * muted line under it (a reason, a rule), kept with the question.
+ */
+export function CheckoutQuestion({
+  children,
+  description,
+}: {
+  children: ReactNode
+  description?: ReactNode
+}) {
+  const question = (
     <SectionTitle
       size="lg"
       data-slot="checkout-question"
@@ -14,6 +23,13 @@ export function CheckoutQuestion({ children }: { children: ReactNode }) {
     >
       {children}
     </SectionTitle>
+  )
+  if (!description) return question
+  return (
+    <div className="flex flex-col gap-1">
+      {question}
+      <div className="text-sm text-muted-foreground">{description}</div>
+    </div>
   )
 }
 

@@ -3,7 +3,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowLeft01Icon,
   ArrowRight01Icon,
-  DashboardSquare01Icon,
+  KeyboardIcon,
   Layers01Icon,
   PlusSignIcon,
   ViewIcon,
@@ -104,7 +104,7 @@ export function SellSectionTabs({
           {
             id: KEYS_SECTION,
             label: "Keys",
-            icon: DashboardSquare01Icon,
+            icon: KeyboardIcon,
             section: false,
           },
         ]

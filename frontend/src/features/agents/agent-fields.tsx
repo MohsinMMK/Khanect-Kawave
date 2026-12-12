@@ -2,12 +2,20 @@ import { useId, type CSSProperties } from "react"
 import { Tick02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
-import { ChoiceList, ChoiceRow } from "@/components/choice-list"
+import { ChoiceRadioGroup, ChoiceRadioRow } from "@/components/choice-list"
 import { SegmentedChoice } from "@/components/segmented-choice"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useT } from "@/lib/i18n/i18n"
 
@@ -49,8 +57,8 @@ export function AgentNameField({
   const t = useT()
   const id = useId()
   return (
-    <div className="flex flex-col gap-2">
-      <Label htmlFor={id}>{t("agents.field.name")}</Label>
+    <Field>
+      <FieldLabel htmlFor={id}>{t("agents.field.name")}</FieldLabel>
       <Input
         id={id}
         value={value.name}
@@ -62,12 +70,8 @@ export function AgentNameField({
         aria-describedby={error ? `${id}-error` : undefined}
         onChange={(event) => onChange({ name: event.target.value })}
       />
-      {error ? (
-        <p id={`${id}-error`} className="text-xs text-destructive-foreground">
-          {error}
-        </p>
-      ) : null}
-    </div>
+      {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : null}
+    </Field>
   )
 }
 
@@ -75,8 +79,8 @@ export function AgentJobField({ value, onChange, disabled }: FieldProps) {
   const t = useT()
   const id = useId()
   return (
-    <div className="flex flex-col gap-2">
-      <Label htmlFor={id}>{t("agents.field.job")}</Label>
+    <Field>
+      <FieldLabel htmlFor={id}>{t("agents.field.job")}</FieldLabel>
       <Input
         id={id}
         value={value.job}
@@ -85,17 +89,15 @@ export function AgentJobField({ value, onChange, disabled }: FieldProps) {
         disabled={disabled}
         onChange={(event) => onChange({ job: event.target.value })}
       />
-    </div>
+    </Field>
   )
 }
 
 export function AgentColourField({ value, onChange, disabled }: FieldProps) {
   const t = useT()
   return (
-    <fieldset className="flex flex-col gap-2" disabled={disabled}>
-      <legend className="mb-2 text-sm font-medium">
-        {t("agents.field.colour")}
-      </legend>
+    <FieldSet disabled={disabled}>
+      <FieldLegend variant="label">{t("agents.field.colour")}</FieldLegend>
       <div className="flex flex-wrap gap-2">
         {AGENT_COLOURS.map((colour, index) => {
           const chosen = colour.value === value.colour
@@ -124,7 +126,7 @@ export function AgentColourField({ value, onChange, disabled }: FieldProps) {
           )
         })}
       </div>
-    </fieldset>
+    </FieldSet>
   )
 }
 
@@ -137,8 +139,8 @@ export function AgentInstructionsField({
   const t = useT()
   const id = useId()
   return (
-    <div className="flex flex-col gap-2">
-      <Label htmlFor={id}>{t("agents.field.instructions")}</Label>
+    <Field>
+      <FieldLabel htmlFor={id}>{t("agents.field.instructions")}</FieldLabel>
       <Textarea
         id={id}
         value={value.instructions}
@@ -150,29 +152,31 @@ export function AgentInstructionsField({
         autoFocus={autoFocus}
         onChange={(event) => onChange({ instructions: event.target.value })}
       />
-    </div>
+    </Field>
   )
 }
 
-/** The model as answer rows in Create agent; settings use `AgentModelSelect`. */
+/** The model as answer rows in Create agent; settings use `AgentModelSegments`. */
 export function AgentModelChoices({ value, onChange, disabled }: FieldProps) {
   const t = useT()
   return (
-    <ChoiceList label={t("agents.field.model")}>
+    <ChoiceRadioGroup
+      label={t("agents.field.model")}
+      value={value.model}
+      disabled={disabled}
+      onValueChange={(model) =>
+        onChange({ model: model as AgentInput["model"] })
+      }
+    >
       {AGENT_MODELS.map((model) => (
-        <li key={model}>
-          <ChoiceRow
-            trailing="dot"
-            selected={value.model === model}
-            disabled={disabled}
-            label={t(MODEL_DETAILS[model].label)}
-            hint={t(MODEL_DETAILS[model].hint)}
-            leading={null}
-            onClick={() => onChange({ model })}
-          />
-        </li>
+        <ChoiceRadioRow
+          key={model}
+          value={model}
+          label={t(MODEL_DETAILS[model].label)}
+          hint={t(MODEL_DETAILS[model].hint)}
+        />
       ))}
-    </ChoiceList>
+    </ChoiceRadioGroup>
   )
 }
 
@@ -225,51 +229,41 @@ export function AgentCanReadField({
         : value.can_read.filter((entry) => entry !== area),
     })
   return (
-    <fieldset
-      className="flex flex-col gap-2"
+    <FieldSet
       disabled={disabled}
       aria-describedby={error ? `${id}-error` : undefined}
     >
-      <legend className="mb-2 text-sm font-medium">
-        {t("agents.field.canRead")}
-      </legend>
-      <ul className="flex flex-col gap-1">
+      <FieldLegend variant="label">{t("agents.field.canRead")}</FieldLegend>
+      <div data-slot="checkbox-group" className="flex flex-col gap-3">
         {AGENT_AREAS.map((area) => {
           const details = AREA_DETAILS[area]
           const checked = value.can_read.includes(area)
           return (
-            <li key={area}>
-              <label className="flex w-full cursor-pointer items-center gap-3 py-2">
-                <HugeiconsIcon
-                  icon={details.icon}
-                  size={16}
-                  aria-hidden="true"
-                  className="shrink-0 text-muted-foreground"
-                />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="text-sm font-medium">
-                    {t(details.label)}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {t(details.hint)}
-                  </span>
-                </span>
-                <Checkbox
-                  checked={checked}
-                  disabled={disabled}
-                  onCheckedChange={(next) => toggle(area, next === true)}
-                />
-              </label>
-            </li>
+            <Field key={area} orientation="horizontal">
+              <Checkbox
+                id={`${id}-${area}`}
+                checked={checked}
+                disabled={disabled}
+                onCheckedChange={(next) => toggle(area, next === true)}
+              />
+              <FieldContent>
+                <FieldLabel htmlFor={`${id}-${area}`}>
+                  <HugeiconsIcon
+                    icon={details.icon}
+                    size={16}
+                    aria-hidden="true"
+                    className="shrink-0 text-muted-foreground"
+                  />
+                  {t(details.label)}
+                </FieldLabel>
+                <FieldDescription>{t(details.hint)}</FieldDescription>
+              </FieldContent>
+            </Field>
           )
         })}
-      </ul>
-      {error ? (
-        <p id={`${id}-error`} className="text-xs text-destructive-foreground">
-          {error}
-        </p>
-      ) : null}
-    </fieldset>
+      </div>
+      {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : null}
+    </FieldSet>
   )
 }
 
@@ -281,8 +275,8 @@ export function AgentAlwaysKnowField({
   const t = useT()
   const id = useId()
   return (
-    <div className="flex flex-col gap-2">
-      <Label htmlFor={id}>{t("agents.field.alwaysKnowLong")}</Label>
+    <Field>
+      <FieldLabel htmlFor={id}>{t("agents.field.alwaysKnowLong")}</FieldLabel>
       <Textarea
         id={id}
         value={value.always_know}
@@ -293,6 +287,6 @@ export function AgentAlwaysKnowField({
         disabled={disabled}
         onChange={(event) => onChange({ always_know: event.target.value })}
       />
-    </div>
+    </Field>
   )
 }

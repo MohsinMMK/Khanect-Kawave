@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react"
+import { cn } from "cn"
 
 import {
   Tooltip,
@@ -26,6 +27,7 @@ export function HourColumns({
   label,
   columns,
   highlightPeak = false,
+  className,
 }: {
   label: string
   columns: readonly HourColumn[]
@@ -34,6 +36,12 @@ export function HourColumns({
    * one hour that matters stands out (DESIGN.md Charts).
    */
   highlightPeak?: boolean
+  /**
+   * The plot's height; 160px by default. A card that stretches the plot
+   * gives it a fixed height until it has room (`h-40 @3xl/dashboard:h-auto
+   * @3xl/dashboard:flex-1`).
+   */
+  className?: string
 }) {
   if (!columns.length) return null
   const byHour = new Map(columns.map((column) => [column.hour, column]))
@@ -44,10 +52,16 @@ export function HourColumns({
   const every = hours.length > 8 ? 3 : 1
 
   return (
-    <div data-slot="hour-columns" className="flex flex-col gap-2">
+    <div
+      data-slot="hour-columns"
+      className="flex min-h-0 flex-1 flex-col gap-2"
+    >
       <ul
         aria-label={label}
-        className="flex h-40 items-end gap-0.5 border-b border-border"
+        className={cn(
+          "flex items-end gap-0.5 border-b border-border",
+          className ?? "h-40"
+        )}
       >
         {hours.map((hour) => {
           const column = byHour.get(hour)

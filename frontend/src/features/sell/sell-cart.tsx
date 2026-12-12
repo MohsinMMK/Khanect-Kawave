@@ -39,8 +39,10 @@ import {
 } from "@/components/line-card"
 import { lineCardAmount } from "@/components/line-card-amount"
 import { QuantityStepper } from "@/components/quantity-stepper"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { variantThumbnailUrl } from "@/lib/api"
 import {
@@ -300,8 +302,7 @@ export function CartLineThumbnail({
             ? Package01Icon
             : ServiceIcon)
       }
-      size={20}
-      strokeWidth={1.6}
+      size={16}
       aria-hidden="true"
     />
   )
@@ -377,13 +378,9 @@ function CartLineNote({
         />
       </LineCardRow>
       {error ? (
-        <p
-          id={`${id}-note-error`}
-          role="alert"
-          className="pb-2 text-sm text-destructive"
-        >
-          {error}
-        </p>
+        <div className="pb-2">
+          <FieldError id={`${id}-note-error`}>{error}</FieldError>
+        </div>
       ) : null}
     </>
   )
@@ -675,9 +672,9 @@ function CartLineCard({
           {savingShown || changing ? "Saving…" : null}
         </p>
         {line.attention ? (
-          <p role="alert" className="mt-1 text-sm text-destructive">
-            {line.attention}
-          </p>
+          <Alert variant="destructive" className="mt-1">
+            <AlertDescription>{line.attention}</AlertDescription>
+          </Alert>
         ) : null}
         {line.price_needs_confirmation ? (
           <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -693,18 +690,14 @@ function CartLineCard({
           </div>
         ) : null}
         {error ? (
-          <p
-            id={errorId}
-            role="alert"
-            className="mt-1 text-sm text-destructive"
-          >
-            {error}
-          </p>
+          <Alert id={errorId} variant="destructive" className="mt-1">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         ) : null}
         {changeError ? (
-          <p role="alert" className="mt-1 text-sm text-destructive">
-            {changeError}
-          </p>
+          <Alert variant="destructive" className="mt-1">
+            <AlertDescription>{changeError}</AlertDescription>
+          </Alert>
         ) : null}
       </LineCardAside>
       <LineCardPanel id={panelId} hidden={!open}>
@@ -804,6 +797,7 @@ function CartLineCard({
               icon={AddCircleIcon}
               label="Add-ons"
               id={`sell-line-addons-toggle-${line.key}`}
+              trailing="expand"
               aria-label={`Add-ons for ${line.label}`}
               aria-expanded={addons.open}
               aria-controls={
@@ -878,6 +872,7 @@ function CartLineCard({
           </LineCardNotes>
         ) : null}
         <LineCardActionBar
+          removeText="Remove"
           removeLabel={`Remove ${line.label}`}
           closeLabel={`Close ${line.label}`}
           disabled={locked}

@@ -1,7 +1,5 @@
 import { useId, useState, type ReactNode } from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
 import {
-  ArrowDown01Icon,
   Calendar03Icon,
   CoinsDollarIcon,
   DiscountTag01Icon,
@@ -25,7 +23,17 @@ import { PostingDateFields } from "@/components/posting-date-fields"
 import { RecordFieldRow, RecordFieldSection } from "@/components/record-profile"
 import { SectionTitle } from "@/components/workspace-heading"
 import { Checkbox } from "@/components/ui/checkbox"
-import { FieldDescription, FieldError } from "@/components/ui/field"
+import {
+  Collapsible,
+  CollapsibleIndicator,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Input } from "@/components/ui/input"
 import {
@@ -169,23 +177,27 @@ export function SellCheckoutBill({
   const count = `${lines.length} ${lines.length === 1 ? "item" : "items"}`
   const service = saleOrder.tableService
   return (
-    <section
-      aria-label="Bill"
+    <Collapsible
+      open={open}
+      onOpenChange={setOpened}
+      render={<section aria-label="Bill" />}
       className={cn(
         "flex min-w-0 flex-col @3xl/page-frame:flex-1",
         posted && "hidden @3xl/page-frame:flex"
       )}
     >
-      <RecordPanel
-        variant="muted"
-        padding="row"
-        interactive
-        spacing="compact"
-        render={<button type="button" />}
-        aria-expanded={open}
+      <CollapsibleTrigger
         aria-controls={bodyId}
-        onClick={() => setOpened(!open)}
-        className="flex min-h-14 w-full items-center text-start @3xl/page-frame:hidden"
+        render={
+          <RecordPanel
+            variant="muted"
+            padding="row"
+            interactive
+            spacing="compact"
+            render={<button type="button" />}
+            className="flex min-h-14 w-full items-center text-start @3xl/page-frame:hidden"
+          />
+        }
       >
         <span className="flex min-w-0 flex-1 flex-col">
           {/* Open, the bill below carries the order's own name. */}
@@ -199,13 +211,12 @@ export function SellCheckoutBill({
           </span>
         </span>
         <span className="shrink-0 font-medium tabular-nums">{totalText}</span>
-        <HugeiconsIcon
-          icon={ArrowDown01Icon}
-          size={16}
-          aria-hidden="true"
-          className={cn("shrink-0 text-muted-foreground", open && "rotate-180")}
-        />
-      </RecordPanel>
+        {/* Muted like the chevrons of the bill's own rows; the wrapper
+            takes the colour, so the turn is set here. */}
+        <span className="flex shrink-0 text-muted-foreground">
+          <CollapsibleIndicator className={cn(open && "rotate-180")} />
+        </span>
+      </CollapsibleTrigger>
       <div
         id={bodyId}
         className={cn(
@@ -335,6 +346,7 @@ export function SellCheckoutBill({
                     ? ""
                     : moreDetails.moreDetailsSummary
                 }
+                trailing="expand"
                 aria-expanded={moreDetails.moreDetailsExpanded}
                 onClick={() =>
                   moreDetails.setMoreDetailsOpen(
@@ -415,7 +427,7 @@ export function SellCheckoutBill({
           </div>
         </div>
       </div>
-    </section>
+    </Collapsible>
   )
 }
 
@@ -451,6 +463,7 @@ function BillDiscount({
         icon={DiscountTag01Icon}
         label="Discount"
         value="Add"
+        trailing="expand"
         onClick={() => onOpen()}
       />
     )
@@ -478,20 +491,17 @@ function BillDiscount({
             {discountError}
           </FieldError>
         ) : promotionRunning ? (
-          <p id="sell-discount-hint" className="text-xs text-muted-foreground">
+          <FieldDescription id="sell-discount-hint">
             {canOverridePrice
               ? "A promotion applies. A manual discount replaces it."
               : "A promotion applies, so you can't add a manual discount."}
-          </p>
+          </FieldDescription>
         ) : null}
         {discountReasonShown ? (
-          <>
-            <label
-              htmlFor="manual-discount-reason"
-              className="text-xs text-muted-foreground"
-            >
+          <Field>
+            <FieldLabel htmlFor="manual-discount-reason">
               Promotion replacement reason
-            </label>
+            </FieldLabel>
             <Input
               id="manual-discount-reason"
               value={manualDiscountReason}
@@ -499,7 +509,7 @@ function BillDiscount({
               maxLength={500}
               autoComplete="off"
             />
-          </>
+          </Field>
         ) : null}
       </div>
     </>

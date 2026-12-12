@@ -1960,6 +1960,7 @@ export function SellWorkspace({
               addonItems={addonItems}
               addons={addons}
               addonPanels={addonPanels}
+              onItems={cartBand ? () => switchCart(false) : undefined}
             />
           }
           cartBar={

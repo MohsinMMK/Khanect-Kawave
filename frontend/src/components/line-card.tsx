@@ -7,6 +7,10 @@ import {
 } from "@hugeicons/core-free-icons"
 import { cn } from "cn"
 
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { CollapsibleIndicator } from "@/components/ui/collapsible"
+
 /**
  * One line of a sale or bill as a card that opens in place (owner direction,
  * 11 Dec 2026): closed it is a picture tile, a name, an amount and one muted
@@ -51,7 +55,10 @@ export function LineCard({
   )
 }
 
-/** The 44px picture tile; the badge sits on its top-end corner. */
+/**
+ * The 44px picture tile; the quantity sits on its top-end corner as the
+ * same chip Sell's cards put on a photo (Badge `photo`).
+ */
 export function LineCardTile({
   badge,
   children,
@@ -68,12 +75,13 @@ export function LineCardTile({
         {children}
       </span>
       {badge ? (
-        <span
+        <Badge
+          variant="photo"
           aria-hidden="true"
-          className="absolute -end-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-foreground px-1.5 text-xs font-medium text-background tabular-nums"
+          className="absolute -end-1.5 -top-1.5"
         >
-          {badge}
-        </span>
+          <span className="tabular-nums">{badge}</span>
+        </Badge>
       ) : null}
     </span>
   )
@@ -193,6 +201,9 @@ export function LineCardTop({
         status={status}
         details={details}
       />
+      <span className="flex shrink-0 text-muted-foreground">
+        <CollapsibleIndicator className={cn(open && "rotate-180")} />
+      </span>
     </button>
   )
 }
@@ -239,7 +250,6 @@ function RowLabel({
       <HugeiconsIcon
         icon={icon}
         size={16}
-        strokeWidth={1.6}
         aria-hidden="true"
         className="shrink-0"
       />
@@ -285,18 +295,26 @@ export function LineCardRow({
   )
 }
 
-/** A row that opens something: its value, then a chevron. */
+/**
+ * A row that opens something: its value, then a chevron. `trailing` says
+ * what it opens: `chevron` (to the end) leaves for another screen or sheet,
+ * `expand` (down, turning over) unfolds more rows in place.
+ */
 export function LineCardActionRow({
   icon,
   label,
   value,
+  trailing = "chevron",
   className,
   ...props
 }: Omit<ComponentProps<"button">, "children" | "value"> & {
   icon: IconSvgElement
   label: string
   value: ReactNode
+  trailing?: "chevron" | "expand"
 }) {
+  const expanded =
+    props["aria-expanded"] === true || props["aria-expanded"] === "true"
   return (
     <button
       type="button"
@@ -311,13 +329,18 @@ export function LineCardActionRow({
       <RowLabel icon={icon} label={label} />
       <span className="ms-auto flex min-w-0 items-center justify-end gap-1.5 font-medium">
         <span className="min-w-0 truncate">{value}</span>
-        <HugeiconsIcon
-          icon={ArrowRight01Icon}
-          size={14}
-          strokeWidth={1.8}
-          aria-hidden="true"
-          className="shrink-0 text-muted-foreground rtl:-scale-x-100"
-        />
+        {trailing === "expand" ? (
+          <span className="flex shrink-0 text-muted-foreground">
+            <CollapsibleIndicator className={cn(expanded && "rotate-180")} />
+          </span>
+        ) : (
+          <HugeiconsIcon
+            icon={ArrowRight01Icon}
+            size={16}
+            aria-hidden="true"
+            className="shrink-0 text-muted-foreground rtl:-scale-x-100"
+          />
+        )}
       </span>
     </button>
   )
@@ -325,12 +348,15 @@ export function LineCardActionRow({
 
 /** The last row: Remove at the start, an up chevron that closes the card at the end. */
 export function LineCardActionBar({
+  removeText,
   removeLabel,
   closeLabel,
   disabled,
   onRemove,
   onClose,
 }: {
+  /** The visible word of the remove button. */
+  removeText: string
   removeLabel: string
   closeLabel: string
   disabled?: boolean
@@ -342,24 +368,26 @@ export function LineCardActionBar({
       data-slot="line-card-row"
       className="flex min-h-12 items-center justify-between gap-3 border-t border-border md:min-h-11"
     >
-      <button
+      <Button
         type="button"
+        variant="destructive-outline"
+        size="sm"
         aria-label={removeLabel}
         disabled={disabled}
         onClick={onRemove}
-        className="flex min-h-9 items-center gap-2.5 rounded-lg text-sm font-medium text-destructive outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-64"
       >
-        <HugeiconsIcon icon={Delete02Icon} size={16} aria-hidden="true" />
-        Remove
-      </button>
-      <button
+        <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
+        {removeText}
+      </Button>
+      <Button
         type="button"
+        variant="ghost"
+        size="icon-sm"
         aria-label={closeLabel}
         onClick={onClose}
-        className="-me-2 flex size-9 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <HugeiconsIcon icon={ArrowUp01Icon} size={14} aria-hidden="true" />
-      </button>
+        <HugeiconsIcon icon={ArrowUp01Icon} aria-hidden="true" />
+      </Button>
     </div>
   )
 }

@@ -4,16 +4,48 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Link } from "@tanstack/react-router"
 import { cn } from "cn"
 
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+} from "@/components/ui/empty"
 import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@/components/ui/segmented-control"
 import { Skeleton } from "@/components/ui/skeleton"
+import { SectionTitle } from "@/components/workspace-heading"
 import { useT } from "@/lib/i18n/i18n"
 
 import type { CardPeriod } from "./dashboard-catalogue"
 import { CardChromeContext } from "./dashboard-chrome"
+
+/**
+ * A card's title: one small heading for every card. A figure's title is
+ * muted (`muted`): a quiet label over the figure, which is what the eye
+ * reads, so it is a plain heading rather than a restyled SectionTitle.
+ */
+export function CardTitle({
+  muted = false,
+  children,
+}: {
+  muted?: boolean
+  children: ReactNode
+}) {
+  if (muted)
+    return (
+      <h2 className="min-w-0 truncate text-sm text-muted-foreground">
+        {children}
+      </h2>
+    )
+  return (
+    <SectionTitle size="sm" className="truncate">
+      {children}
+    </SectionTitle>
+  )
+}
 
 /**
  * A chart or list card: its title row (44px, the title, then the period
@@ -35,7 +67,7 @@ export function CardFrame({
   return (
     <div className={cn("flex h-full min-h-0 flex-col", className)}>
       <div className="flex min-h-11 items-center justify-between gap-2 ps-4 pe-3">
-        <h2 className="min-w-0 truncate text-sm font-medium">{title}</h2>
+        <CardTitle>{title}</CardTitle>
         <div className="flex shrink-0 items-center gap-1">
           {editBar ?? actions}
         </div>
@@ -78,28 +110,25 @@ export function PeriodSwitch({
   )
 }
 
-/** A quiet link at a card's end: "Invoices ›". */
+/** A link at a card's end: "Invoices ›". It stays on phones. */
 export function CardLink({ to, label }: { to: string; label: string }) {
   return (
-    <Link
-      to={to}
-      className={buttonVariants({
-        variant: "ghost",
-        size: "xs",
-        className: "text-muted-foreground max-sm:hidden",
-      })}
-    >
+    <Button variant="link" size="text-link" render={<Link to={to} />}>
       {label}
       <HugeiconsIcon
         icon={ArrowRight01Icon}
         aria-hidden="true"
         className="rtl:-scale-x-100"
       />
-    </Link>
+    </Button>
   )
 }
 
-/** The body of a card whose data is loading, failed, empty or not served yet. */
+/**
+ * The body of a card whose data is loading, failed, empty or not served yet.
+ * Failed, empty and not served all sit in the middle of the card; a failed
+ * load offers Try again.
+ */
 export function CardState({
   state,
   emptyText,
@@ -118,20 +147,27 @@ export function CardState({
         <Skeleton className="min-h-16 w-full flex-1" />
       </div>
     )
-  if (state === "error")
-    return (
-      <div className="flex flex-1 flex-col items-start justify-center gap-2 text-sm text-muted-foreground">
-        <p>{t("dashboard.unavailable")}</p>
-        {onRetry ? (
-          <Button variant="link" size="text-link" onClick={onRetry}>
+  return (
+    <Empty
+      variant="compact"
+      kind={state === "error" ? undefined : "nothing-yet"}
+    >
+      <EmptyHeader>
+        <EmptyDescription>
+          {state === "error"
+            ? t("dashboard.unavailable")
+            : state === "missing"
+              ? t("dashboard.notYet")
+              : emptyText}
+        </EmptyDescription>
+      </EmptyHeader>
+      {state === "error" && onRetry ? (
+        <EmptyContent>
+          <Button variant="outline" size="sm" onClick={onRetry}>
             {t("dashboard.retry")}
           </Button>
-        ) : null}
-      </div>
-    )
-  return (
-    <div className="flex flex-1 items-center justify-center text-center text-sm text-muted-foreground">
-      <p>{state === "missing" ? t("dashboard.notYet") : emptyText}</p>
-    </div>
+        </EmptyContent>
+      ) : null}
+    </Empty>
   )
 }

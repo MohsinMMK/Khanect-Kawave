@@ -16,6 +16,8 @@ import { LineChart } from "@/components/charts/line-chart"
 import { RankedBars } from "@/components/charts/ranked-bars"
 import { Sparkline } from "@/components/charts/sparkline"
 import { StackedBar, type StackedPart } from "@/components/charts/stacked-bar"
+import { IconTile } from "@/components/icon-tile"
+import { AmountFigure } from "@/components/money-text"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -25,6 +27,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { ApiRequestError } from "@/lib/http"
 import { documentDeliveryOn } from "@/features/documents/document-delivery-on"
 import { SendReminderDialog } from "@/features/invoices/send-reminder-dialog"
 import { presetDates } from "@/features/reports/report-period"
@@ -75,6 +78,7 @@ import {
   CardFrame,
   CardLink,
   CardState,
+  CardTitle,
   PeriodSwitch,
 } from "./dashboard-card-frame"
 import { CardChromeContext } from "./dashboard-chrome"
@@ -91,6 +95,17 @@ const count = new Intl.NumberFormat("en-GB")
 
 /** Newer routes answer 404 (or refuse) until they are in place: no retries. */
 const ONCE = { retry: false, refetchOnWindowFocus: false } as const
+
+/**
+ * A failed load: a route the server does not serve yet (it answers 404 or
+ * refuses) says so; any other failure can be tried again.
+ */
+function failedState(error: unknown): "missing" | "error" {
+  return error instanceof ApiRequestError &&
+    (error.status === 404 || error.status === 403 || error.status === 405)
+    ? "missing"
+    : "error"
+}
 
 type CardProps = {
   card: DashboardCard
@@ -179,9 +194,7 @@ function Figure({
       data-figure={card.kind}
     >
       <div className="flex min-h-7 items-center justify-between gap-2">
-        <h2 className="min-w-0 truncate text-sm text-muted-foreground">
-          {title}
-        </h2>
+        <CardTitle muted>{title}</CardTitle>
         {editBar ??
           (spark && spark.length > 1 ? (
             <Sparkline
@@ -194,8 +207,8 @@ function Figure({
       {loading ? (
         <Skeleton className="h-7 w-32" />
       ) : (
-        <p className="truncate text-lg font-medium tabular-nums">
-          {value ?? "—"}
+        <p>
+          <AmountFigure>{value ?? "—"}</AmountFigure>
         </p>
       )}
       {loading ? (
@@ -552,7 +565,10 @@ function SalesCollectedCard({ card, onPeriod }: CardProps) {
       {monthly.isPending ? (
         <CardState state="loading" />
       ) : monthly.isError ? (
-        <CardState state="missing" />
+        <CardState
+          state={failedState(monthly.error)}
+          onRetry={() => void monthly.refetch()}
+        />
       ) : points.length < 2 ? (
         <CardState state="empty" emptyText={t("dashboard.empty")} />
       ) : (
@@ -661,7 +677,10 @@ function PaymentMixCard({ card }: CardProps) {
       {mix.isPending ? (
         <CardState state="loading" />
       ) : mix.isError ? (
-        <CardState state="missing" />
+        <CardState
+          state={failedState(mix.error)}
+          onRetry={() => void mix.refetch()}
+        />
       ) : !parts.length ? (
         <CardState state="empty" emptyText={t("dashboard.noPayments")} />
       ) : (
@@ -673,9 +692,7 @@ function PaymentMixCard({ card }: CardProps) {
               tone: part.tone,
             }))}
           >
-            <span className="text-lg font-medium tabular-nums">
-              {compactNumber(chartNumber(total))}
-            </span>
+            <AmountFigure>{compactNumber(chartNumber(total))}</AmountFigure>
             <span className="text-xs text-muted-foreground">
               {t("dashboard.sub.thisMonth")}
             </span>
@@ -752,12 +769,15 @@ function ByHourCard({ card, onPeriod }: CardProps) {
     <CardFrame
       title={title}
       actions={
-        <PeriodSwitch
-          title={title}
-          periods={cardDefinition(card.kind).periods ?? []}
-          value={period}
-          onChange={onPeriod}
-        />
+        <>
+          <PeriodSwitch
+            title={title}
+            periods={cardDefinition(card.kind).periods ?? []}
+            value={period}
+            onChange={onPeriod}
+          />
+          <CardLink to="/reports" label={t("dashboard.link.reports")} />
+        </>
       }
     >
       {report.isPending ? (
@@ -770,12 +790,13 @@ function ByHourCard({ card, onPeriod }: CardProps) {
         <div
           aria-busy={report.isPlaceholderData || undefined}
           className={cn(
-            "mt-auto transition-opacity motion-reduce:transition-none",
+            "flex min-h-0 flex-1 flex-col transition-opacity motion-reduce:transition-none",
             report.isPlaceholderData && "opacity-60"
           )}
         >
           <HourColumns
             label={title}
+            className="h-40 @3xl/dashboard:h-auto @3xl/dashboard:flex-1"
             highlightPeak
             columns={rows.map((row) => ({
               hour: row.hour ?? 0,
@@ -896,21 +917,21 @@ const AGE_BUCKETS: readonly {
   {
     id: "31-60",
     label: "dashboard.age.31to60",
-    tone: "neutral",
+    tone: "neutral-quiet",
     from: 31,
     to: 60,
   },
   {
     id: "61-90",
     label: "dashboard.age.61to90",
-    tone: "alert",
+    tone: "neutral",
     from: 61,
     to: 90,
   },
   {
     id: "90+",
     label: "dashboard.age.over90",
-    tone: "neutral-quiet",
+    tone: "alert",
     from: 91,
     to: Infinity,
   },
@@ -945,9 +966,7 @@ function OwedByAgeCard({ card }: CardProps) {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 px-4 py-3">
       <div className="flex min-h-7 items-center justify-between gap-2">
-        <h2 className="min-w-0 truncate text-sm text-muted-foreground">
-          {title}
-        </h2>
+        <CardTitle muted>{title}</CardTitle>
         {editBar ?? (
           <span className="text-sm font-medium tabular-nums">
             {receivables.data ? formatMoney(total) : ""}
@@ -1035,7 +1054,7 @@ function OverdueInvoicesCard({ card }: CardProps) {
               <ListRow
                 key={row.document_id}
                 lead={
-                  <Avatar className="size-7">
+                  <Avatar size="sm">
                     <AvatarFallback>{initials(row.party_name)}</AvatarFallback>
                   </Avatar>
                 }
@@ -1154,13 +1173,13 @@ function RunningLowCard({ card }: CardProps) {
               <ListRow
                 key={row.variant_id}
                 lead={
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted">
+                  <IconTile size="drawer">
                     <HugeiconsIcon
                       icon={PackageIcon}
+                      size={16}
                       aria-hidden="true"
-                      className="size-4"
                     />
-                  </span>
+                  </IconTile>
                 }
                 title={<bdi>{name}</bdi>}
                 detail={t("dashboard.left", {
@@ -1204,7 +1223,10 @@ function ActivityCard({ card }: CardProps) {
       {activity.isPending ? (
         <CardState state="loading" />
       ) : activity.isError ? (
-        <CardState state="missing" />
+        <CardState
+          state={failedState(activity.error)}
+          onRetry={() => void activity.refetch()}
+        />
       ) : !events.length ? (
         <CardState state="empty" emptyText={t("dashboard.noActivity")} />
       ) : (

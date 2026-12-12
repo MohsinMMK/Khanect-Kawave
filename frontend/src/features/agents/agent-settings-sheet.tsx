@@ -14,8 +14,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Label } from "@/components/ui/label"
+import {
+  Field,
+  FieldContent,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field"
 import { Switch } from "@/components/ui/switch"
 import { ApiRequestError } from "@/lib/http"
 import { useT } from "@/lib/i18n/i18n"
@@ -182,24 +190,28 @@ export function AgentSettingsSheet({
         )}
       >
         {draft ? (
-          <div className="flex flex-col gap-6">
+          <FieldGroup density="comfortable">
             {save.isError &&
             !(
               save.error instanceof ApiRequestError && save.error.status === 409
             ) ? (
-              <p role="alert" className="text-sm text-destructive-foreground">
-                {t("agents.sheet.failed")}
-              </p>
+              <Alert variant="destructive">
+                <AlertDescription>{t("agents.sheet.failed")}</AlertDescription>
+              </Alert>
             ) : null}
-            <div className="flex items-center justify-between gap-3">
-              <Label htmlFor={`${id}-on`}>{t("agents.field.on")}</Label>
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldLabel htmlFor={`${id}-on`}>
+                  {t("agents.field.on")}
+                </FieldLabel>
+              </FieldContent>
               <Switch
                 id={`${id}-on`}
                 checked={draft.enabled}
                 disabled={pending}
                 onCheckedChange={(enabled) => change({ enabled })}
               />
-            </div>
+            </Field>
             <AgentNameField
               value={draft}
               onChange={change}
@@ -212,18 +224,18 @@ export function AgentSettingsSheet({
               onChange={change}
               disabled={pending}
             />
-            <div className="flex flex-col gap-2">
-              <span className="text-sm font-medium">
+            <FieldSet density="compact">
+              <FieldLegend variant="label">
                 {t("agents.field.model")}
-              </span>
+              </FieldLegend>
               <AgentModelSegments value={draft} onChange={change} />
-            </div>
-            <div className="flex flex-col gap-2">
-              <span className="text-sm font-medium">
+            </FieldSet>
+            <FieldSet density="compact">
+              <FieldLegend variant="label">
                 {t("agents.field.tone")}
-              </span>
+              </FieldLegend>
               <AgentToneField value={draft} onChange={change} />
-            </div>
+            </FieldSet>
             <AgentInstructionsField
               value={draft}
               onChange={change}
@@ -240,7 +252,7 @@ export function AgentSettingsSheet({
               onChange={change}
               disabled={pending}
             />
-          </div>
+          </FieldGroup>
         ) : null}
       </FormSheet>
       <AlertDialog

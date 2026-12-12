@@ -360,11 +360,15 @@ describe("Agents page", () => {
 
   it("hides Add agent and Settings from people who cannot manage agents", async () => {
     server.canManage = false
+    const user = userEvent.setup()
     renderApp()
     await screen.findByRole("textbox", { name: "Message Shop helper" })
     expect(screen.queryByRole("button", { name: "Add agent" })).toBeNull()
+    // The agent's settings live in More, beside Chat history.
+    await user.click(screen.getByRole("button", { name: "More for Agents" }))
+    await screen.findByRole("menuitem", { name: "Chat history" })
     expect(
-      screen.queryByRole("button", { name: "Settings for Shop helper" })
+      screen.queryByRole("menuitem", { name: "Settings for Shop helper" })
     ).toBeNull()
   })
 })
@@ -387,7 +391,7 @@ describe("Create agent", () => {
     const progress = await screen.findByRole("progressbar", {
       name: "Create agent steps",
     })
-    expect(progress).toHaveAttribute("aria-valuetext", "1/5")
+    expect(progress).toHaveAttribute("aria-valuetext", "Step 1 of 5")
 
     await user.click(screen.getByRole("button", { name: "Next: what it does" }))
     expect(
@@ -401,14 +405,14 @@ describe("Create agent", () => {
     await user.clear(screen.getByLabelText("Name"))
     await user.type(screen.getByLabelText("Name"), "Stock helper")
     await user.click(screen.getByRole("button", { name: "Next: what it does" }))
-    expect(progress).toHaveAttribute("aria-valuetext", "2/5")
+    expect(progress).toHaveAttribute("aria-valuetext", "Step 2 of 5")
 
     await user.type(
       screen.getByLabelText("Instructions"),
       "Suggest what to reorder."
     )
     await user.click(screen.getByRole("button", { name: "Next: model" }))
-    await user.click(screen.getByRole("button", { name: /Thorough/ }))
+    await user.click(screen.getByRole("radio", { name: /Thorough/ }))
     await user.click(
       screen.getByRole("button", { name: "Next: what it reads" })
     )
@@ -424,10 +428,10 @@ describe("Create agent", () => {
     await user.click(
       screen.getByRole("button", { name: "Next: how it writes" })
     )
-    expect(progress).toHaveAttribute("aria-valuetext", "5/5")
+    expect(progress).toHaveAttribute("aria-valuetext", "Step 5 of 5")
 
     await user.click(screen.getByRole("button", { name: "Back" }))
-    expect(progress).toHaveAttribute("aria-valuetext", "4/5")
+    expect(progress).toHaveAttribute("aria-valuetext", "Step 4 of 5")
     await user.click(
       screen.getByRole("button", { name: "Next: how it writes" })
     )

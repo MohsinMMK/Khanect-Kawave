@@ -290,7 +290,9 @@ async function answerCustomer(user: User) {
   const page = checkoutPage()
   if (!within(page).queryByRole("heading", { name: "Who is it for?" })) return
   const list = within(page).getByRole("list", { name: "Customers" })
-  const chosen = within(list).queryAllByRole("button", { pressed: true })[0]
+  const chosen = within(list)
+    .queryAllByRole("button")
+    .find((row) => row.getAttribute("aria-current") === "true")
   await user.click(
     chosen ?? within(list).getByRole("button", { name: "Walk-in customer" })
   )

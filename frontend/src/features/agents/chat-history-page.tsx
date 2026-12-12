@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { WorkHistoryIcon } from "@hugeicons/core-free-icons"
+import { Search01Icon, WorkHistoryIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
@@ -10,18 +10,27 @@ import { SearchField } from "@/components/search-field"
 import { Button } from "@/components/ui/button"
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+} from "@/components/ui/item"
 import { Skeleton } from "@/components/ui/skeleton"
+import { SectionTitle } from "@/components/workspace-heading"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { useT } from "@/lib/i18n/i18n"
 import { formatShopDay, formatShopTime, shopToday } from "@/lib/shop-time"
 
 import { FavouriteButton } from "./agent-chat"
 import { AgentMark } from "./agent-mark"
+import { AgentsEmpty } from "./agents-empty"
 import {
   agentChatListKey,
   agentsQueryOptions,
@@ -31,6 +40,7 @@ import {
 } from "./agents-api"
 import {
   CHAT_GROUP_LABELS,
+  FALLBACK_AGENT_COLOUR,
   groupChatsByDay,
   listedAgents,
 } from "./agents-model"
@@ -137,7 +147,8 @@ export function ChatHistoryPage({
           <Skeleton className="h-12" />
         </div>
       ) : unavailable ? (
-        <CalmEmpty
+        <AgentsEmpty
+          kind="read-only"
           title={
             unavailable === "missing"
               ? t("agents.missing.title")
@@ -160,26 +171,40 @@ export function ChatHistoryPage({
         />
       ) : list.length === 0 ? (
         filtered ? (
-          <div className="flex flex-col items-start gap-3">
-            <p className="text-sm text-muted-foreground">
-              {t("agents.history.noMatch")}
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setTyped("")
-                onFilterChange({ agent: "", q: "" })
-              }}
-            >
-              {t("agents.history.clear")}
-            </Button>
-          </div>
+          <Empty kind="no-results">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <HugeiconsIcon icon={Search01Icon} aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>{t("agents.history.noMatch")}</EmptyTitle>
+              <EmptyDescription>
+                {t("agents.history.noMatchText")}
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setTyped("")
+                  onFilterChange({ agent: "", q: "" })
+                }}
+              >
+                {t("agents.history.clear")}
+              </Button>
+            </EmptyContent>
+          </Empty>
         ) : (
-          <CalmEmpty
+          <AgentsEmpty
+            kind="nothing-yet"
+            icon={WorkHistoryIcon}
             title={t("agents.history.empty")}
             text={t("agents.history.emptyText")}
+            action={
+              <Button render={<Link to="/agents" />}>
+                {t("agents.history.askAgent")}
+              </Button>
+            }
           />
         )
       ) : (
@@ -190,12 +215,9 @@ export function ChatHistoryPage({
               aria-labelledby={`agent-history-${group.group}`}
               className="flex flex-col gap-1"
             >
-              <h2
-                id={`agent-history-${group.group}`}
-                className="text-xs font-medium text-muted-foreground"
-              >
+              <SectionTitle id={`agent-history-${group.group}`} size="sm">
                 {t(CHAT_GROUP_LABELS[group.group])}
-              </h2>
+              </SectionTitle>
               <ul className="flex flex-col divide-y">
                 {group.chats.map((chat) => (
                   <ChatRow
@@ -241,48 +263,52 @@ function ChatRow({
 }) {
   const t = useT()
   return (
-    <li className="flex items-center gap-3 py-2">
-      <AgentMark colour={agent?.colour ?? "#9a9a9a"} size="xs" />
-      <Link
-        to="/agents"
-        search={{ agent: chat.agent_id, chat: chat.id }}
-        className="flex min-w-0 flex-1 flex-col outline-none hover:underline focus-visible:underline"
-      >
-        <span className="truncate text-sm font-medium">{chat.title}</span>
-        <span className="truncate text-xs text-muted-foreground">
-          {[
-            agent?.name,
-            chat.message_count === 1
-              ? t("agents.history.oneMessage")
-              : t("agents.history.messages", { count: chat.message_count }),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
+    // The whole row opens the chat: the title's link stretches over it, and
+    // the favourite star sits above it.
+    <li className="relative">
+      <Item variant="list-row" size="row" interactive="button">
+        <AgentMark colour={agent?.colour ?? FALLBACK_AGENT_COLOUR} size="xs" />
+        <ItemContent className="min-w-0">
+          <ItemTitle>
+            <Link
+              to="/agents"
+              search={{ agent: chat.agent_id, chat: chat.id }}
+              className="truncate after:absolute after:inset-0 hover:underline focus-visible:underline"
+            >
+              {chat.title}
+            </Link>
+          </ItemTitle>
+          <ItemDescription>
+            <span className="block truncate">
+              {[
+                agent?.name,
+                chat.message_count === 1
+                  ? t("agents.history.oneMessage")
+                  : t("agents.history.messages", {
+                      count: chat.message_count,
+                    }),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </ItemDescription>
+        </ItemContent>
+        <time
+          dateTime={chat.last_message_at}
+          className="shrink-0 text-xs text-muted-foreground tabular-nums"
+        >
+          {recent
+            ? formatShopTime(new Date(chat.last_message_at))
+            : formatShopDay(chat.last_message_at)}
+        </time>
+        <span className="relative z-10">
+          <FavouriteButton
+            chatId={chat.id}
+            favourite={chat.favourite}
+            iconOnly
+          />
         </span>
-      </Link>
-      <time
-        dateTime={chat.last_message_at}
-        className="shrink-0 text-xs text-muted-foreground tabular-nums"
-      >
-        {recent
-          ? formatShopTime(new Date(chat.last_message_at))
-          : formatShopDay(chat.last_message_at)}
-      </time>
-      <FavouriteButton chatId={chat.id} favourite={chat.favourite} iconOnly />
+      </Item>
     </li>
-  )
-}
-
-function CalmEmpty({ title, text }: { title: string; text: string }) {
-  return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <HugeiconsIcon icon={WorkHistoryIcon} aria-hidden="true" />
-        </EmptyMedia>
-        <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>{text}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
   )
 }

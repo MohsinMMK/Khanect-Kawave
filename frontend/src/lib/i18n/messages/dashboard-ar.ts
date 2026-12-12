@@ -20,7 +20,7 @@ export const dashboardAr: Record<keyof typeof dashboardEn, string> = {
   "dashboard.done": "تم",
   "dashboard.addCard": "إضافة بطاقة",
   "dashboard.editHint":
-    "اسحب البطاقة من مقبضها لنقلها، أو اسحب حافتها لتغيير حجمها. اختر حجمًا من شريط البطاقة.",
+    "اسحب البطاقة من مقبضها لنقلها. اسحب زاويتها، أو اختر حجمًا من البطاقة، لتكبيرها أو تصغيرها.",
   "dashboard.editHintKeys":
     "بلوحة المفاتيح، انتقل إلى المقبض واستخدم الأسهم لنقل البطاقة. اضغط Shift مع الأسهم لتغيير حجمها.",
   "dashboard.notSaved":
@@ -37,6 +37,15 @@ export const dashboardAr: Record<keyof typeof dashboardEn, string> = {
   "dashboard.resize": "تغيير حجم {title}",
   "dashboard.moved": "نُقلت {title} إلى المكان {place} من {count}.",
   "dashboard.resized": "أصبح حجم {title} {size}.",
+  "dashboard.size.small": "صغير",
+  "dashboard.size.medium": "متوسط",
+  "dashboard.size.half": "نصف العرض",
+  "dashboard.size.wide": "عريض",
+  "dashboard.size.full": "العرض الكامل",
+  "dashboard.size.tall": "طويل",
+  "dashboard.size.large": "كبير",
+  "dashboard.size.fullShort": "العرض الكامل، قصير",
+  "dashboard.size.custom": "حجم مخصص",
   "dashboard.removed": "أُزيلت {title}.",
   "dashboard.added": "أُضيفت {title}.",
   "dashboard.sheet.adding": "الإضافة إلى {name}",

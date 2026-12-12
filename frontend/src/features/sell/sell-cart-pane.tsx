@@ -1,6 +1,13 @@
 import type { useSellAddonPanels } from "./use-sell-addon-panels"
 import type { useSaleLineEdits } from "./use-sale-line-edits"
-import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { Button } from "@/components/ui/button"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { SellCart, type CartLine } from "./sell-cart"
 import { SellCartHeader, type SellOrderTitle } from "./sell-cart-header"
 import type { useAddonsPanel } from "./use-addons-panel"
@@ -26,6 +33,7 @@ export function SellCartPane({
   addons,
   lineEdits,
   addonPanels,
+  onItems,
 }: {
   saleOrder: SaleOrder
   orderTitle: SellOrderTitle
@@ -43,6 +51,8 @@ export function SellCartPane({
   addons: ReturnType<typeof useAddonsPanel>["addons"]
   lineEdits: ReturnType<typeof useSaleLineEdits>
   addonPanels: ReturnType<typeof useSellAddonPanels>
+  /** The cart replaces the items (a phone): the way back to them. */
+  onItems?: () => void
 }) {
   const { lineAddonPanel, onLineAddons } = addonPanels
   const {
@@ -83,10 +93,18 @@ export function SellCartPane({
           discardDisabled={checkoutPending}
         />
         {lines.length === 0 ? (
-          <Empty variant="compact">
+          <Empty variant="compact" kind="nothing-yet" className="min-h-64">
             <EmptyHeader>
               <EmptyTitle>No items yet</EmptyTitle>
+              <EmptyDescription>Add an item from the list.</EmptyDescription>
             </EmptyHeader>
+            {onItems ? (
+              <EmptyContent>
+                <Button type="button" variant="outline" onClick={onItems}>
+                  Back to items
+                </Button>
+              </EmptyContent>
+            ) : null}
           </Empty>
         ) : (
           <SellCart

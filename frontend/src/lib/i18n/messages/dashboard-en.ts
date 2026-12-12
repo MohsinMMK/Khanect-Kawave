@@ -21,7 +21,7 @@ export const dashboardEn = {
   "dashboard.done": "Done",
   "dashboard.addCard": "Add card",
   "dashboard.editHint":
-    "Drag a card by its handle to move it, or drag its edge to resize. Pick a size from the card’s bar.",
+    "Drag a card by its handle to move it. Drag its corner, or choose a size from the card, to make it bigger or smaller.",
   "dashboard.editHintKeys":
     "With a keyboard, focus a handle and use the arrow keys to move the card. Hold Shift to resize it.",
   "dashboard.notSaved":
@@ -39,6 +39,15 @@ export const dashboardEn = {
   "dashboard.resize": "Resize {title}",
   "dashboard.moved": "{title} moved to place {place} of {count}.",
   "dashboard.resized": "{title} is now {size}.",
+  "dashboard.size.small": "Small",
+  "dashboard.size.medium": "Medium",
+  "dashboard.size.half": "Half width",
+  "dashboard.size.wide": "Wide",
+  "dashboard.size.full": "Full width",
+  "dashboard.size.tall": "Tall",
+  "dashboard.size.large": "Large",
+  "dashboard.size.fullShort": "Full width, short",
+  "dashboard.size.custom": "Custom size",
   "dashboard.removed": "{title} removed.",
   "dashboard.added": "{title} added.",
   "dashboard.sheet.adding": "Adding to {name}",

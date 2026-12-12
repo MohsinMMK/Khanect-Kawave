@@ -1,9 +1,11 @@
-import { use, useState, type ReactNode } from "react"
+import { use, useState } from "react"
 import {
   Add01Icon,
-  Clock01Icon,
+  ChartBarLineIcon,
   Money01Icon,
+  Notification01Icon,
   Package01Icon,
+  PencilEdit02Icon,
   RefreshIcon,
   Settings01Icon,
   SparklesIcon,
@@ -14,14 +16,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
 import { ErrorAlert } from "@/components/query-state"
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
@@ -49,7 +45,13 @@ import {
   startAgentChat,
   type Agent,
 } from "./agents-api"
-import { greetingKey, pickAgent, usableAgents } from "./agents-model"
+import { AgentsEmpty } from "./agents-empty"
+import {
+  FALLBACK_AGENT_COLOUR,
+  greetingKey,
+  pickAgent,
+  usableAgents,
+} from "./agents-model"
 import { CreateAgentDialog } from "./create-agent-dialog"
 
 type OpenTarget = { agent?: string; chat?: string; replace?: boolean }
@@ -57,9 +59,9 @@ type OpenTarget = { agent?: string; chat?: string; replace?: boolean }
 /** Static examples: they only fill the message box, nothing is suggested. */
 const EXAMPLES: ReadonlyArray<{ text: MessageKey; icon: IconSvgElement }> = [
   { text: "agents.example.owes", icon: Money01Icon },
-  { text: "agents.example.bestSellers", icon: Clock01Icon },
+  { text: "agents.example.bestSellers", icon: ChartBarLineIcon },
   { text: "agents.example.reorder", icon: Package01Icon },
-  { text: "agents.example.reminder", icon: WorkHistoryIcon },
+  { text: "agents.example.reminder", icon: Notification01Icon },
 ]
 
 /** How many saved chats the Ask page shows before All chats. */
@@ -149,11 +151,40 @@ export function AgentsPage({
         titleIcon={SparklesIcon}
         titleProps={{ compact: true }}
         actions={
-          chatId && chat.data ? (
-            <FavouriteButton
-              chatId={chatId}
-              favourite={chat.data.chat.favourite}
-            />
+          agent && !unavailable && !hidden ? (
+            <>
+              {/* Up to three actions share the band, so on phones each
+                  drops to its icon (its word stays its spoken name). */}
+              {canManage ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="header-action"
+                  onClick={() => setCreating(true)}
+                >
+                  <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
+                  <span className="max-sm:sr-only">{t("agents.addAgent")}</span>
+                </Button>
+              ) : null}
+              {chatId ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="header-action"
+                  aria-label={t("agents.newChatHint", { name: agent.name })}
+                  onClick={() => onOpen({ agent: agent.id })}
+                >
+                  <HugeiconsIcon icon={PencilEdit02Icon} aria-hidden="true" />
+                  <span className="max-sm:sr-only">{t("agents.newChat")}</span>
+                </Button>
+              ) : null}
+              {chatId && chat.data ? (
+                <FavouriteButton
+                  chatId={chatId}
+                  favourite={chat.data.chat.favourite}
+                />
+              ) : null}
+            </>
           ) : null
         }
         moreLabel={t("agents.more")}
@@ -163,6 +194,15 @@ export function AgentsPage({
             icon: WorkHistoryIcon,
             render: <Link to="/agents/history" />,
           },
+          ...(canManage && agent
+            ? [
+                {
+                  label: t("agents.agentSettingsFor", { name: agent.name }),
+                  icon: Settings01Icon,
+                  onSelect: () => setEditing(agent),
+                },
+              ]
+            : []),
         ]}
       />
 
@@ -178,12 +218,14 @@ export function AgentsPage({
           <Skeleton className="h-24 w-full max-w-2xl" />
         </div>
       ) : unavailable === "missing" ? (
-        <CalmEmpty
+        <AgentsEmpty
+          kind="read-only"
           title={t("agents.missing.title")}
           text={t("agents.missing.text")}
         />
       ) : unavailable === "denied" || hidden ? (
-        <CalmEmpty
+        <AgentsEmpty
+          kind="read-only"
           title={t("agents.denied.title")}
           text={t("agents.denied.text")}
         />
@@ -196,15 +238,29 @@ export function AgentsPage({
           retryLabel={t("agents.retry")}
         />
       ) : !agent ? (
-        <CalmEmpty
+        <AgentsEmpty
+          kind={canManage ? "nothing-yet" : "read-only"}
           title={t("agents.none.title")}
           text={canManage ? t("agents.none.text") : t("agents.none.textStaff")}
           action={
             canManage ? (
-              <Button type="button" onClick={() => setCreating(true)}>
-                <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
-                {t("agents.addAgent")}
-              </Button>
+              <>
+                <Button type="button" onClick={() => setCreating(true)}>
+                  <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
+                  {t("agents.addAgent")}
+                </Button>
+                <Button
+                  variant="ghost"
+                  render={
+                    <Link
+                      to="/settings/$section"
+                      params={{ section: "agents" }}
+                    />
+                  }
+                >
+                  {t("agents.allAgentSettings")}
+                </Button>
+              </>
             ) : null
           }
         />
@@ -213,11 +269,7 @@ export function AgentsPage({
           <AgentTabs
             agents={list}
             current={agent}
-            canManage={canManage}
             onPick={(next) => onOpen({ agent: next.id })}
-            onCreate={() => setCreating(true)}
-            onNewChat={() => onOpen({ agent: agent.id })}
-            onSettings={() => setEditing(agent)}
           />
           {chatId ? (
             <AgentConversation
@@ -266,102 +318,35 @@ function firstName(user: ReturnType<typeof useAuth>["user"]): string | null {
   )
 }
 
-function CalmEmpty({
-  title,
-  text,
-  action,
-}: {
-  title: string
-  text: string
-  action?: ReactNode
-}) {
-  return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <HugeiconsIcon icon={SparklesIcon} aria-hidden="true" />
-        </EmptyMedia>
-        <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>{text}</EmptyDescription>
-      </EmptyHeader>
-      {action}
-    </Empty>
-  )
-}
-
-/**
- * The agents as tabs (default first), then Add agent for people who manage
- * them; New chat and the agent's Settings sit at the end. Phones scroll the
- * tabs sideways.
- */
+/** The agents as tabs, default first. Phones scroll the tabs sideways. */
 function AgentTabs({
   agents,
   current,
-  canManage,
   onPick,
-  onCreate,
-  onNewChat,
-  onSettings,
 }: {
   agents: readonly Agent[]
   current: Agent
-  canManage: boolean
   onPick: (agent: Agent) => void
-  onCreate: () => void
-  onNewChat: () => void
-  onSettings: () => void
 }) {
   const t = useT()
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <Tabs
-        value={current.id}
-        onValueChange={(value) => {
-          const next = agents.find((agent) => agent.id === value)
-          if (next && next.id !== current.id) onPick(next)
-        }}
-        className="min-w-0"
-      >
-        <TabsList variant="scroll" aria-label={t("agents.tabs")}>
-          {agents.map((agent) => (
-            <TabsTab key={agent.id} value={agent.id}>
-              <AgentMark colour={agent.colour} size="xs" />
-              {agent.name}
-            </TabsTab>
-          ))}
-        </TabsList>
-      </Tabs>
-      {canManage ? (
-        <Button type="button" variant="ghost" size="sm" onClick={onCreate}>
-          <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
-          {t("agents.addAgent")}
-        </Button>
-      ) : null}
-      <div className="ms-auto flex items-center gap-1">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onNewChat}
-          aria-label={t("agents.newChatHint", { name: current.name })}
-        >
-          <HugeiconsIcon icon={RefreshIcon} aria-hidden="true" />
-          {t("agents.newChat")}
-        </Button>
-        {canManage ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onSettings}
-            aria-label={t("agents.agentSettingsFor", { name: current.name })}
-          >
-            <HugeiconsIcon icon={Settings01Icon} aria-hidden="true" />
-            {t("agents.agentSettings")}
-          </Button>
-        ) : null}
-      </div>
-    </div>
+    <Tabs
+      value={current.id}
+      onValueChange={(value) => {
+        const next = agents.find((agent) => agent.id === value)
+        if (next && next.id !== current.id) onPick(next)
+      }}
+      className="min-w-0"
+    >
+      <TabsList variant="scroll" aria-label={t("agents.tabs")}>
+        {agents.map((agent) => (
+          <TabsTab key={agent.id} value={agent.id}>
+            <AgentMark colour={agent.colour} size="xs" />
+            {agent.name}
+          </TabsTab>
+        ))}
+      </TabsList>
+    </Tabs>
   )
 }
 
@@ -386,8 +371,8 @@ function AskAgent({ agent, name }: { agent: Agent; name: string | null }) {
   })
 
   return (
-    <div className="flex flex-1 flex-col gap-6">
-      <div className="mx-auto flex w-full max-w-2xl flex-col items-center gap-4 pt-6 text-center">
+    <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6">
+      <div className="flex flex-col items-center gap-4 pt-6 text-center">
         <AgentMark colour={agent.colour} size="lg" />
         <SectionTitle size="lg" level={2}>
           {name ? t(greetingKey(hour), { name }) : t("agents.greeting.noName")}
@@ -407,9 +392,9 @@ function AskAgent({ agent, name }: { agent: Agent; name: string | null }) {
           shortcut
         />
         {start.isError ? (
-          <p role="alert" className="text-sm text-destructive-foreground">
-            {t("agents.chat.sendFailed")}
-          </p>
+          <Alert variant="destructive" className="text-start">
+            <AlertDescription>{t("agents.chat.sendFailed")}</AlertDescription>
+          </Alert>
         ) : null}
         <ul
           aria-label={t("agents.examples")}
@@ -455,12 +440,9 @@ function PreviousChats() {
       className="mt-auto flex flex-col gap-3"
     >
       <div className="flex items-center gap-2">
-        <h2
-          id="agents-previous-title"
-          className="text-sm font-medium text-muted-foreground"
-        >
+        <SectionTitle id="agents-previous-title" size="sm">
           {t("agents.previous.title")}
-        </h2>
+        </SectionTitle>
         <div className="ms-auto flex items-center gap-1">
           <Button
             type="button"
@@ -483,29 +465,33 @@ function PreviousChats() {
         </div>
       </div>
       {chats.isPending ? (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-          <Skeleton className="h-20" />
-          <Skeleton className="h-20" />
-          <Skeleton className="h-20 max-sm:hidden" />
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" aria-busy="true">
+          {Array.from({ length: PREVIOUS_CHATS }, (_, index) => (
+            <Skeleton key={index} className="h-20" />
+          ))}
         </div>
       ) : chats.isError ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <span>{t("agents.previous.failed")}</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void chats.refetch()}
-          >
-            {t("agents.retry")}
-          </Button>
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription layout="inline-action">
+            {t("agents.previous.failed")}
+          </AlertDescription>
+          <AlertAction>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void chats.refetch()}
+            >
+              {t("agents.retry")}
+            </Button>
+          </AlertAction>
+        </Alert>
       ) : shown.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {t("agents.previous.empty")}
         </p>
       ) : (
-        <ul className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {shown.map((chat) => (
             <li key={chat.id} className="min-w-0">
               <Button
@@ -518,7 +504,7 @@ function PreviousChats() {
                 }
               >
                 <AgentMark
-                  colour={colourOf(chat.agent_id) ?? "#9a9a9a"}
+                  colour={colourOf(chat.agent_id) ?? FALLBACK_AGENT_COLOUR}
                   size="xs"
                 />
                 <span className="line-clamp-2 text-sm font-normal">

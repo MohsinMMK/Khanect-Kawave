@@ -83,9 +83,9 @@ export function SellPageSurface({
             <Button
               ref={itemsRef}
               type="button"
-              variant="ghost"
+              variant="outline"
               size="header-action"
-              className="z-10 -ms-2"
+              className="z-10"
               aria-label="Items"
               onClick={() => onItems()}
             >

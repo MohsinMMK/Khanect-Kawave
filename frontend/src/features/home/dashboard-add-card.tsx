@@ -1,14 +1,13 @@
 import { useMemo, useState } from "react"
-import {
-  PlusSignIcon,
-  Search01Icon,
-  Tick02Icon,
-} from "@hugeicons/core-free-icons"
+import { PlusSignIcon, Search01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { FormSheet } from "@/components/form-sheet"
+import { IconTile } from "@/components/icon-tile"
+import { SectionTitle } from "@/components/workspace-heading"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { FieldDescription } from "@/components/ui/field"
 import {
   InputGroup,
   InputGroupAddon,
@@ -25,7 +24,11 @@ import {
   type CardDefinition,
   type CardGroup,
 } from "./dashboard-catalogue"
-import { sizeLabel, type DashboardCardKind } from "./dashboard-layout"
+import {
+  DASHBOARD_MAX_CARDS,
+  sizeName,
+  type DashboardCardKind,
+} from "./dashboard-layout"
 
 type Filter = "all" | CardGroup
 
@@ -46,8 +49,8 @@ const GROUP_TITLE: Record<CardGroup, MessageKey> = {
  * The Add card side sheet (a drawer on phones): which dashboard it adds to,
  * a search, All / Figures / Charts / Lists, then each card the person may
  * see with its icon, name, one line about it, its size and +. A card
- * already on the page is marked On page and its button shows a tick; it can
- * still be added again. The sheet stays open, so several cards can be added.
+ * already on the page is marked On page; its + still adds another copy. The
+ * sheet stays open, so several cards can be added.
  */
 export function AddCardSheet({
   open,
@@ -114,6 +117,11 @@ export function AddCardSheet({
             onChange={(event) => setSearch(event.target.value)}
           />
         </InputGroup>
+        {full ? (
+          <FieldDescription id="dashboard-sheet-cards-limit">
+            {t("dashboard.limitCards", { count: String(DASHBOARD_MAX_CARDS) })}
+          </FieldDescription>
+        ) : null}
         <SegmentedControl role="group" aria-label={t("dashboard.sheet.groups")}>
           {FILTERS.map((option) => (
             <SegmentedControlItem
@@ -134,9 +142,11 @@ export function AddCardSheet({
             aria-label={t(GROUP_TITLE[group])}
             className="flex flex-col py-2"
           >
-            <h3 className="px-4 py-2 text-xs font-medium text-muted-foreground">
-              {t(GROUP_TITLE[group])}
-            </h3>
+            <div className="px-4 py-2">
+              <SectionTitle level={3} size="sm">
+                {t(GROUP_TITLE[group])}
+              </SectionTitle>
+            </div>
             <ul className="flex flex-col">
               {cards.map((card) => {
                 const title = t(card.title)
@@ -146,13 +156,13 @@ export function AddCardSheet({
                     key={card.kind}
                     className="flex min-h-14 items-center gap-3 px-4 py-2"
                   >
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted">
+                    <IconTile size="drawer">
                       <HugeiconsIcon
                         icon={card.icon}
+                        size={16}
                         aria-hidden="true"
-                        className="size-4"
                       />
-                    </span>
+                    </IconTile>
                     <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <span className="flex min-w-0 items-center gap-2">
                         <span className="truncate text-sm font-medium">
@@ -168,13 +178,16 @@ export function AddCardSheet({
                         {t(card.description)}
                       </span>
                     </div>
-                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                      {sizeLabel(card.size)}
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {t(sizeName(card.size))}
                     </span>
                     <Button
                       variant="outline"
                       size="icon-sm"
                       disabled={full}
+                      aria-describedby={
+                        full ? "dashboard-sheet-cards-limit" : undefined
+                      }
                       aria-label={
                         there
                           ? t("dashboard.sheet.addAgain", { title })
@@ -182,11 +195,7 @@ export function AddCardSheet({
                       }
                       onClick={() => onAdd(card)}
                     >
-                      <HugeiconsIcon
-                        icon={there ? Tick02Icon : PlusSignIcon}
-                        aria-hidden="true"
-                        className={there ? "text-info-foreground" : undefined}
-                      />
+                      <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
                     </Button>
                   </li>
                 )

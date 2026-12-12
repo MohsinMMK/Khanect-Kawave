@@ -36,6 +36,9 @@ export const AGENT_COLOURS: ReadonlyArray<{ value: string; ink: string }> = [
 
 export const DEFAULT_AGENT_COLOUR = AGENT_COLOURS[0]!.value
 
+/** The mark of an agent that is gone or not loaded yet: the set's grey. */
+export const FALLBACK_AGENT_COLOUR = AGENT_COLOURS[5]!.value
+
 /** The mark's icon colour on an agent's colour; a colour from elsewhere gets white. */
 export function agentInk(colour: string): string {
   return (

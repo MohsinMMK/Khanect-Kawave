@@ -6,6 +6,7 @@ import { cn } from "cn"
 
 import { MessageBubble } from "@/components/message-bubble"
 import { ErrorAlert } from "@/components/query-state"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { isNotFound } from "@/lib/http"
@@ -158,9 +159,9 @@ export function AgentConversation({
             </ol>
           )}
           {send.isError ? (
-            <p role="alert" className="text-sm text-destructive-foreground">
-              {t("agents.chat.sendFailed")}
-            </p>
+            <Alert variant="destructive">
+              <AlertDescription>{t("agents.chat.sendFailed")}</AlertDescription>
+            </Alert>
           ) : null}
           <div ref={endRef} />
         </div>
@@ -206,14 +207,15 @@ export function FavouriteButton({
       queryClient.invalidateQueries({ queryKey: agentChatsKey() }),
     onError: () => toast.error(t("agents.chat.favouriteFailed")),
   })
-  const label = favourite
-    ? t("agents.chat.unfavourite")
-    : t("agents.chat.favourite")
+  // One signal: the name stays the same and `aria-pressed` says whether it is on.
+  const label = t("agents.chat.favourite")
+  // In a row it is a small star; in the page header it is a header action
+  // whose word drops to the star alone on phones, beside the other actions.
   return (
     <Button
       type="button"
-      variant="ghost"
-      size={iconOnly ? "icon-sm" : "sm"}
+      variant={iconOnly ? "ghost" : "outline"}
+      size={iconOnly ? "icon-sm" : "header-action"}
       aria-pressed={favourite}
       aria-label={iconOnly ? label : undefined}
       disabled={toggle.isPending}
@@ -221,11 +223,10 @@ export function FavouriteButton({
     >
       <HugeiconsIcon
         icon={StarIcon}
-        strokeWidth={1.8}
         aria-hidden="true"
         className={favourite ? "fill-current" : undefined}
       />
-      {iconOnly ? null : t("agents.chat.favourite")}
+      {iconOnly ? null : <span className="max-sm:sr-only">{label}</span>}
     </Button>
   )
 }

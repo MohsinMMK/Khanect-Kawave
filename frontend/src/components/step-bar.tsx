@@ -54,7 +54,7 @@ export function StepBar({
                 {finished ? (
                   <HugeiconsIcon
                     icon={Tick02Icon}
-                    size={14}
+                    size={16}
                     aria-hidden="true"
                   />
                 ) : (

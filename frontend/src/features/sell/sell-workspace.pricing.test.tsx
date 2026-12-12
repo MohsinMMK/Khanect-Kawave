@@ -654,7 +654,7 @@ describe("sequential sale", () => {
     )
     expect(
       customers.getByRole("button", { name: /Walk-in customer/ })
-    ).toHaveAttribute("aria-pressed", "true")
+    ).toHaveAttribute("aria-current", "true")
     expect((await screen.findAllByText("QAR 90.00")).length).toBeGreaterThan(0)
 
     await chooseCheckoutCustomer(user, "Manual customer")

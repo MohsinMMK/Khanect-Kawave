@@ -5,9 +5,17 @@ import { useQueryClient } from "@tanstack/react-query"
 
 import { DiscardChangesDialog } from "@/components/leave-guard-dialog"
 import { StepSegments } from "@/components/step-segments"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { FieldLegend, FieldSet } from "@/components/ui/field"
 import { Spinner } from "@/components/ui/spinner"
+import { SectionTitle } from "@/components/workspace-heading"
 import { type MessageKey, useT } from "@/lib/i18n/i18n"
 import { toast } from "@/lib/toast"
 import { useBusinessMutation } from "@/lib/use-business-mutation"
@@ -29,12 +37,7 @@ import {
   type Agent,
   type AgentInput,
 } from "./agents-api"
-import {
-  agentNameError,
-  EMPTY_AGENT,
-  MODEL_DETAILS,
-  TONE_LABELS,
-} from "./agents-model"
+import { agentNameError, EMPTY_AGENT, TONE_LABELS } from "./agents-model"
 
 /**
  * Create agent's five steps (owner approval, 12 Dec 2026; the one stepped
@@ -178,37 +181,39 @@ export function CreateAgentDialog({
               onSubmit={submit}
               className="flex min-w-0 flex-1 flex-col"
             >
-              <div className="flex shrink-0 items-center gap-3 border-b px-4 py-3 sm:px-6">
-                {/* The step's own heading below is what people read; the
-                    dialog's name stays for screen readers. */}
-                <DialogTitle variant="workspace" className="sr-only">
-                  {t("agents.create.title")}
-                </DialogTitle>
-                <StepSegments
-                  className="min-w-0 flex-1"
-                  label={t("agents.create.steps")}
-                  count={STEPS.length}
-                  current={step}
-                  text={t("agents.create.stepOf", {
-                    step,
-                    count: STEPS.length,
-                  })}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t("agents.create.close")}
-                  onClick={requestClose}
-                >
-                  <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
-                </Button>
-              </div>
+              <DialogHeader variant="workspace">
+                <div className="flex items-center gap-3">
+                  {/* The step's own heading below is what people read; the
+                      dialog's name stays for screen readers. */}
+                  <DialogTitle variant="workspace" className="sr-only">
+                    {t("agents.create.title")}
+                  </DialogTitle>
+                  <StepSegments
+                    className="min-w-0 flex-1"
+                    label={t("agents.create.steps")}
+                    count={STEPS.length}
+                    current={step}
+                    text={t("agents.create.stepOf", {
+                      step,
+                      count: STEPS.length,
+                    })}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t("agents.create.close")}
+                    onClick={requestClose}
+                  >
+                    <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
+                  </Button>
+                </div>
+              </DialogHeader>
               <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-6 sm:px-6">
                 <div className="flex flex-col gap-1">
-                  <h3 className="text-lg font-medium">
+                  <SectionTitle level={3}>
                     {t(STEP_TEXT[step].title)}
-                  </h3>
+                  </SectionTitle>
                   <p className="text-sm text-muted-foreground">
                     {t(STEP_TEXT[step].text)}
                   </p>
@@ -222,12 +227,11 @@ export function CreateAgentDialog({
                   readError={shown(4, readError)}
                 />
                 {create.isError ? (
-                  <p
-                    role="alert"
-                    className="text-sm text-destructive-foreground"
-                  >
-                    {t("agents.create.failed")}
-                  </p>
+                  <Alert variant="destructive">
+                    <AlertDescription>
+                      {t("agents.create.failed")}
+                    </AlertDescription>
+                  </Alert>
                 ) : null}
               </div>
               <div className="flex shrink-0 items-center gap-2 border-t px-4 py-3 sm:px-6">
@@ -313,10 +317,10 @@ function StepFields({
       )
     case 5:
       return (
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium">{t("agents.field.tone")}</span>
+        <FieldSet density="compact">
+          <FieldLegend variant="label">{t("agents.field.tone")}</FieldLegend>
           <AgentToneField {...props} />
-        </div>
+        </FieldSet>
       )
   }
 }
@@ -331,21 +335,22 @@ function AgentPreview({ draft }: { draft: AgentInput }) {
       className="hidden w-80 shrink-0 flex-col items-center justify-center gap-3 border-s bg-muted p-6 text-center md:flex"
     >
       <AgentMark colour={draft.colour} size="hero" />
-      <p className="text-lg font-medium break-words">
-        {name || t("agents.create.namePlaceholder")}
-      </p>
+      <SectionTitle level={3} className="break-words">
+        {name || t("agents.create.previewName")}
+      </SectionTitle>
       {draft.job.trim() ? (
         <p className="text-sm break-words text-muted-foreground">
           {draft.job.trim()}
         </p>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        {t("agents.summary", {
-          model: t(MODEL_DETAILS[draft.model].label),
-          count: draft.can_read.length,
-        })}
+        {draft.can_read.length === 0
+          ? t("agents.create.previewReadsNone")
+          : draft.can_read.length === 1
+            ? t("agents.create.previewReadsOne")
+            : t("agents.create.previewReads", { count: draft.can_read.length })}
         {" · "}
-        {t(TONE_LABELS[draft.tone])}
+        {t("agents.create.previewTone", { tone: t(TONE_LABELS[draft.tone]) })}
       </p>
     </aside>
   )
