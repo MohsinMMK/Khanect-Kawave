@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from "react"
-import { cn } from "cn"
 
-import { DatabaseTabList, DatabaseTabs } from "@/components/ui/database"
+import { DatabaseTabs } from "@/components/ui/database"
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs"
 import { formatCount } from "@/lib/money"
 
 /** One status tab: a fixed slice of the register, with its count. */
@@ -43,49 +43,16 @@ export function StatusTabs({
   }, [list, value])
   return (
     <DatabaseTabs>
-      <DatabaseTabList
-        ref={setList}
-        role="tablist"
-        aria-label={label}
-        data-slot="database-status-tabs"
-        className="items-center"
+      <Tabs
+        value={value}
+        onValueChange={(next) => onChange(String(next))}
+        className="min-w-0"
       >
-        {tabs.map((tab) => {
-          const active = tab.value === value
-          return (
-            <button
-              key={tab.value}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              tabIndex={active ? 0 : -1}
-              onClick={() => onChange(tab.value)}
-              onKeyDown={(event) => {
-                const rtl = document.dir === "rtl"
-                const step =
-                  event.key === (rtl ? "ArrowLeft" : "ArrowRight")
-                    ? 1
-                    : event.key === (rtl ? "ArrowRight" : "ArrowLeft")
-                      ? -1
-                      : 0
-                if (!step) return
-                event.preventDefault()
-                const index = tabs.findIndex((other) => other.value === value)
-                const next = tabs[(index + step + tabs.length) % tabs.length]
-                onChange(next.value)
-                const buttons =
-                  event.currentTarget.parentElement?.querySelectorAll<HTMLElement>(
-                    "[role=tab]"
-                  )
-                buttons?.[tabs.indexOf(next)]?.focus()
-              }}
-              className={cn(
-                "flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                active
-                  ? "bg-accent font-medium text-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
+        <TabsList ref={setList} variant="scroll" aria-label={label}>
+          {tabs.map((tab) => (
+            <TabsTab key={tab.value} value={tab.value}>
+              {/* The space keeps "Sent 4" one name aloud; the tab's own gap
+                  sets them apart on screen. */}
               {tab.label}{" "}
               {typeof tab.count === "number" ? (
                 <span
@@ -95,10 +62,10 @@ export function StatusTabs({
                   {formatCount(tab.count)}
                 </span>
               ) : null}
-            </button>
-          )
-        })}
-      </DatabaseTabList>
+            </TabsTab>
+          ))}
+        </TabsList>
+      </Tabs>
     </DatabaseTabs>
   )
 }

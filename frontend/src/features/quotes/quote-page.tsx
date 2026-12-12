@@ -1,13 +1,25 @@
 import { useEffect, useState } from "react"
 import type { UseQueryResult } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { Cancel01Icon } from "@hugeicons/core-free-icons"
 
 import { RecordPage, StaleRecordAlert } from "@/components/record-page"
 import { useRecordPageBack } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { DatabasePageBody } from "@/components/ui/database"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import type { SalesWorkItem } from "@/lib/types"
 
 import { QuoteCanvasPage } from "./quote-canvas-page"
@@ -111,6 +123,12 @@ export function QuotePage({
           {done === "issued" ? "Quote sent" : "Order accepted"}
         </AlertTitle>
         <AlertDescription>
+          {done === "issued" ? (
+            <span>
+              Sent to {work.party_name ?? "the customer"}. You'll see here when
+              they open it.
+            </span>
+          ) : null}
           <span className="flex flex-wrap items-center gap-2">
             <Link
               to="/quotes/new"
@@ -121,18 +139,28 @@ export function QuotePage({
             >
               New quote
             </Link>
-            {onClearDone ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={clearSuccess}
-              >
-                Dismiss
-              </Button>
-            ) : null}
           </span>
         </AlertDescription>
+        {onClearDone ? (
+          <AlertAction>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Dismiss"
+                    onClick={clearSuccess}
+                  />
+                }
+              >
+                <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
+              </TooltipTrigger>
+              <TooltipContent>Dismiss</TooltipContent>
+            </Tooltip>
+          </AlertAction>
+        ) : null}
       </Alert>
     ) : null
 

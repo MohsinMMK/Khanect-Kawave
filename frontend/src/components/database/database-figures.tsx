@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { cn } from "cn"
 
 import { Sparkline } from "@/components/charts/sparkline"
@@ -36,31 +36,45 @@ export function DatabaseFigures({
   figures: readonly DatabaseFigure[]
   pending?: boolean
 }) {
+  const [strip, setStrip] = useState<HTMLElement | null>(null)
+  const [scrolls, setScrolls] = useState(false)
+  // The strip only needs a tab stop while it overflows and scrolls sideways.
+  useEffect(() => {
+    if (!strip || typeof ResizeObserver === "undefined") return
+    const measure = () => setScrolls(strip.scrollWidth > strip.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(strip)
+    return () => observer.disconnect()
+  }, [strip, figures.length, pending])
   return (
     <section
+      ref={setStrip}
       aria-label={label}
       aria-busy={pending || undefined}
       data-slot="database-figures"
-      // The strip scrolls sideways on narrow screens; keyboard users need to
-      // reach it to scroll it (WCAG 2.1.1).
-      tabIndex={0}
+      // While it scrolls sideways, keyboard users need to reach it to scroll
+      // it (WCAG 2.1.1).
+      tabIndex={scrolls ? 0 : undefined}
       className="-mx-4 flex snap-x [scrollbar-width:none] overflow-x-auto border-b outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:-mx-6 xl:-mx-10"
     >
       {figures.map((figure) => (
         <div
           key={figure.id}
           data-slot="database-figure"
-          className="relative flex min-w-56 flex-1 snap-start flex-col gap-1 border-e px-4 py-3 last:border-e-0 sm:px-6"
+          className="grid min-w-56 flex-1 snap-start grid-cols-[minmax(0,1fr)_auto] content-start gap-x-3 gap-y-1 border-e px-4 py-3 last:border-e-0 sm:px-6"
         >
-          <p className="text-xs text-muted-foreground">{figure.label}</p>
+          <p className="col-start-1 text-xs text-muted-foreground">
+            {figure.label}
+          </p>
           {pending ? (
             <>
-              <Skeleton className="h-7 w-36" />
-              <Skeleton className="h-4 w-20" />
+              <Skeleton className="col-start-1 h-7 w-36" />
+              <Skeleton className="col-start-1 h-4 w-20" />
             </>
           ) : (
             <>
-              <p>
+              <p className="col-start-1 whitespace-nowrap">
                 <AmountFigure
                   className={cn(
                     figure.tone === "destructive" &&
@@ -71,14 +85,17 @@ export function DatabaseFigures({
                 </AmountFigure>
               </p>
               {figure.note ? (
-                <p className="text-xs text-muted-foreground">{figure.note}</p>
+                <p className="col-start-1 text-xs text-muted-foreground">
+                  {figure.note}
+                </p>
               ) : null}
               {figure.series && figure.series.length > 1 ? (
                 <Sparkline
                   values={figure.series}
                   tone="current"
                   className={cn(
-                    "absolute end-4 top-3 h-6 sm:end-6 rtl:-scale-x-100",
+                    "col-start-2 row-start-1 h-6 self-center rtl:-scale-x-100",
+                    figure.note ? "row-span-3" : "row-span-2",
                     figure.tone === "destructive"
                       ? "text-destructive-foreground"
                       : "text-muted-foreground"

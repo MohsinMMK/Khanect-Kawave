@@ -1,14 +1,10 @@
 import { useState, type ReactNode } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { HugeiconsIcon } from "@hugeicons/react"
-import {
-  FileDownloadIcon,
-  GlobeIcon,
-  PencilEdit02Icon,
-} from "@hugeicons/core-free-icons"
+import { FileDownloadIcon } from "@hugeicons/core-free-icons"
 
 import { DocumentCanvasPage } from "@/components/document-canvas-page"
-import { MoneyText } from "@/components/money-text"
+import { AmountFigure, MoneyText } from "@/components/money-text"
 import { ErrorAlert } from "@/components/query-state"
 import {
   AlertDialog,
@@ -20,9 +16,18 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+} from "@/components/ui/item"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { SalesReservationsPanel } from "@/features/sales/sales-reservations-panel"
+import { SectionTitle } from "@/components/workspace-heading"
 import { calendarDaysBetween } from "@/features/invoices/invoice-terms"
 import { QuoteStatusDot } from "@/features/sales-documents/document-status-dots"
 import { frozenDocumentTitle } from "@/features/sales-documents/document-look"
@@ -31,7 +36,7 @@ import { formatMoney } from "@/lib/money"
 import { formatShopDay, shopDay, shopToday } from "@/lib/shop-time"
 import type { SalesWorkItem } from "@/lib/types"
 import { kindLabel } from "./quote-lines"
-import type { QuoteAction } from "./quote-lifecycle"
+import { QUOTE_ACTION_ICONS, type QuoteAction } from "./quote-lifecycle"
 import {
   markQuoteExpired,
   quoteActivityQueryKey,
@@ -105,38 +110,39 @@ function QuoteVersions({
       aria-labelledby="quote-versions-title"
       className="flex flex-col gap-2"
     >
-      <h3 id="quote-versions-title" className="text-sm font-medium">
+      <SectionTitle id="quote-versions-title" level={3} size="sm">
         Versions
-      </h3>
-      <ol className="flex flex-col divide-y border">
+      </SectionTitle>
+      <ol className="flex flex-col divide-y">
         {versions.map((version) => {
           const isCurrent = version.revision_number === current
           return (
             <li
               key={version.revision_number}
               aria-current={isCurrent ? "true" : undefined}
-              className="flex min-w-0 items-start gap-3 px-3 py-2 aria-[current]:bg-accent/50"
             >
-              <span className="w-8 shrink-0 text-sm font-medium tabular-nums">
-                v{version.revision_number}
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-sm">
-                  {VERSION_STATES[version.state]} ·{" "}
-                  {formatShopDay(version.issued_at)}
+              <Item variant="list-row" size="row-flush">
+                <ItemContent>
+                  <ItemTitle>
+                    <span className="tabular-nums">
+                      v{version.revision_number}
+                    </span>
+                    {VERSION_STATES[version.state]} ·{" "}
+                    {formatShopDay(version.issued_at)}
+                    {isCurrent ? (
+                      <Badge variant="secondary">Showing</Badge>
+                    ) : null}
+                  </ItemTitle>
+                  {version.line_summary ? (
+                    <ItemDescription dir="auto">
+                      {version.line_summary}
+                    </ItemDescription>
+                  ) : null}
+                </ItemContent>
+                <span className="shrink-0 text-sm">
+                  <MoneyText value={version.total} />
                 </span>
-                {version.line_summary ? (
-                  <span
-                    className="truncate text-xs text-muted-foreground"
-                    dir="auto"
-                  >
-                    {version.line_summary}
-                  </span>
-                ) : null}
-              </span>
-              <span className="shrink-0 text-sm">
-                <MoneyText value={version.total} />
-              </span>
+              </Item>
             </li>
           )
         })}
@@ -148,9 +154,9 @@ function QuoteVersions({
 /**
  * A sent quotation on its full page (`/quotes/<id>`), as a document canvas:
  * the left panel holds its title, number and version, status and days
- * left, the next step with New version and Customer page, Details and
- * History tabs, the versions and Mark expired or Cancel; the paper sits on
- * the dotted canvas, under a strip that says when the customer viewed it.
+ * left, the next step with Edit quote and Share link, Details and
+ * Activity tabs, the versions and Mark expired; the paper sits on the
+ * dotted canvas, under a strip that says when the customer viewed it.
  * Sales orders and held sales keep the record page.
  */
 export function QuoteCanvasPage({
@@ -214,7 +220,6 @@ export function QuoteCanvasPage({
     usable(actions.menu.find((action) => action.id === id))
   const revise = primary?.id === "revise" ? null : menuAction("revise")
   const share = menuAction("share")
-  const cancel = menuAction("cancel")
   const canPdf =
     actions.caps.exportPdf &&
     actions.revision.read.status === "loaded" &&
@@ -250,11 +255,11 @@ export function QuoteCanvasPage({
             onClick={() => actions.runAction("revise")}
           >
             <HugeiconsIcon
-              icon={PencilEdit02Icon}
+              icon={QUOTE_ACTION_ICONS.revise}
               aria-hidden="true"
               data-icon="inline-start"
             />
-            New version
+            Edit quote
           </Button>
         ) : null}
         {share ? (
@@ -266,31 +271,36 @@ export function QuoteCanvasPage({
             onClick={() => actions.runAction("share")}
           >
             <HugeiconsIcon
-              icon={GlobeIcon}
+              icon={QUOTE_ACTION_ICONS.share}
               aria-hidden="true"
               data-icon="inline-start"
             />
-            Customer page
+            Share link
           </Button>
         ) : null}
       </div>
     ) : null
 
-  const heading = (
+  // The band names the number and, on desktop, the status and amount; the
+  // panel adds the title and the days left. Phones have no band for them.
+  const heading = (phone: boolean) => (
     <div className="flex flex-col gap-1">
-      <h2 className="text-lg font-medium break-words" dir="auto">
+      <SectionTitle className="break-words" dir="auto">
         {title ?? kindLabel(work.kind)}
-      </h2>
-      <p className="text-sm text-muted-foreground">
-        <bdi>{work.work_number}</bdi>
-        {versionLabel ? ` · ${versionLabel}` : null}
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        {status}
-        {left ? (
-          <span className="text-sm text-muted-foreground">{left.words}</span>
-        ) : null}
-      </div>
+      </SectionTitle>
+      {phone || left ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {phone ? status : null}
+          {left ? (
+            <span className="text-sm text-muted-foreground">{left.words}</span>
+          ) : null}
+        </div>
+      ) : null}
+      {phone ? (
+        <AmountFigure>
+          {formatMoney(quote?.render_document?.amounts?.total ?? work.total)}
+        </AmountFigure>
+      ) : null}
     </div>
   )
 
@@ -300,19 +310,14 @@ export function QuoteCanvasPage({
         <Fact label="Customer">
           <bdi>{work.party_name ?? "No customer"}</bdi>
         </Fact>
-        <Fact label="Total">
-          <MoneyText
-            value={quote?.render_document?.amounts?.total ?? work.total}
-          />
-        </Fact>
         {quote ? (
-          <Fact label="Sent">{formatShopDay(quote.issued_at)}</Fact>
+          <Fact label="Date">{formatShopDay(quote.issued_at)}</Fact>
         ) : null}
         {quote ? (
           <Fact label="Valid until">{formatShopDay(quote.expires_at)}</Fact>
         ) : null}
         {work.owner_name ? (
-          <Fact label="Owner">
+          <Fact label="By">
             <bdi>{work.owner_name}</bdi>
           </Fact>
         ) : null}
@@ -339,53 +344,39 @@ export function QuoteCanvasPage({
     <QuoteActivity work={work} actions={actions} timeline="dots" />
   )
 
-  const ending =
-    canExpire || cancel ? (
-      <div className="flex flex-wrap gap-2">
-        {canExpire ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={actions.busy}
-            onClick={() => {
-              expire.reset()
-              setExpireOpen(true)
-            }}
-          >
-            Mark expired
-          </Button>
-        ) : null}
-        {cancel ? (
-          <Button
-            type="button"
-            variant="destructive-outline"
-            size="sm"
-            aria-haspopup="dialog"
-            disabled={actions.busy}
-            onClick={() => actions.runAction("cancel")}
-          >
-            {cancel.label}
-          </Button>
-        ) : null}
-      </div>
-    ) : null
+  const ending = canExpire ? (
+    <div className="flex flex-wrap gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={actions.busy}
+        onClick={() => {
+          expire.reset()
+          setExpireOpen(true)
+        }}
+      >
+        Mark expired
+      </Button>
+    </div>
+  ) : null
 
   const notice = viewed ? (
-    <p
-      role="note"
-      className="border-b bg-info/8 px-4 py-2 text-sm text-info-foreground dark:bg-info/16"
-    >
-      Viewed by the customer {formatShopDay(viewed.at)}. Make a new version to
-      change it.
-    </p>
+    <div className="px-4 pt-3">
+      <Alert variant="info" role="note">
+        <AlertDescription>
+          Viewed by the customer {formatShopDay(viewed.at)}. Editing the quote
+          makes a new version.
+        </AlertDescription>
+      </Alert>
+    </div>
   ) : null
 
   const sections = (
     <Tabs value={tab} onValueChange={(value) => setTab(value)}>
       <TabsList aria-label="Quote sections">
         <TabsTrigger value="details">Details</TabsTrigger>
-        <TabsTrigger value="history">History</TabsTrigger>
+        <TabsTrigger value="history">Activity</TabsTrigger>
       </TabsList>
       <TabsContent value="details" className="mt-4">
         {details}
@@ -415,9 +406,8 @@ export function QuoteCanvasPage({
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
+                size="header-action"
                 aria-haspopup="dialog"
-                aria-label="Download PDF"
                 onClick={() => actions.runAction("download-pdf")}
               >
                 <HugeiconsIcon
@@ -425,7 +415,7 @@ export function QuoteCanvasPage({
                   aria-hidden="true"
                   data-icon="inline-start"
                 />
-                PDF
+                Download PDF
               </Button>
             ) : null}
             {moreMenu}
@@ -438,7 +428,7 @@ export function QuoteCanvasPage({
         panel={
           <div className="flex flex-col gap-4 p-4">
             {stale}
-            {heading}
+            {heading(false)}
             {buttons}
             {doneBanner}
             <QuoteAlerts work={work} actions={actions} />
@@ -449,7 +439,7 @@ export function QuoteCanvasPage({
         phoneSummary={
           <>
             {stale}
-            {heading}
+            {heading(true)}
             {buttons}
             {doneBanner}
             <QuoteAlerts work={work} actions={actions} />
@@ -466,7 +456,7 @@ export function QuoteCanvasPage({
               </div>
             ),
           },
-          { value: "history", label: "History", content: history },
+          { value: "history", label: "Activity", content: history },
         ]}
       />
       <AlertDialog

@@ -861,7 +861,7 @@ describe("InvoicesPage", () => {
     await screen.findByRole("button", { name: "Open SI-4, QA Customer" })
     await user.click(screen.getByRole("button", { name: "New invoice" }))
     const dialog = await screen.findByRole("dialog", {
-      name: "What's this invoice for?",
+      name: "Who is this invoice for?",
     })
     expect(within(dialog).getByRole("progressbar")).toHaveAttribute(
       "aria-valuetext",
@@ -870,12 +870,12 @@ describe("InvoicesPage", () => {
     const next = within(dialog).getByRole("button", { name: "Next" })
     expect(next).toBeDisabled()
     await user.type(
-      within(dialog).getByRole("textbox", { name: "Describe it" }),
+      within(dialog).getByRole("textbox", { name: "Note for yourself" }),
       "Shop fit-out"
     )
     await user.click(next)
     expect(
-      await screen.findByRole("dialog", { name: "Who is it for?" })
+      await screen.findByRole("dialog", { name: "Pick a customer" })
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Next" }))
     const last = await screen.findByRole("dialog", {
@@ -913,7 +913,7 @@ describe("InvoicesPage", () => {
     await screen.findByRole("button", { name: "Open SI-4, QA Customer" })
     await user.click(screen.getByRole("button", { name: "New invoice" }))
     const dialog = await screen.findByRole("dialog", {
-      name: "What's this invoice for?",
+      name: "Who is this invoice for?",
     })
     await user.type(
       within(dialog).getByRole("combobox", { name: "Customer" }),
@@ -1106,13 +1106,23 @@ describe("InvoicesPage", () => {
     ).toBeInTheDocument()
   })
 
-  it("offers a counter sale on a first-use Invoices and leads an empty Returns back to the invoices", async () => {
+  it("offers New invoice on a first-use Invoices and leads an empty Returns back to the invoices", async () => {
     stubRegister({ sales: [], returns: [] })
     const user = userEvent.setup()
     const { router } = renderInvoices("/invoices")
-    await screen.findByRole("heading", { name: "No invoices yet" })
-    await user.click(screen.getByRole("button", { name: "New sale" }))
-    expect(saleAction.open).toHaveBeenCalled()
+    const first = await screen.findByRole("heading", {
+      name: "No invoices yet",
+    })
+    await user.click(
+      within(first.closest("[data-slot=empty]") as HTMLElement).getByRole(
+        "button",
+        { name: "New invoice" }
+      )
+    )
+    expect(
+      await screen.findByText("Who is this invoice for?")
+    ).toBeInTheDocument()
+    await user.keyboard("{Escape}")
 
     await openSavedView(user, "Returns")
     await screen.findByRole("heading", { name: "No returns yet" })

@@ -1009,7 +1009,9 @@ describe("Quote record page", () => {
         await within(panel).findByRole("button", { name: "Remind" })
       ).toBeEnabled()
       expect(
-        await screen.findByText(/^Viewed by the customer .*Make a new version/)
+        await screen.findByText(
+          /^Viewed by the customer .*Editing the quote makes a new version/
+        )
       ).toBeInTheDocument()
       const versions = await within(panel).findByRole("region", {
         name: "Versions",

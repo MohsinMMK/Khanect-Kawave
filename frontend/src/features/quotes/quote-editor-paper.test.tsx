@@ -2,9 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import { addCalendarDays } from "@/features/sales-documents/document-look"
 import { ApiRequestError } from "@/lib/http"
-import { shopToday } from "@/lib/shop-time"
 import type { AuthUser, SalesWorkItem } from "@/lib/types"
 import { saveQuoteDraft } from "./quote-record-api"
 import {
@@ -142,7 +140,7 @@ describe("QuoteEditorPage on the paper", () => {
     // The Design panel: no Type control (no second font is bundled).
     const design = screen.getByRole("complementary", { name: "Design" })
     for (const name of ["Classic", "Split", "Ledger"])
-      expect(within(design).getByRole("button", { name })).toBeInTheDocument()
+      expect(within(design).getByRole("radio", { name })).toBeInTheDocument()
     expect(within(design).queryByText("Mono")).toBeNull()
     expect(within(design).getByRole("switch", { name: "Logo" })).toBeChecked()
     expect(
@@ -165,7 +163,7 @@ describe("QuoteEditorPage on the paper", () => {
     await waitFor(() =>
       expect(puts.at(-1)).toMatchObject({ title: "Office phones" })
     )
-    await user.click(within(design).getByRole("button", { name: "Cyan" }))
+    await user.click(within(design).getByRole("radio", { name: "Cyan" }))
     await waitFor(() =>
       expect(puts.at(-1)).toMatchObject({
         title: "Office phones",
@@ -179,15 +177,6 @@ describe("QuoteEditorPage on the paper", () => {
         appearance: { accent: "#005f7a", show_discount: false },
       })
     )
-    await user.click(within(design).getByRole("button", { name: "45 days" }))
-    await waitFor(() =>
-      expect(puts.at(-1)).toMatchObject({
-        valid_until: addCalendarDays(shopToday(), 45),
-      })
-    )
-    expect(
-      within(design).getByRole("button", { name: "45 days" })
-    ).toHaveAttribute("aria-pressed", "true")
 
     // Preview shows the paper as it will be sent, with its look.
     await user.click(screen.getByRole("tab", { name: "Preview" }))
@@ -209,7 +198,7 @@ describe("QuoteEditorPage on the paper", () => {
     const user = userEvent.setup()
     renderQuotes("/quotes/work-1")
     const design = await screen.findByRole("complementary", { name: "Design" })
-    await user.click(within(design).getByRole("button", { name: "Split" }))
+    await user.click(within(design).getByRole("radio", { name: "Split" }))
     await waitFor(() =>
       expect(puts.at(-1)).toMatchObject({ appearance: { layout: "split" } })
     )
@@ -235,11 +224,10 @@ describe("QuoteEditorPage on the paper", () => {
     await user.click(screen.getByRole("button", { name: "Design" }))
     const sheet = await screen.findByRole("dialog", { name: "Design" })
     expect(
-      within(sheet).getByRole("button", { name: "Ledger" })
+      within(sheet).getByRole("radio", { name: "Ledger" })
     ).toBeInTheDocument()
-    expect(
-      within(sheet).getByRole("group", { name: "Valid for, in days" })
-    ).toBeInTheDocument()
+    // How long the quote is valid is the draft's Valid until date.
+    expect(within(sheet).queryByText("Valid for")).toBeNull()
   })
 })
 

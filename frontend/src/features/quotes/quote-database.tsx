@@ -353,7 +353,8 @@ export function quoteColumns(): DatabaseColumn<Row>[] {
       id: "number",
       label: "Quote",
       icon: FileDollarIcon,
-      width: 200,
+      // The number and its version badge sit side by side without clipping.
+      width: 260,
       title: true,
       type: "identifier",
       sortable: true,

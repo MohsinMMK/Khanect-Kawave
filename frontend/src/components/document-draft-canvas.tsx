@@ -2,11 +2,9 @@ import type { ReactNode } from "react"
 
 import { HEADER_BAND_TITLE, HeaderBand } from "@/components/header-band"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { DOCUMENT_BAND_RULE as RULE } from "@/components/document-canvas-page"
 import { cn } from "@/lib/utils"
 import "@/features/sales-documents/paper-preview.css"
-
-/** The page's bands meet the frame's edges, like the document canvas. */
-const RULE = "border-sidebar dark:border-border"
 
 export type DocumentDraftView = "edit" | "preview"
 

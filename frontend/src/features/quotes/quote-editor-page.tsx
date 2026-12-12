@@ -35,10 +35,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty"
-import {
-  DocumentDesignPanel,
-  type DocumentValidFor,
-} from "@/components/document-design-panel"
+import { DocumentDesignPanel } from "@/components/document-design-panel"
 import {
   DocumentDraftCanvas,
   DocumentDraftSheet,
@@ -71,9 +68,7 @@ import { DraftLookPaper } from "@/features/sales-documents/draft-document-paper"
 import type { DraftLookSource } from "@/features/sales-documents/draft-look-model"
 import {
   DEFAULT_DOCUMENT_APPEARANCE,
-  addCalendarDays,
   readDocumentAppearance,
-  validForChoice,
   type DocumentAppearance,
 } from "@/features/sales-documents/document-look"
 import { partyContact } from "@/features/sales-documents/customer-contact"
@@ -283,10 +278,6 @@ export function QuoteEditorPage({
   }
   function editTitle(title: string) {
     commit({ ...latestDraft.current, title }, false)
-  }
-  const validFor = validForChoice(shopToday(), offer.validUntil)
-  function chooseValidFor(days: DocumentValidFor) {
-    editOffer({ validUntil: addCalendarDays(shopToday(), days) })
   }
 
   // Warranty terms for device lines (same picker as the invoice editor). The
@@ -776,6 +767,12 @@ export function QuoteEditorPage({
           ? "unsaved"
           : "incomplete"
   const title = work ? work.work_number : newDocumentTitle(draft.kind)
+  // Why Save draft is unavailable, said beside it (calm-flow rule 10).
+  const saveReason = valid
+    ? null
+    : draft.lines.length === 0
+      ? "Add an item to save the draft."
+      : "Finish every line to save the draft."
   const primaryButton = work ? (
     primary ? (
       <Button
@@ -791,13 +788,24 @@ export function QuoteEditorPage({
       </Button>
     ) : null
   ) : (
-    <Button
-      size="header-action"
-      disabled={!valid || create.isPending}
-      onClick={() => createIfReady(draft)}
-    >
-      {create.isPending ? "Saving…" : "Save draft"}
-    </Button>
+    <span className="inline-flex items-center gap-3">
+      {saveReason ? (
+        <span
+          id="quote-save-reason"
+          className="text-xs text-muted-foreground max-md:hidden"
+        >
+          {saveReason}
+        </span>
+      ) : null}
+      <Button
+        size="header-action"
+        disabled={!valid || create.isPending}
+        aria-describedby={saveReason ? "quote-save-reason" : undefined}
+        onClick={() => createIfReady(draft)}
+      >
+        {create.isPending ? "Saving…" : "Save draft"}
+      </Button>
+    </span>
   )
 
   const isQuote = draft.kind === "quotation"
@@ -1125,6 +1133,9 @@ export function QuoteEditorPage({
           {primary.label}: {primary.disabledReason}
         </p>
       ) : null}
+      {!work && saveReason ? (
+        <p className="text-sm text-muted-foreground md:hidden">{saveReason}</p>
+      ) : null}
       {notice ? (
         <p role="status" className="text-sm">
           {notice}
@@ -1262,8 +1273,6 @@ export function QuoteEditorPage({
     <DocumentDesignPanel
       appearance={appearance}
       onChange={editLook}
-      validFor={validFor}
-      onValidForChange={showOffer ? chooseValidFor : undefined}
       lookLocal={lookLocal}
       showHeading={paperEditing}
     />

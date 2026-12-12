@@ -79,7 +79,10 @@ export function QuoteTotals({
   return children(
     totals
       ? {
-          label: `${quotesNote(totals.count)} · ${formatCount(rows.length)} shown`,
+          label:
+            totals.count === rows.length
+              ? quotesNote(totals.count)
+              : `${quotesNote(totals.count)} · ${formatCount(rows.length)} shown`,
           values: {
             total: <MoneyText value={totals.total.toFixed(2)} />,
           },

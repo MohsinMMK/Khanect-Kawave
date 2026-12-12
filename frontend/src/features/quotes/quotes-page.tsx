@@ -53,7 +53,7 @@ import {
   quoteTypeLane,
   type QuoteQuery,
 } from "./quote-register-source"
-import type { QuotesSearch } from "./quote-search"
+import type { QuoteStatusTab, QuotesSearch } from "./quote-search"
 import { QuoteLinesDetail } from "./quote-row-details"
 import { QUOTE_LAYOUT_STORAGE_KEY } from "./quote-views"
 
@@ -75,17 +75,36 @@ const QUOTE_LINES_DETAIL: DatabaseRowDetail<SalesWorkSummary> = {
 }
 const quoteCancelled = (row: SalesWorkSummary) => row.status === "cancelled"
 
+/** What an empty status tab says: the tab's own name, no create action. */
+const TAB_EMPTY_TITLE: Record<QuoteStatusTab, string> = {
+  drafts: "No draft quotes",
+  sent: "No sent quotes",
+  approved: "No approved quotes",
+  declined: "No declined quotes",
+  expired: "No expired quotes",
+}
+
 function quotesEmptyWords({
   searched,
   view,
+  tab,
 }: {
   searched: boolean
   view: DatabaseView
+  tab?: QuoteStatusTab
 }) {
-  const filtered =
+  const otherFilters =
     searched ||
     Object.values(view.filters).some((values) => values.length) ||
     viewRules(view).length > 0
+  // An empty tab is a filtered state: Clear filters goes back to All.
+  if (tab && !otherFilters)
+    return {
+      title: TAB_EMPTY_TITLE[tab],
+      description: "No quote matches this status.",
+      filtered: true,
+    }
+  const filtered = otherFilters || Boolean(tab)
   // No records at all is a first-run invitation (the bar's New is the
   // action, so it is not repeated here); otherwise filters hide them all.
   return filtered
@@ -201,7 +220,7 @@ export function QuotesPage({
         }),
         empty: {
           icon: InboxIcon,
-          words: quotesEmptyWords,
+          words: (state) => quotesEmptyWords({ ...state, tab: search.status }),
           keepFilters: () => ({}),
         },
         loadError: {
@@ -210,7 +229,12 @@ export function QuotesPage({
             "Quotes could not be loaded. Check the connection and try again.",
         },
       }}
-      url={{ search, onChange: onSearchChange }}
+      url={{
+        search,
+        onChange: onSearchChange,
+        // Clear filters on an empty status tab goes back to All.
+        clear: { status: undefined },
+      }}
       bandSearch
       statusTabs={statusTabs}
       figures={<QuoteFigures />}

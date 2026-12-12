@@ -248,7 +248,7 @@ function InvoiceRegister({
     [queryClient]
   )
   const nextSteps = {
-    openSale: more.openSale,
+    newInvoice: onNew ?? (() => void navigate(newInvoiceLink())),
     // An old `view=grouped` link opens All invoices (see `legacy` below).
     browseInvoices: () =>
       place
@@ -319,12 +319,22 @@ function InvoiceRegister({
         }),
         empty: {
           icon: Invoice01Icon,
-          words: (state) => invoicesEmptyWords(state, nextSteps),
+          words: (state) =>
+            invoicesEmptyWords(
+              { ...state, tab: summary ? search.status : undefined },
+              nextSteps
+            ),
           keepFilters: (shown) =>
             shown.filters.type ? { type: shown.filters.type } : {},
         },
       }}
-      url={{ search, onChange: onSearchChange, pin: place?.pin }}
+      url={{
+        search,
+        onChange: onSearchChange,
+        pin: place?.pin,
+        // Clear filters on an empty status tab goes back to All.
+        clear: { status: undefined },
+      }}
       titleBand={place?.titleBand}
       bandSearch={Boolean(summary)}
       statusTabs={

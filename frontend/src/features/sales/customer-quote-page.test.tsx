@@ -211,7 +211,7 @@ describe("CustomerQuotePage", () => {
     expect(screen.queryByText("Payment details")).toBeNull()
   })
 
-  it("sums the quote up in a band whose Approve moves to the form, and draws its own look", async () => {
+  it("sums the quote up in a band whose Review and accept moves to the form, and draws its own look", async () => {
     const user = userEvent.setup()
     stubPublicQuote()
     renderCustomerQuote()
@@ -219,7 +219,9 @@ describe("CustomerQuotePage", () => {
     expect(within(band).getByText(/sent you a/)).toBeInTheDocument()
     expect(within(band).getByText(/QAR\s?20\.00/)).toBeInTheDocument()
     expect(within(band).getByText(/valid until/)).toBeInTheDocument()
-    await user.click(within(band).getByRole("button", { name: "Approve" }))
+    await user.click(
+      within(band).getByRole("button", { name: "Review and accept" })
+    )
     expect(screen.getByLabelText("Your name")).toHaveFocus()
     // No look frozen: the original snapshot view, not the v2 paper.
     expect(document.querySelector(".doc-paper")).toBeNull()

@@ -1,22 +1,28 @@
-import { useState, type ReactNode } from "react"
+import { useState, type ReactElement, type ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowDown01Icon,
   ArrowLeft01Icon,
   ArrowUp01Icon,
-  Cancel01Icon,
   LayoutRightIcon,
 } from "@hugeicons/core-free-icons"
 
 import { HEADER_BAND_TITLE, HeaderBand } from "@/components/header-band"
 import { Button } from "@/components/ui/button"
+import { Separator } from "@/components/ui/separator"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { useMinWidth } from "@/hooks/use-min-width"
 import { cn } from "@/lib/utils"
 
 /** The page's bands meet the frame's edges, like the record pages'. */
-const RULE = "border-sidebar dark:border-border"
+export const DOCUMENT_BAND_RULE = "border-sidebar dark:border-border"
+const RULE = DOCUMENT_BAND_RULE
 
 /** Wide enough for the canvas beside one panel (or two, on a quote). */
 const DESKTOP_WIDTH = 1024
@@ -29,7 +35,7 @@ export type DocumentCanvasTab = {
 
 /**
  * The full page of an issued sales document, laid out as a document canvas
- * (owner-approved design, 12 Dec 2026): a title band with close, previous
+ * (owner-approved design, 12 Dec 2026): a title band with back, previous
  * and next, the register crumb, number, status and amount, the page's
  * actions and the panel toggle; the paper on a dotted canvas in the middle;
  * a facts panel beside it (`panel`, on the end side for an invoice, the
@@ -84,6 +90,8 @@ export function DocumentCanvasPage({
   phoneTabs: readonly DocumentCanvasTab[]
 }) {
   const desktop = useMinWidth(DESKTOP_WIDTH)
+  // "Invoices" names the record "invoice": the stepper says which one moves.
+  const noun = section.toLocaleLowerCase().replace(/s$/, "")
   const [panelOpen, setPanelOpen] = useState(true)
   const [phoneTab, setPhoneTab] = useState("preview")
 
@@ -101,7 +109,7 @@ export function DocumentCanvasPage({
             <HugeiconsIcon
               icon={ArrowLeft01Icon}
               aria-hidden="true"
-              className="rtl:-scale-x-100"
+              className="rtl:rotate-180"
             />
           </Button>
           <h1 className={cn(HEADER_BAND_TITLE, "min-w-0 truncate")} dir="auto">
@@ -153,54 +161,65 @@ export function DocumentCanvasPage({
 
   return (
     <div className="-mx-4 -mt-6 -mb-8 flex h-svh min-w-0 flex-col sm:-mx-6 sm:-mt-8 xl:-mx-10">
-      <HeaderBand className={`gap-1 ${RULE} px-3`}>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Close, back to ${section}`}
-          onClick={onClose}
-        >
-          <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
-        </Button>
+      <HeaderBand className={`gap-2 ${RULE} px-3`}>
+        <IconTip label={`Back to ${section}`}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={`Back to ${section}`}
+            onClick={onClose}
+          >
+            <HugeiconsIcon
+              icon={ArrowLeft01Icon}
+              aria-hidden="true"
+              className="rtl:rotate-180"
+            />
+          </Button>
+        </IconTip>
         {step ? (
           <>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Previous"
-              disabled={!step.onPrevious}
-              onClick={step.onPrevious}
-            >
-              <HugeiconsIcon icon={ArrowUp01Icon} aria-hidden="true" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Next"
-              disabled={!step.onNext}
-              onClick={step.onNext}
-            >
-              <HugeiconsIcon icon={ArrowDown01Icon} aria-hidden="true" />
-            </Button>
+            <IconTip label={`Previous ${noun}`}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Previous ${noun}`}
+                disabled={!step.onPrevious}
+                onClick={step.onPrevious}
+              >
+                <HugeiconsIcon icon={ArrowUp01Icon} aria-hidden="true" />
+              </Button>
+            </IconTip>
+            <IconTip label={`Next ${noun}`}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Next ${noun}`}
+                disabled={!step.onNext}
+                onClick={step.onNext}
+              >
+                <HugeiconsIcon icon={ArrowDown01Icon} aria-hidden="true" />
+              </Button>
+            </IconTip>
           </>
         ) : null}
-        <span aria-hidden="true" className={`mx-1 h-4 border-s ${RULE}`} />
+        <Separator orientation="vertical" className="mx-1 h-5" />
         <nav
           aria-label="Breadcrumb"
           className="flex min-w-0 items-center gap-2"
         >
-          <Link
-            to={sectionHref}
-            className="shrink-0 text-sm text-muted-foreground hover:text-foreground"
+          <Button
+            variant="link"
+            size="text-link"
+            className="shrink-0"
+            nativeButton={false}
+            render={<Link to={sectionHref} />}
           >
             {section}
-          </Link>
-          <span aria-hidden="true" className="text-sm text-muted-foreground">
-            /
-          </span>
+          </Button>
+          <Separator orientation="vertical" className="h-4" />
           <h1 className={cn(HEADER_BAND_TITLE, "min-w-0 truncate")} dir="auto">
             {number}
           </h1>
@@ -213,21 +232,22 @@ export function DocumentCanvasPage({
         ) : null}
         <div className="ms-auto flex shrink-0 items-center gap-2">
           {actions}
-          <span aria-hidden="true" className={`mx-1 h-5 border-s ${RULE}`} />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={panelOpen ? "Hide panel" : "Show panel"}
-            aria-pressed={panelOpen}
-            onClick={() => setPanelOpen((open) => !open)}
-          >
-            <HugeiconsIcon
-              icon={LayoutRightIcon}
-              aria-hidden="true"
-              className={panelSide === "start" ? "-scale-x-100" : undefined}
-            />
-          </Button>
+          <Separator orientation="vertical" className="mx-1 h-5" />
+          <IconTip label={panelOpen ? "Hide panel" : "Show panel"}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={panelOpen ? "Hide panel" : "Show panel"}
+              onClick={() => setPanelOpen((open) => !open)}
+            >
+              <HugeiconsIcon
+                icon={LayoutRightIcon}
+                aria-hidden="true"
+                className={panelSide === "start" ? "-scale-x-100" : undefined}
+              />
+            </Button>
+          </IconTip>
         </div>
       </HeaderBand>
       <div
@@ -248,5 +268,21 @@ export function DocumentCanvasPage({
         {panelSide === "end" ? panelRegion : null}
       </div>
     </div>
+  )
+}
+
+/** An icon-only control and its name, shown on hover and focus. */
+function IconTip({
+  label,
+  children,
+}: {
+  label: string
+  children: ReactElement
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={children} />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   )
 }

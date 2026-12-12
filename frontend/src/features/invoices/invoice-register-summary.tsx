@@ -85,7 +85,10 @@ export function InvoiceTotals({
   return children(
     data
       ? {
-          label: `${invoicesNote(data.count)} · ${formatCount(rows.length)} shown`,
+          label:
+            data.count === rows.length
+              ? invoicesNote(data.count)
+              : `${invoicesNote(data.count)} · ${formatCount(rows.length)} shown`,
           values: {
             total: <MoneyText value={data.total} />,
             outstanding: <MoneyText value={data.balance} />,

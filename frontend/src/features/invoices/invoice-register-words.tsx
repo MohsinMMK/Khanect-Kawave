@@ -15,7 +15,10 @@ import {
   invoiceQueryOf,
   invoiceScopeOf,
 } from "./invoice-database"
-import { INVOICE_PAYMENT_FILTERS } from "./invoice-search"
+import {
+  INVOICE_PAYMENT_FILTERS,
+  type InvoiceStatusTab,
+} from "./invoice-search"
 
 /*
  * What the Invoices register says and shows per view: Invoices or Returns
@@ -53,22 +56,43 @@ export function scopeDefinition(
   }
 }
 
+/** What an empty status tab says: the tab's own name, never "yet". */
+const TAB_EMPTY_TITLE: Record<InvoiceStatusTab, string> = {
+  sent: "No sent invoices",
+  overdue: "No overdue invoices",
+  paid: "No paid invoices",
+  upcoming: "No upcoming invoices",
+}
+
 /**
- * Returns is what the view lists, not a narrowing of it. New is the bar's
- * action, so a first-use Invoices offers the secondary counter sale and
- * Returns points back to the invoices.
+ * Returns is what the view lists, not a narrowing of it. A first-use
+ * Invoices offers New invoice (the same dialog as the bar's New) and
+ * Returns points back to the invoices. An empty status tab is a filtered
+ * state with no create action: its Clear filters goes back to All.
  */
 export function invoicesEmptyWords(
-  { searched, view }: { searched: boolean; view: DatabaseView },
-  next: { openSale: () => void; browseInvoices: () => void }
+  {
+    searched,
+    view,
+    tab,
+  }: { searched: boolean; view: DatabaseView; tab?: InvoiceStatusTab },
+  next: { newInvoice: () => void; browseInvoices: () => void }
 ): DatabaseEmptyWords {
   const returns = returnsView(view)
-  const filtered =
+  const otherFilters =
     searched ||
     Object.entries(view.filters).some(
       ([id, values]) => id !== "type" && values.length
     ) ||
     viewRules(view).length > 0
+  const tabOpen = Boolean(tab) && !returns
+  if (tab && tabOpen && !otherFilters)
+    return {
+      title: TAB_EMPTY_TITLE[tab],
+      description: "No invoice matches this status.",
+      filtered: true,
+    }
+  const filtered = otherFilters || tabOpen
   if (!filtered)
     return returns
       ? {
@@ -90,8 +114,8 @@ export function invoicesEmptyWords(
           description: "Saved invoices appear here.",
           filtered: false,
           action: (
-            <Button type="button" variant="outline" onClick={next.openSale}>
-              New sale
+            <Button type="button" variant="outline" onClick={next.newInvoice}>
+              New invoice
             </Button>
           ),
         }

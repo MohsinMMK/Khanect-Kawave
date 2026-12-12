@@ -102,7 +102,7 @@ const DOT_CLASSES: Record<DotTone, string> = {
   info: "bg-info",
   success: "bg-success",
   destructive: "border-2 border-destructive bg-background",
-  muted: "bg-muted-foreground/60",
+  muted: "bg-muted-foreground",
 }
 
 /** API order is oldest first; the timeline reads newest first. */
@@ -134,7 +134,7 @@ function ActivityItem({
       {dots ? (
         <span
           aria-hidden="true"
-          className="flex w-3 shrink-0 justify-center pt-2"
+          className="flex h-5 w-3 shrink-0 items-center justify-center"
         >
           <span
             className={`size-2.5 rounded-full ${DOT_CLASSES[KIND_TONES[event.kind] ?? "muted"]}`}

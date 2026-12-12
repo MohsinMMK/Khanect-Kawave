@@ -433,19 +433,7 @@ export function CustomerQuotePage({
             </div>
             {open ? (
               <div className="flex shrink-0 gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => {
-                    setValidation(null)
-                    setDeclineOpen(true)
-                  }}
-                >
-                  Decline
-                </Button>
-                {/* Jumps to the approval form; its Accept is the page's
-                    one primary action. */}
+                {/* Jumps to the form below, where Accept and Decline are. */}
                 <Button
                   type="button"
                   variant="outline"
@@ -454,7 +442,7 @@ export function CustomerQuotePage({
                     signerInput.current?.focus()
                   }}
                 >
-                  Approve
+                  Review and accept
                 </Button>
               </div>
             ) : null}

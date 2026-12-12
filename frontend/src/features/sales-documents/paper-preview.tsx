@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import {
   FitToScreenIcon,
   MinusSignIcon,
   PlusSignIcon,
 } from "@hugeicons/core-free-icons"
 import { Button } from "@/components/ui/button"
+import { Group } from "@/components/ui/group"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import "@/features/documents/sales-invoice.css"
 import "./paper-preview.css"
@@ -139,48 +145,70 @@ export function PaperPreview({
   return (
     <div className="paper-preview-stage print:hidden">
       {preview}
-      <div
-        role="group"
-        aria-label="Zoom"
-        className="paper-preview-zoom flex flex-col items-center gap-1 rounded-full border bg-popover p-1 text-popover-foreground"
-      >
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Zoom in"
-          disabled={shownScale >= 2}
-          onClick={() => setZoom(nextZoom(shownScale, 1))}
-        >
-          <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
-        </Button>
+      <div className="paper-preview-zoom flex flex-col items-center gap-1">
+        <Group orientation="vertical" aria-label="Zoom">
+          <ZoomButton
+            label="Zoom in"
+            icon={PlusSignIcon}
+            disabled={shownScale >= 2}
+            onClick={() => setZoom(nextZoom(shownScale, 1))}
+          />
+          <ZoomButton
+            label="Zoom out"
+            icon={MinusSignIcon}
+            disabled={shownScale <= 0.5}
+            onClick={() => setZoom(nextZoom(shownScale, -1))}
+          />
+          <ZoomButton
+            label="Fit to the page"
+            icon={FitToScreenIcon}
+            pressed={zoom === null}
+            onClick={() => setZoom(null)}
+          />
+        </Group>
         <output
           aria-live="polite"
-          className="w-8 text-center text-xs text-muted-foreground tabular-nums"
+          className="text-xs text-muted-foreground tabular-nums"
         >
           {Math.round(shownScale * 100)}%
         </output>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Zoom out"
-          disabled={shownScale <= 0.5}
-          onClick={() => setZoom(nextZoom(shownScale, -1))}
-        >
-          <HugeiconsIcon icon={MinusSignIcon} aria-hidden="true" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Fit to the page"
-          aria-pressed={zoom === null}
-          onClick={() => setZoom(null)}
-        >
-          <HugeiconsIcon icon={FitToScreenIcon} aria-hidden="true" />
-        </Button>
       </div>
     </div>
+  )
+}
+
+/** One zoom control: an icon button named by its tooltip. */
+function ZoomButton({
+  label,
+  icon,
+  disabled,
+  pressed,
+  onClick,
+}: {
+  label: string
+  icon: IconSvgElement
+  disabled?: boolean
+  pressed?: boolean
+  onClick: () => void
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            aria-label={label}
+            aria-pressed={pressed}
+            disabled={disabled}
+            onClick={onClick}
+          />
+        }
+      >
+        <HugeiconsIcon icon={icon} aria-hidden="true" />
+      </TooltipTrigger>
+      <TooltipContent side="inline-end">{label}</TooltipContent>
+    </Tooltip>
   )
 }

@@ -309,14 +309,16 @@ describe("InvoicePage", () => {
       await screen.findByRole("heading", { level: 1, name: "SI-TEST-42" })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Close, back to Invoices" })
+      screen.getByRole("button", { name: "Back to Invoices" })
     ).toBeInTheDocument()
     const crumb = screen.getByRole("navigation", { name: "Breadcrumb" })
     expect(
       within(crumb).getByRole("link", { name: "Invoices" })
     ).toHaveAttribute("href", "/invoices")
     // Opened on its own, the page has no previous and next.
-    expect(screen.queryByRole("button", { name: "Previous" })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Previous invoice" })
+    ).toBeNull()
     expect(
       await screen.findByRole("region", { name: "Customer invoice preview" })
     ).toBeInTheDocument()
@@ -326,9 +328,15 @@ describe("InvoicePage", () => {
     expect(
       within(panel).getByRole("heading", { name: "Details" })
     ).toBeInTheDocument()
-    expect(within(panel).getByText("Customer at issue")).toBeInTheDocument()
-    // Made by and the quote link show only when the server sends them.
-    expect(within(panel).queryByText("Made by")).toBeNull()
+    // The owner may still change the customer, so the open Customer field
+    // stands in for the Customer fact instead of repeating it.
+    expect(
+      await within(panel).findByRole("combobox", { name: "Customer" })
+    ).toBeInTheDocument()
+    expect(within(panel).queryByText("Customer at issue")).toBeNull()
+    // By (who made it) and the quote link show only when the server sends
+    // them.
+    expect(within(panel).queryByText("By")).toBeNull()
     expect(within(panel).queryByText("From")).toBeNull()
     await user.click(screen.getByRole("button", { name: "Hide panel" }))
     expect(
@@ -341,8 +349,10 @@ describe("InvoicePage", () => {
     const user = userEvent.setup()
     const id = sale().id
     const { router } = show({ step: ["doc-before", id, "doc-after"] })
-    const previous = await screen.findByRole("button", { name: "Previous" })
-    const next = screen.getByRole("button", { name: "Next" })
+    const previous = await screen.findByRole("button", {
+      name: "Previous invoice",
+    })
+    const next = screen.getByRole("button", { name: "Next invoice" })
     expect(previous).toBeEnabled()
     expect(next).toBeEnabled()
     await user.click(next)

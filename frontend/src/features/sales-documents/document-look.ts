@@ -126,32 +126,3 @@ export function frozenDocumentTitle(source: {
     return read((render as { title?: unknown }).title)
   return null
 }
-
-/** Valid-for choices on a quote draft, in days from the shop date. */
-export const QUOTE_VALID_FOR_DAYS = [14, 30, 45, 60] as const
-
-/** `YYYY-MM-DD` plus whole days, on the calendar (no time zone shifts). */
-export function addCalendarDays(date: string, days: number): string {
-  const [year, month, day] = date.split("-").map(Number)
-  const next = new Date(Date.UTC(year, month - 1, day + days))
-  return next.toISOString().slice(0, 10)
-}
-
-/** Whole calendar days from `from` to `to` (both `YYYY-MM-DD`). */
-export function calendarDaysBetween(from: string, to: string): number {
-  const parse = (value: string) => {
-    const [year, month, day] = value.split("-").map(Number)
-    return Date.UTC(year, month - 1, day)
-  }
-  return Math.round((parse(to) - parse(from)) / 86_400_000)
-}
-
-/** The valid-for choice a draft's end date matches, or null for none. */
-export function validForChoice(
-  today: string,
-  validUntil: string | null | undefined
-): (typeof QUOTE_VALID_FOR_DAYS)[number] | null {
-  if (!validUntil) return null
-  const days = calendarDaysBetween(today, validUntil.slice(0, 10))
-  return QUOTE_VALID_FOR_DAYS.find((choice) => choice === days) ?? null
-}

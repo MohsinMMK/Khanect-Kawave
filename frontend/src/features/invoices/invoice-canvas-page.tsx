@@ -47,6 +47,7 @@ import {
   InvoicePreview,
   PanelActivity,
 } from "./invoice-side-panel"
+import { correctionAccess } from "./invoice-correction-model"
 import { useInvoiceStep } from "./invoice-register-step"
 import { calendarDaysBetween } from "./invoice-terms"
 
@@ -73,7 +74,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 /**
  * A posted sale on its full page (`/documents/<id>`), as a document canvas:
  * the customer's paper in the middle, and beside it what is owed with
- * Record payment and Remind, the invoice's facts, the owner's open fields
+ * Take payment and Remind, the invoice's facts, the owner's open fields
  * (date, due date, reference, notes, customer) and the activity. Returns
  * keep the record page (`InvoicePage`).
  */
@@ -109,6 +110,15 @@ export function InvoiceCanvasPage({ document }: { document: DocumentView }) {
     <PaymentStatusDot state={payment.state} />
   )
   const due = dueWords(payment.dueOn, owed)
+  // The owner's open Date and Due fields sit below; the facts only show
+  // what those do not.
+  const access = correctionAccess({
+    user,
+    document: shown,
+    outstanding: payment.outstanding,
+    reversed: cancelled,
+  })
+  const termsDays = shown.render_document?.terms.payment_terms_days
   const customer =
     shown.render_document?.customer?.name ??
     (shown.party_id ? null : "Walk-in customer")
@@ -142,26 +152,32 @@ export function InvoiceCanvasPage({ document }: { document: DocumentView }) {
       ? shown
       : null
 
-  const amountBlock = (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <p className="text-sm text-muted-foreground">
-          {owed ? "Amount due" : "Total"}
-        </p>
-        {owedAmount ? (
-          <AmountFigure>
-            {formatMoney(owed ? owedAmount : (total ?? owedAmount))}
-          </AmountFigure>
-        ) : (
-          <AmountFigure>—</AmountFigure>
-        )}
+  // One amount for the panel and the phone summary. The status is in the
+  // title band on desktop, so only phones repeat it here.
+  const amountSummary = (withStatus: boolean) => (
+    <div className="flex flex-col gap-1">
+      <p className="text-sm text-muted-foreground">
+        {owed ? "Amount due" : "Total"}
+      </p>
+      <AmountFigure>
+        {owedAmount
+          ? formatMoney(owed ? owedAmount : (total ?? owedAmount))
+          : "—"}
+      </AmountFigure>
+      {withStatus || due ? (
         <div className="flex flex-wrap items-center gap-2">
-          {status}
+          {withStatus ? status : null}
           {due ? (
             <span className="text-sm text-muted-foreground">{due}</span>
           ) : null}
         </div>
-      </div>
+      ) : null}
+    </div>
+  )
+
+  const amountBlock = (
+    <div className="flex flex-col gap-3">
+      {amountSummary(false)}
       {gates.canPay || gates.canRemind ? (
         <div className="flex gap-2">
           {gates.canPay ? (
@@ -176,7 +192,7 @@ export function InvoiceCanvasPage({ document }: { document: DocumentView }) {
                 aria-hidden="true"
                 data-icon="inline-start"
               />
-              Record payment
+              Take payment
             </Button>
           ) : null}
           {gates.canRemind ? (
@@ -208,34 +224,27 @@ export function InvoiceCanvasPage({ document }: { document: DocumentView }) {
         Details
       </SectionTitle>
       <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-3">
-        <Fact label="Status">{status}</Fact>
-        <Fact label="Invoice no.">
-          <bdi>
-            {shown.render_document?.document_number ?? shown.doc_number}
-          </bdi>
-        </Fact>
         {frozenDocumentTitle(shown) ? (
           <Fact label="Title">
             <bdi>{frozenDocumentTitle(shown)}</bdi>
           </Fact>
         ) : null}
-        {customer ? (
+        {customer && !(access.any && access.customer) ? (
           <Fact label="Customer">
             <bdi>{customer}</bdi>
           </Fact>
         ) : null}
-        <Fact label="Issued">{issued}</Fact>
-        {payment.dueOn ? (
+        {access.any && access.date ? null : <Fact label="Date">{issued}</Fact>}
+        {payment.dueOn && !(access.any && access.due) ? (
           <Fact label="Due">
             {formatBusinessDate(payment.dueOn)}
-            {shown.render_document?.terms.payment_terms_days !== null &&
-            shown.render_document?.terms.payment_terms_days !== undefined
-              ? ` · ${shown.render_document.terms.payment_terms_days} days`
+            {termsDays !== null && termsDays !== undefined && termsDays > 0
+              ? ` · ${termsDays} ${termsDays === 1 ? "day" : "days"}`
               : null}
           </Fact>
         ) : null}
         {shown.made_by_name ? (
-          <Fact label="Made by">
+          <Fact label="By">
             <bdi>{shown.made_by_name}</bdi>
           </Fact>
         ) : null}
@@ -297,7 +306,7 @@ export function InvoiceCanvasPage({ document }: { document: DocumentView }) {
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
+                size="header-action"
                 aria-haspopup="dialog"
                 onClick={() => panel.update({ dialog: "share" })}
               >
@@ -344,9 +353,7 @@ export function InvoiceCanvasPage({ document }: { document: DocumentView }) {
         }
         phoneSummary={
           <PhoneSummary
-            status={status}
-            due={due}
-            amount={owedAmount ? formatMoney(owedAmount) : "—"}
+            amount={amountSummary(true)}
             line={[customer, issued].filter(Boolean).join(" · ")}
             panel={panel}
             canPay={gates.canPay}
@@ -392,8 +399,6 @@ function SaveBar({
 
 /** Phones: status, the amount, who and when, then the one-tap actions. */
 function PhoneSummary({
-  status,
-  due,
   amount,
   line,
   panel,
@@ -401,9 +406,7 @@ function PhoneSummary({
   canRemind,
   canShare,
 }: {
-  status: ReactNode
-  due: string | null
-  amount: string
+  amount: ReactNode
   line: string
   panel: PanelUiControl
   canPay: boolean
@@ -412,13 +415,7 @@ function PhoneSummary({
 }) {
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        {status}
-        {due ? (
-          <span className="text-sm text-muted-foreground">{due}</span>
-        ) : null}
-      </div>
-      <AmountFigure>{amount}</AmountFigure>
+      {amount}
       {line ? <p className="text-sm text-muted-foreground">{line}</p> : null}
       {canPay || canRemind || canShare ? (
         <div className="flex gap-2">
@@ -434,7 +431,7 @@ function PhoneSummary({
                 aria-hidden="true"
                 data-icon="inline-start"
               />
-              Record payment
+              Take payment
             </Button>
           ) : null}
           {canRemind ? (

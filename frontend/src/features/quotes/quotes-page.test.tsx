@@ -316,7 +316,7 @@ describe("QuotesPage", () => {
     await waitFor(() =>
       expect(
         container.querySelector("[data-slot=database-totals]")
-      ).toHaveTextContent("3 quotes · 3 shown")
+      ).toHaveTextContent("3 quotes")
     )
   })
 
