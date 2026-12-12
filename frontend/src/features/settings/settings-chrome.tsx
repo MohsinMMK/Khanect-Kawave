@@ -40,7 +40,7 @@ import { useT } from "@/lib/i18n/i18n"
 
 /**
  * A Settings page's header (owner decision, 12 Dec 2026, replacing the 21 Oct
- * title band): in the page column, a 24px title and one line on what the
+ * title band): in the page column, a 20px title and one line on what the
  * page does, with the page's actions, More and its one primary action at the
  * end. The line defaults to the section's registry description; pass
  * `description={null}` for none. On phones the Back link to the Settings

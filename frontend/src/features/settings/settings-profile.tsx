@@ -364,7 +364,6 @@ function ProfileShops({
                   <Button
                     type="button"
                     variant="outline"
-                    size="sm"
                     disabled={switching}
                     aria-label={t("settings.profile.switchNamed", {
                       shop: label(business),

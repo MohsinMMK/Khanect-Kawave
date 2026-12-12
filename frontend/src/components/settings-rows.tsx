@@ -26,12 +26,13 @@ import {
 } from "@/components/ui/item"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Spinner } from "@/components/ui/spinner"
+import { SectionTitle } from "@/components/workspace-heading"
 import { useT } from "@/lib/i18n/i18n"
 import { cn } from "@/lib/utils"
 
 /**
  * Settings pages (owner decision, 12 Dec 2026, replacing the 20 and 21 Oct
- * rows): one centered column under the page's own 24px title and one-line
+ * rows): one centered column under the page's own 20px title and one-line
  * description. Each `SettingsGroup` is a heading (and optional one-line
  * description and action) over one outlined, rounded panel whose rows are
  * divided by hairlines. A `SettingsRow` puts its label and hint on the start
@@ -137,18 +138,18 @@ export function SettingsGroup({
           )}
         >
           <div className="flex min-w-0 flex-col gap-1">
-            <h2
+            <SectionTitle
               id={titleId}
+              size="sm"
               data-slot="settings-group-title"
-              className="font-heading text-sm font-medium"
             >
               {title}
-            </h2>
+            </SectionTitle>
             {description ? (
               <p
                 id={descriptionId}
                 data-slot="settings-group-description"
-                className="text-sm text-muted-foreground"
+                className="text-xs text-muted-foreground"
               >
                 {description}
               </p>
@@ -156,7 +157,7 @@ export function SettingsGroup({
             {note ? (
               <p
                 data-slot="settings-group-note"
-                className="text-sm text-muted-foreground"
+                className="text-xs text-muted-foreground"
               >
                 {note}
               </p>
@@ -189,13 +190,9 @@ export function SettingsGroup({
         )}
       >
         <div className="flex min-w-0 flex-col gap-1">
-          <h2
-            id={titleId}
-            data-slot="settings-group-title"
-            className="font-heading text-sm font-medium"
-          >
+          <SectionTitle id={titleId} size="sm" data-slot="settings-group-title">
             {title}
-          </h2>
+          </SectionTitle>
           {description ? (
             <p
               id={descriptionId}
@@ -208,7 +205,7 @@ export function SettingsGroup({
           {note ? (
             <p
               data-slot="settings-group-note"
-              className="text-sm text-muted-foreground"
+              className="text-xs text-muted-foreground"
             >
               {note}
             </p>
@@ -692,13 +689,25 @@ export function SettingsListIcon({
   )
 }
 
-/** One record in a `SettingsList`, laid out like an `Item` row. */
+/** What a click on a clickable row leaves alone: the row's own controls. */
+const ROW_CONTROLS =
+  "a, button, input, select, textarea, label, [role=button], [role=switch], [role=checkbox], [role=radio], [role=combobox], [role=menuitem], [role=option], [role=tab], [contenteditable=true]"
+
+/**
+ * One record in a `SettingsList`, laid out like an `Item` row. With
+ * `onActivate` a click anywhere on the row (but on its own controls, its
+ * `details` or a menu opened from it) runs it, so the whole row opens its
+ * record; the row's own button stays the way in from the keyboard, so give
+ * every clickable row one.
+ */
 export function SettingsListItem({
   media,
   title,
   description,
   actions,
   details,
+  onActivate,
+  onClick,
   children,
   className,
   ...props
@@ -710,6 +719,8 @@ export function SettingsListItem({
   actions?: ReactNode
   /** Full-width content under the row, such as fields edited in place. */
   details?: ReactNode
+  /** Makes the whole row clickable. */
+  onActivate?: () => void
 }) {
   return (
     // coss Item as a row of a divided list (`list-row`): the list draws the
@@ -718,8 +729,30 @@ export function SettingsListItem({
       role="listitem"
       variant="list-row"
       size="row"
+      interactive={onActivate ? "button" : undefined}
       data-slot="settings-list-item"
-      className={cn("min-h-11 flex-wrap", className)}
+      className={cn(
+        "min-h-11 flex-wrap",
+        onActivate && "cursor-pointer",
+        className
+      )}
+      onClick={(event) => {
+        onClick?.(event)
+        if (!onActivate || event.defaultPrevented) return
+        const row = event.currentTarget
+        const target = event.target
+        // A click in a portalled menu or popover opened from the row reaches
+        // here through React but is not inside the row: it is not the row's.
+        if (!(target instanceof Element) || !row.contains(target)) return
+        // Fields opened under the row are not the row.
+        if (target.closest("[data-slot=settings-list-item-details]")) return
+        // The row's own controls do their own thing.
+        const control = target.closest(ROW_CONTROLS)
+        if (control && control !== row && row.contains(control)) return
+        // Selecting text is not opening the record.
+        if (window.getSelection()?.toString()) return
+        onActivate()
+      }}
       {...props}
     >
       {media ? <ItemMedia variant="icon">{media}</ItemMedia> : null}
@@ -731,7 +764,14 @@ export function SettingsListItem({
         {children}
       </ItemContent>
       {actions ? <ItemActions>{actions}</ItemActions> : null}
-      {details ? <div className="min-w-0 basis-full">{details}</div> : null}
+      {details ? (
+        <div
+          data-slot="settings-list-item-details"
+          className="min-w-0 basis-full"
+        >
+          {details}
+        </div>
+      ) : null}
     </Item>
   )
 }

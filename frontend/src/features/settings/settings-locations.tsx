@@ -264,7 +264,6 @@ function LocationRow({
           {open ? (
             <Button
               type="button"
-              size="sm"
               variant="ghost"
               aria-expanded
               aria-controls={detailsId}

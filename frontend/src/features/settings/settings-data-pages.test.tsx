@@ -350,7 +350,7 @@ describe("DataSection", () => {
     ).toBeVisible()
     expect(screen.getByText("Upload a CSV file")).toBeVisible()
     expect(
-      screen.getByRole("button", { name: "Use a sample file" })
+      screen.getByRole("button", { name: "Download template" })
     ).toBeVisible()
     expect(screen.getByText("Full backup")).toBeVisible()
     expect(await screen.findByText("Items: 248 rows")).toBeVisible()

@@ -629,7 +629,7 @@ export function DocumentSettingsSection({
   return (
     <section
       ref={setPage}
-      className="flex min-w-0 flex-col gap-4"
+      className="flex min-w-0 flex-col gap-6"
       aria-labelledby="documents-heading"
     >
       <SectionHeader

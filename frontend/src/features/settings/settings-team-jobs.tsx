@@ -3,14 +3,11 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { Button } from "@/components/ui/button"
 
-import { SettingsGroup, SettingsList } from "@/components/settings-rows"
 import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemTitle,
-} from "@/components/ui/item"
+  SettingsGroup,
+  SettingsList,
+  SettingsListItem,
+} from "@/components/settings-rows"
 import { useT } from "@/lib/i18n/i18n"
 import { jobChoices, jobDescription, jobLabel } from "@/lib/jobs"
 import type { Job } from "@/lib/types"
@@ -42,44 +39,39 @@ export function TeamJobsList({
         {jobs.map((job) => {
           const count = counts[job] ?? 0
           return (
-            <Item
+            <SettingsListItem
               key={job}
-              role="listitem"
-              variant="list-row"
-              size="row"
-              data-slot="settings-list-item"
-              className="min-h-11"
-            >
-              <ItemContent className="min-w-0">
-                <ItemTitle variant="multiline">{t(jobLabel(job))}</ItemTitle>
-                <ItemDescription variant="multiline">
-                  {t(jobDescription(job))}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <span className="text-sm text-muted-foreground tabular-nums">
-                  {count}
-                </span>
-                {onOpenRoles ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={onOpenRoles}
-                    aria-label={t("settings.team.jobs.open", {
-                      job: t(jobLabel(job)),
-                      count: String(count),
-                    })}
-                  >
-                    <HugeiconsIcon
-                      icon={ArrowRight01Icon}
-                      aria-hidden="true"
-                      className="rtl:rotate-180"
-                    />
-                  </Button>
-                ) : null}
-              </ItemActions>
-            </Item>
+              title={t(jobLabel(job))}
+              description={t(jobDescription(job))}
+              onActivate={onOpenRoles}
+              actions={
+                <>
+                  <span className="text-sm text-muted-foreground tabular-nums">
+                    {count === 1
+                      ? t("settings.roles.onePerson")
+                      : t("settings.roles.people", { count: String(count) })}
+                  </span>
+                  {onOpenRoles ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={onOpenRoles}
+                      aria-label={t("settings.team.jobs.open", {
+                        job: t(jobLabel(job)),
+                        count: String(count),
+                      })}
+                    >
+                      <HugeiconsIcon
+                        icon={ArrowRight01Icon}
+                        aria-hidden="true"
+                        className="rtl:rotate-180"
+                      />
+                    </Button>
+                  ) : null}
+                </>
+              }
+            />
           )
         })}
       </SettingsList>

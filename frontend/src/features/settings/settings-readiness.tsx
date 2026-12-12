@@ -26,7 +26,7 @@ export function ReadinessSection({
   const t = useT()
   return (
     <section
-      className="flex min-w-0 flex-col gap-4"
+      className="flex min-w-0 flex-col gap-6"
       aria-labelledby="readiness-heading"
     >
       <SectionHeader
@@ -51,7 +51,7 @@ export function ReadinessSection({
 function ReadinessBody({ data }: { data: LocalReadiness }) {
   const t = useT()
   return (
-    <div className="flex min-w-0 flex-col gap-6">
+    <>
       <Alert>
         <AlertTitle dir="auto">
           {data.overall_status === "recorded_facts_require_review"
@@ -108,7 +108,7 @@ function ReadinessBody({ data }: { data: LocalReadiness }) {
           )
         })}
       </SettingsList>
-    </div>
+    </>
   )
 }
 
@@ -119,7 +119,7 @@ function ReadinessActionLink({ href, label }: { href: string; label: string }) {
       // Server hrefs are internal app paths; the types below are dynamic.
       to={target.to as never}
       search={target.search as never}
-      className={buttonVariants({ variant: "ghost", size: "sm" })}
+      className={buttonVariants({ variant: "ghost" })}
     >
       {label}
       <HugeiconsIcon

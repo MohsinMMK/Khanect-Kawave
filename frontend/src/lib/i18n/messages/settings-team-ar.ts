@@ -109,7 +109,7 @@ export const settingsTeamAr: Record<keyof typeof settingsTeamEn, string> = {
     "تم تحديث الصلاحيات. تم تسجيل خروج هذا الشخص من كل الأجهزة.",
   "settings.team.business.unavailable": "الفريق غير متاح",
   "settings.team.business.membersList": "الموظفون",
-  "settings.team.business.noStaff": "لم يُعثر على موظفين.",
+  "settings.team.business.noStaff": "لا أحد هنا بعد.",
   "settings.team.business.summary":
     "{people} أشخاص · {waiting} بانتظار القبول. وظيفة كل شخص تحدد ما يمكنه فعله.",
   "settings.team.business.members": "الأعضاء",

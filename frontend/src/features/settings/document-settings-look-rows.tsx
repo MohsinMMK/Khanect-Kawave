@@ -133,9 +133,12 @@ export function DocumentLookRows({
           >
             {DOCUMENT_LOOK_SHOWS.map((key) => (
               <ToggleGroupItem key={key} value={key}>
-                {look[key] ? (
-                  <HugeiconsIcon icon={Tick02Icon} aria-hidden="true" />
-                ) : null}
+                {/* The tick's room stays when it is off, so the chip keeps its width. */}
+                <HugeiconsIcon
+                  icon={Tick02Icon}
+                  aria-hidden="true"
+                  className={look[key] ? undefined : "invisible"}
+                />
                 {t(`settings.documents.look.${key}`)}
               </ToggleGroupItem>
             ))}

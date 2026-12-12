@@ -5,6 +5,7 @@ import type { ReactNode } from "react"
 import { ErrorAlert } from "@/components/query-state"
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -55,6 +56,29 @@ export function SettingsRowsSkeleton({ rows = 3 }: { rows?: number }) {
         <Skeleton key={index} className="h-12 w-full" />
       ))}
     </div>
+  )
+}
+
+/**
+ * One short message where a Settings list or group has nothing to show, with
+ * an optional next step (a link or button) under it.
+ */
+export function SettingsEmpty({
+  children,
+  action,
+  kind = "nothing-yet",
+}: {
+  children: ReactNode
+  action?: ReactNode
+  kind?: "nothing-yet" | "no-results"
+}) {
+  return (
+    <Empty data-slot="settings-empty" variant="compact" kind={kind}>
+      <EmptyHeader>
+        <EmptyDescription>{children}</EmptyDescription>
+      </EmptyHeader>
+      {action ? <EmptyContent>{action}</EmptyContent> : null}
+    </Empty>
   )
 }
 

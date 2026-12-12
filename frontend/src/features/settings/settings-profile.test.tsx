@@ -315,6 +315,15 @@ describe("Settings › Profile", () => {
     await user.click(
       screen.getByRole("button", { name: "Sign out all other devices" })
     )
+    // The change waits for a confirmation.
+    expect(calls.some((call) => call.url.endsWith("/sign-out-others"))).toBe(
+      false
+    )
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Sign out all other devices",
+      })
+    )
 
     // One request signs out every other session on the server.
     await waitFor(() =>

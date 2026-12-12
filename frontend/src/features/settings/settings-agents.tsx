@@ -1,6 +1,4 @@
-import { useId, useState } from "react"
-import { Add01Icon, ArrowDown01Icon } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
+import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { AppSelect } from "@/components/app-select"
@@ -24,7 +22,13 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Skeleton } from "@/components/ui/skeleton"
+import {
+  Collapsible,
+  CollapsibleIndicator,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
+import { Field, FieldError, FieldTitle } from "@/components/ui/field"
 import { Switch } from "@/components/ui/switch"
 import {
   AgentCanReadField,
@@ -59,6 +63,10 @@ import { keys } from "@/lib/query-keys"
 import { toast } from "@/lib/toast"
 import { useBusinessMutation } from "@/lib/use-business-mutation"
 
+import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
+import { useReportSettingsDirty } from "./settings-dirty"
+import { SettingsNotAvailable, SettingsPageSkeleton } from "./settings-states"
+
 /**
  * Settings › Agents (owner approval, 12 Dec 2026): each agent as a row with
  * its on/off switch and, opened, its model, tone, instructions and what it
@@ -71,43 +79,58 @@ export function SettingsAgentsSection() {
   const agents = useQuery(agentsQueryOptions())
   const [creating, setCreating] = useState(false)
 
-  if (!ready || agents.isPending) {
-    return (
-      <div className="flex flex-col gap-2" aria-busy="true">
-        <Skeleton className="h-11" />
-        <Skeleton className="h-11" />
-        <Skeleton className="h-11" />
-      </div>
-    )
-  }
+  const header = (
+    <SectionHeader
+      section="agents"
+      id="agents-heading"
+      title={t("settings.section.agents")}
+      primaryAction={
+        agents.data?.can_manage
+          ? {
+              label: t("agents.settings.newAgent"),
+              onClick: () => setCreating(true),
+            }
+          : null
+      }
+    />
+  )
+  if (!ready || agents.isPending) return <SettingsPageSkeleton />
   const unavailable = agentsUnavailable(agents.error)
   if (unavailable) {
     return (
-      <SettingsGroup
-        title={
-          unavailable === "missing"
-            ? t("agents.missing.title")
-            : t("agents.denied.title")
-        }
-        description={
-          unavailable === "missing"
-            ? t("agents.missing.text")
-            : t("agents.denied.text")
-        }
+      <section
+        className="flex min-w-0 flex-col gap-6"
+        aria-labelledby="agents-heading"
       >
-        {null}
-      </SettingsGroup>
+        {header}
+        {unavailable === "missing" ? (
+          <SettingsNotAvailable
+            title={t("agents.missing.title")}
+            description={t("agents.missing.text")}
+          />
+        ) : (
+          <SettingsPermissionNotice>
+            {t("agents.denied.text")}
+          </SettingsPermissionNotice>
+        )}
+      </section>
     )
   }
   if (agents.isError) {
     return (
-      <ErrorAlert
-        error={agents.error}
-        recovery={t("agents.failed")}
-        onRetry={() => void agents.refetch()}
-        isRetrying={agents.isFetching}
-        retryLabel={t("agents.retry")}
-      />
+      <section
+        className="flex min-w-0 flex-col gap-6"
+        aria-labelledby="agents-heading"
+      >
+        {header}
+        <ErrorAlert
+          error={agents.error}
+          recovery={t("agents.failed")}
+          onRetry={() => void agents.refetch()}
+          isRetrying={agents.isFetching}
+          retryLabel={t("agents.retry")}
+        />
+      </section>
     )
   }
 
@@ -115,24 +138,15 @@ export function SettingsAgentsSection() {
   const canManage = overview.can_manage
   const list = listedAgents(overview)
   return (
-    <>
+    <section
+      className="flex min-w-0 flex-col gap-6"
+      aria-labelledby="agents-heading"
+    >
+      {header}
       <SettingsGroup
-        title={t("agents.settings.title")}
+        title={t("settings.agents.listTitle")}
         description={t("agents.settings.description")}
         note={canManage ? undefined : t("agents.settings.readOnly")}
-        action={
-          canManage ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setCreating(true)}
-            >
-              <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
-              {t("agents.settings.newAgent")}
-            </Button>
-          ) : null
-        }
       >
         <SettingsList>
           {list.map((agent) => (
@@ -149,14 +163,13 @@ export function SettingsAgentsSection() {
           onCreated={() => undefined}
         />
       ) : null}
-    </>
+    </section>
   )
 }
 
 function AgentRow({ agent, canManage }: { agent: Agent; canManage: boolean }) {
   const t = useT()
   const queryClient = useQueryClient()
-  const detailsId = useId()
   const [open, setOpen] = useState(false)
   const toggle = useBusinessMutation({
     mutationFn: (enabled: boolean) =>
@@ -175,59 +188,69 @@ function AgentRow({ agent, canManage }: { agent: Agent; canManage: boolean }) {
     }
   )
   return (
-    <SettingsListItem
-      media={<AgentMark colour={agent.colour} size="drawer" />}
-      title={
-        <span className="flex items-center gap-2">
-          {agent.name}
-          {agent.enabled ? null : (
-            <Badge variant="outline" size="sm">
-              {t("agents.off")}
-            </Badge>
-          )}
-        </span>
-      }
-      description={summary}
-      actions={
-        <>
-          <Switch
-            aria-label={t("agents.settings.switch", { name: agent.name })}
-            checked={agent.enabled}
-            disabled={!canManage || toggle.isPending}
-            onCheckedChange={(enabled) => toggle.mutate(enabled)}
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-expanded={open}
-            aria-controls={detailsId}
-            aria-label={t("agents.settings.details", { name: agent.name })}
-            onClick={() => setOpen((current) => !current)}
-          >
-            <HugeiconsIcon
-              icon={ArrowDown01Icon}
-              aria-hidden="true"
-              className={
-                open
-                  ? "rotate-180 transition-transform duration-(--duration-quick) ease-(--ease-standard) motion-reduce:transition-none"
-                  : "transition-transform duration-(--duration-quick) ease-(--ease-standard) motion-reduce:transition-none"
-              }
-            />
-          </Button>
-        </>
-      }
-      details={
-        open ? (
-          <div id={detailsId} className="pt-3">
-            {/* A save elsewhere (the switch, another person) starts it again. */}
-            <AgentDetails
-              key={agent.version}
-              agent={agent}
-              canManage={canManage}
-            />
-          </div>
-        ) : null
+    // The list item is the collapsible itself, so the list's hairlines still
+    // divide the rows; its own slot name wins over the collapsible's.
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      render={
+        <SettingsListItem
+          data-slot="settings-list-item"
+          // A closed row opens from anywhere; an open one closes from its
+          // chevron only, so a click among the fields never drops a draft.
+          onActivate={open ? undefined : () => setOpen(true)}
+          media={<AgentMark colour={agent.colour} size="drawer" />}
+          title={
+            <span className="flex items-center gap-2">
+              {agent.name}
+              {agent.enabled ? null : (
+                <Badge variant="outline" size="sm">
+                  {t("agents.off")}
+                </Badge>
+              )}
+            </span>
+          }
+          description={summary}
+          actions={
+            <>
+              <Switch
+                aria-label={t("agents.settings.switch", { name: agent.name })}
+                checked={agent.enabled}
+                disabled={!canManage || toggle.isPending}
+                onCheckedChange={(enabled) => toggle.mutate(enabled)}
+              />
+              <CollapsibleTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t("agents.settings.details", {
+                      name: agent.name,
+                    })}
+                  />
+                }
+              >
+                <CollapsibleIndicator />
+              </CollapsibleTrigger>
+            </>
+          }
+          details={
+            // Mounted only while open, so a closed row leaves no empty line.
+            open ? (
+              <CollapsiblePanel>
+                <div className="pt-3">
+                  {/* A save elsewhere (the switch, another person) starts it again. */}
+                  <AgentDetails
+                    key={agent.version}
+                    agent={agent}
+                    canManage={canManage}
+                  />
+                </div>
+              </CollapsiblePanel>
+            ) : null
+          }
+        />
       }
     />
   )
@@ -257,11 +280,12 @@ function AgentDetails({
   const change = (patch: Partial<AgentInput>) =>
     setDraft((current) => ({ ...current, ...patch }))
   const dirty = JSON.stringify(draft) !== JSON.stringify(agentInput(agent))
+  useReportSettingsDirty(`agent-${agent.id}`, canManage && dirty)
   const disabled = !canManage || save.isPending
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium">{t("agents.field.model")}</span>
+      <Field>
+        <FieldTitle>{t("agents.field.model")}</FieldTitle>
         {canManage ? (
           <AgentModelSegments value={draft} onChange={change} />
         ) : (
@@ -269,12 +293,12 @@ function AgentDetails({
             {t(MODEL_DETAILS[draft.model].label)}
           </span>
         )}
-      </div>
+      </Field>
       {canManage ? (
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium">{t("agents.field.tone")}</span>
+        <Field>
+          <FieldTitle>{t("agents.field.tone")}</FieldTitle>
           <AgentToneField value={draft} onChange={change} />
-        </div>
+        </Field>
       ) : null}
       <AgentInstructionsField
         value={draft}
@@ -290,16 +314,13 @@ function AgentDetails({
         }
       />
       {save.isError ? (
-        <p role="alert" className="text-sm text-destructive-foreground">
-          {t("agents.settings.failed")}
-        </p>
+        <FieldError role="alert">{t("agents.settings.failed")}</FieldError>
       ) : null}
       {canManage ? (
         <div className="flex justify-end gap-2">
           <Button
             type="button"
             variant="outline"
-            size="sm"
             disabled={!dirty || save.isPending}
             onClick={() => setDraft(agentInput(agent))}
           >
@@ -307,7 +328,6 @@ function AgentDetails({
           </Button>
           <Button
             type="button"
-            size="sm"
             disabled={!dirty || save.isPending || draft.can_read.length === 0}
             onClick={() => save.mutate(draft)}
           >
@@ -377,21 +397,23 @@ function MemoryGroup({
     >
       <SettingsRow label={t("agents.settings.keep")}>
         {canManage ? (
-          <SegmentedChoice
-            label={t("agents.settings.keep")}
-            value={keepValue}
-            options={KEEP_OPTIONS.map((option) => ({
-              value: option.value,
-              text: t(option.key),
-            }))}
-            onValueChange={(value) =>
-              save.mutate({
-                keep_days:
-                  value === "forever" ? null : (Number(value) as 30 | 90),
-                allowed_roles: settings.allowed_roles,
-              })
-            }
-          />
+          <div className="flex @md/field-group:justify-end">
+            <SegmentedChoice
+              label={t("agents.settings.keep")}
+              value={keepValue}
+              options={KEEP_OPTIONS.map((option) => ({
+                value: option.value,
+                text: t(option.key),
+              }))}
+              onValueChange={(value) =>
+                save.mutate({
+                  keep_days:
+                    value === "forever" ? null : (Number(value) as 30 | 90),
+                  allowed_roles: settings.allowed_roles,
+                })
+              }
+            />
+          </div>
         ) : (
           <span className="text-sm text-muted-foreground">
             {t(KEEP_OPTIONS.find((option) => option.value === keepValue)!.key)}
@@ -423,12 +445,11 @@ function MemoryGroup({
         <SettingsRow
           label={t("agents.settings.clear")}
           description={t("agents.settings.clearText")}
+          inline
         >
           <Button
             type="button"
             variant="destructive-outline"
-            size="sm"
-            className="self-start"
             onClick={() => setConfirmClear(true)}
           >
             {t("agents.settings.clearButton")}

@@ -3,16 +3,14 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { useDeferredValue, useState } from "react"
 
+import { AppSelect } from "@/components/app-select"
 import { SearchField } from "@/components/search-field"
-import { SettingsGroup, SettingsList } from "@/components/settings-rows"
-import { Button } from "@/components/ui/button"
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+  SettingsGroup,
+  SettingsList,
+  SettingsListItem,
+} from "@/components/settings-rows"
+import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs"
 import { downloadCsv } from "@/lib/csv-download"
@@ -33,7 +31,7 @@ import {
   type ActivityEvent,
   type ActivityLogQuery,
 } from "./settings-data-api"
-import { SettingsDataGate } from "./settings-states"
+import { SettingsDataGate, SettingsEmpty } from "./settings-states"
 import { settingsDataRetry } from "./settings-states-model"
 
 const ALL = "all"
@@ -97,7 +95,13 @@ export function ActivityLogSection() {
   }
 
   function exportShown() {
-    const header = ["Date", "Time", "Person", "Category", "What happened"]
+    const header = [
+      t("settings.activity.csv.date"),
+      t("settings.activity.csv.time"),
+      t("settings.activity.csv.person"),
+      t("settings.activity.csv.category"),
+      t("settings.activity.csv.what"),
+    ]
     const rows = events.map((event) => [
       shopDay(event.at) ?? "",
       formatShopTime(new Date(event.at)),
@@ -160,25 +164,16 @@ export function ActivityLogSection() {
             aria-label={t("settings.activity.search")}
             clearLabel={t("toolbar.clearSearch")}
           />
-          <Select
-            value={person}
-            onValueChange={(next) => setPerson(next ?? EVERYONE)}
-            items={personItems}
-          >
-            <SelectTrigger
-              className="sm:w-48"
+          <div className="sm:w-48">
+            <AppSelect
+              id="settings-activity-person"
               aria-label={t("settings.activity.person")}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="start" alignItemWithTrigger={false}>
-              {personItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              value={person}
+              placeholder={t("settings.activity.person")}
+              options={personItems}
+              onChange={(next) => setPerson(next || EVERYONE)}
+            />
+          </div>
         </div>
       </div>
       <SettingsDataGate
@@ -189,11 +184,17 @@ export function ActivityLogSection() {
         rows={6}
       >
         {events.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
+          <SettingsEmpty
+            kind={
+              q || category !== ALL || person !== EVERYONE
+                ? "no-results"
+                : "nothing-yet"
+            }
+          >
             {q || category !== ALL || person !== EVERYONE
               ? t("settings.activity.noMatches")
               : t("settings.activity.empty")}
-          </p>
+          </SettingsEmpty>
         ) : (
           <>
             {groupActivityByDay(events).map(([day, dayEvents]) => (
@@ -207,29 +208,25 @@ export function ActivityLogSection() {
               >
                 <SettingsList>
                   {dayEvents.map((event) => (
-                    <div
+                    <SettingsListItem
                       key={event.id}
-                      role="listitem"
                       data-slot="activity-event"
-                      className="flex min-w-0 items-start gap-3 px-4 py-3 text-sm"
-                    >
-                      <time
-                        dateTime={event.at}
-                        className="w-14 shrink-0 text-muted-foreground tabular-nums"
-                      >
-                        {formatShopTime(new Date(event.at))}
-                      </time>
-                      <div className="flex min-w-0 flex-1 flex-col gap-1">
-                        <span dir="auto" className="text-pretty">
-                          {event.summary}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {[event.actor_name, categoryLabel(event.category)]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </span>
-                      </div>
-                    </div>
+                      media={
+                        <time
+                          dateTime={event.at}
+                          className="w-14 text-muted-foreground tabular-nums"
+                        >
+                          {formatShopTime(new Date(event.at))}
+                        </time>
+                      }
+                      title={<span dir="auto">{event.summary}</span>}
+                      description={[
+                        event.actor_name,
+                        categoryLabel(event.category),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    />
                   ))}
                 </SettingsList>
               </SettingsGroup>

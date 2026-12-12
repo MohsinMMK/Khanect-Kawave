@@ -24,7 +24,7 @@ export const settingsMoreEn = {
   "settings.trash.restore": "Restore",
   "settings.trash.restoreNamed": "Restore {name}",
   "settings.trash.restored": "{name} is back.",
-  "settings.activity.export": "Export",
+  "settings.activity.export": "Export shown",
   "settings.activity.tabs": "What changed",
   "settings.activity.category.all": "All",
   "settings.activity.category.sales": "Sales",
@@ -48,6 +48,7 @@ export const settingsMoreEn = {
   "settings.roles.matrix": "What each job can do",
   "settings.roles.capability": "Permission",
   "settings.roles.people": "{count} people",
+  "settings.roles.onePerson": "1 person",
   "settings.roles.cell": "{job}: {capability}",
   "settings.roles.otherGroup": "Other",
   "settings.notify.channels": "Where updates reach you",
@@ -57,7 +58,7 @@ export const settingsMoreEn = {
   "settings.notify.channel.emailHint": "Sent to your sign-in email.",
   "settings.notify.preset.everything": "Everything",
   "settings.notify.preset.focused": "Only what needs me",
-  "settings.notify.preset.off": "Off",
+  "settings.notify.preset.none": "Off",
   "settings.notify.preset.custom": "Custom",
   "settings.notify.custom": "Custom: pick each update",
   "settings.notify.update": "Update",
@@ -90,8 +91,7 @@ export const settingsMoreEn = {
   "settings.fields.empty":
     "No fields yet. New field adds one to every record of this type.",
   "settings.fields.filled": "Filled on {count}",
-  "settings.tags.empty":
-    "No tags fields yet. Add one from Custom fields with the Tags type.",
+  "settings.tags.empty": "No tag fields yet.",
   "settings.tags.noChoices": "No tags yet.",
   "settings.tags.hidden": "Hidden",
   "settings.tags.count": "{count} records",
@@ -124,7 +124,6 @@ export const settingsMoreEn = {
   "settings.data.import.hint.suppliers":
     "One supplier per row, with a header row. You’ll check them next.",
   "settings.data.import.choose": "Choose file",
-  "settings.data.import.sample": "Use a sample file",
   "settings.data.export.sales": "Sales",
   "settings.data.export.salesHint": "Every sale with its lines.",
   "settings.data.export.items": "Items and stock",
@@ -141,7 +140,7 @@ export const settingsMoreEn = {
   "settings.sectionHint.security":
     "Your password, two-step sign-in and devices.",
   "settings.sectionHint.communication":
-    "Choose where you hear about sales, quotes, money and stock. Presets keep it simple; Custom lets you pick each one.",
+    "Choose where you hear about sales, quotes, money and stock.",
   "settings.sectionHint.appearance": "Only changes this browser for you.",
   "settings.sectionHint.devices":
     "Receipts, labels and barcode scanners. Set per till.",
@@ -151,7 +150,7 @@ export const settingsMoreEn = {
   "settings.sectionHint.team":
     "People and their jobs. Each person’s job sets what they can do.",
   "settings.sectionHint.roles":
-    "Each job comes with these. You can still change one person in Team. The owner can always do everything.",
+    "What each job can do. The owner can always do everything.",
   "settings.sectionHint.documents":
     "New documents start with these. Sent ones never change.",
   "settings.sectionHint.capabilities":
@@ -159,9 +158,9 @@ export const settingsMoreEn = {
   "settings.sectionHint.sidebar":
     "Choose what the sidebar shows. Hidden pages stay reachable from search.",
   "settings.sectionHint.customFields":
-    "Add your own fields to customers, items and sales. They appear as rows on each record, where anyone with access can fill them in.",
+    "Add your own fields to customers, items and sales.",
   "settings.sectionHint.tags":
-    "Tags group records in tables, lists and filters. Hidden tags stay on records but aren’t offered for new ones.",
+    "Tags group records in tables, lists and filters.",
   "settings.sectionHint.agents": "Helpers and what they read.",
   "settings.sectionHint.warranty": "How long your warranties last by default.",
   "settings.sectionHint.quickKeys": "Buttons for the items you sell most.",
@@ -169,12 +168,42 @@ export const settingsMoreEn = {
   "settings.sectionHint.rooms": "The rooms guests can stay in.",
   "settings.sectionHint.deliveryApps": "Talabat, Snoonu and other channels.",
   "settings.sectionHint.data":
-    "Bring items, customers or suppliers in from a spreadsheet, and take your records out any time.",
+    "Import from a spreadsheet, and export your records any time.",
   "settings.sectionHint.activity":
     "Every change to sales, money, stock, team and settings.",
   "settings.sectionHint.trash":
-    "Archived customers, suppliers, fields and agents wait here. Restore brings one back. Posted sales and payments never come here.",
+    "Archived records wait here. Restore brings one back.",
   "settings.sectionHint.readiness": "What is left before your shop is ready.",
   "settings.sectionHint.support": "Write to the Khanect team.",
   "settings.sectionHint.system": "Version, checks and Learn Kawave.",
+  "settings.agents.listTitle": "Your agents",
+  "settings.notify.customHint": "Choose Custom to pick each one.",
+  "settings.data.import.template": "Download template",
+  "settings.data.status.failed": "Failed",
+  "settings.data.status.other": "Not finished",
+  "settings.activity.csv.date": "Date",
+  "settings.activity.csv.time": "Time",
+  "settings.activity.csv.person": "Person",
+  "settings.activity.csv.category": "Category",
+  "settings.activity.csv.what": "What happened",
+  "settings.sidebar.group": "How it opens",
+  "settings.tags.addField": "Add one in Custom fields",
+  "settings.fields.type.text": "Text",
+  "settings.fields.type.number": "Number",
+  "settings.fields.type.money": "Price",
+  "settings.fields.type.quantity": "Quantity",
+  "settings.fields.type.select": "Select",
+  "settings.fields.type.multi_select": "Tags",
+  "settings.fields.type.status": "Status",
+  "settings.fields.type.date": "Date",
+  "settings.fields.type.checkbox": "Checkbox",
+  "settings.fields.type.phone": "Phone",
+  "settings.fields.type.email": "Email",
+  "settings.fields.type.url": "Link",
+  "settings.fields.type.identifier": "Code or serial",
+  "settings.fields.type.relation": "Linked record",
+  "settings.fields.type.person": "Person",
+  "settings.fields.type.unique_id": "ID",
+  "settings.fields.type.lookup": "Lookup",
+  "settings.fields.type.rollup": "Rollup",
 } satisfies Record<string, string>

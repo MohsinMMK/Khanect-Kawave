@@ -358,7 +358,6 @@ function QuickKeyPageEditor({
           <Button
             type="button"
             variant="outline"
-            size="sm"
             disabled={disabled}
             onClick={onRemove}
           >

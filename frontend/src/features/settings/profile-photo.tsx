@@ -132,7 +132,6 @@ export function ProfilePhotoRow({
             <Button
               type="button"
               variant="outline"
-              size="sm"
               disabled={busy}
               aria-busy={upload.isPending || undefined}
               onClick={() => fileRef.current?.click()}
@@ -150,7 +149,6 @@ export function ProfilePhotoRow({
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
                 disabled={busy}
                 aria-busy={removal.isPending || undefined}
                 onClick={() => removal.mutate()}

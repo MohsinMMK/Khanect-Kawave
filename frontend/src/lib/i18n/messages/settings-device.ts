@@ -41,7 +41,7 @@ export const settingsDeviceEn = {
   "settings.appearance.motion": "Reduce motion",
   "settings.appearance.motionHelp":
     "Turns off animations. When off, your device decides.",
-  "settings.appearance.sidebar": "Start with sidebar collapsed",
+  "settings.appearance.sidebar": "Start with the sidebar closed",
   "settings.appearance.sidebarHelp":
     "On a computer, the sidebar opens showing icons only.",
 

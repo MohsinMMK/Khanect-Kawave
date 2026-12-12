@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import { SettingsGroup } from "@/components/settings-rows"
 import {
@@ -22,6 +22,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { SectionTitle } from "@/components/workspace-heading"
 import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
 import { useT } from "@/lib/i18n/i18n"
@@ -62,6 +63,10 @@ function useCapabilityWords() {
       group: null,
     }
   }
+}
+
+function cellKey(job: string, capability: string) {
+  return `${job}:${capability}`
 }
 
 /**
@@ -108,15 +113,6 @@ export function RolesSection() {
     toast.error(errorMessage(error))
   }
 
-  const save = useMutation({
-    mutationFn: (grants: JobPermissions["grants"]) =>
-      saveJobPermissions({
-        grants,
-        expected_version: matrix.data!.version,
-      }),
-    onSuccess: settle,
-    onError: onWriteError,
-  })
   const reset = useMutation({
     mutationFn: () =>
       resetJobPermissions({ expected_version: matrix.data!.version }),
@@ -130,15 +126,46 @@ export function RolesSection() {
       await onWriteError(error)
     },
   })
-  const busy = save.isPending || reset.isPending
+  // Ticks save at once, one after another: each reads the latest version, so
+  // a quick second tick never overwrites the first. Only the ticked cell
+  // waits; it shows the value being saved meanwhile.
+  const [savingCells, setSavingCells] = useState<ReadonlyMap<string, boolean>>(
+    () => new Map()
+  )
+  const queue = useRef<Promise<void>>(Promise.resolve())
+  const busy = savingCells.size > 0 || reset.isPending
 
   function toggle(job: string, capability: string, allowed: boolean) {
-    const data = matrix.data
-    if (!data) return
-    save.mutate({
-      ...data.grants,
-      [job]: { ...data.grants[job], [capability]: allowed },
-    })
+    const cell = cellKey(job, capability)
+    setSavingCells((current) => new Map(current).set(cell, allowed))
+    // A failed step never stops the queue, so no later tick waits forever.
+    queue.current = queue.current
+      .catch(() => undefined)
+      .then(async () => {
+        const latest = queryClient.getQueryData<JobPermissions>(
+          SETTINGS_DATA_KEYS.jobPermissions
+        )
+        try {
+          if (!latest) return
+          const next = await saveJobPermissions({
+            grants: {
+              ...latest.grants,
+              [job]: { ...latest.grants[job], [capability]: allowed },
+            },
+            expected_version: latest.version,
+          })
+          settle(next)
+          toast.success(t("settings.states.saved"))
+        } catch (error) {
+          await onWriteError(error)
+        } finally {
+          setSavingCells((current) => {
+            const rest = new Map(current)
+            rest.delete(cell)
+            return rest
+          })
+        }
+      })
   }
 
   const data = matrix.data
@@ -177,7 +204,11 @@ export function RolesSection() {
       >
         {data ? (
           <SettingsGroup title={t("settings.roles.matrix")}>
-            <div className="overflow-x-auto" data-flush>
+            {/* The first column lines up with the rows of other groups. */}
+            <div
+              className="overflow-x-auto [&_tr>:first-child]:ps-4"
+              data-flush
+            >
               <Table aria-busy={busy || undefined}>
                 <TableHeader>
                   <TableRow>
@@ -189,9 +220,11 @@ export function RolesSection() {
                         <span className="flex flex-col items-center">
                           <span dir="auto">{job.label}</span>
                           <span className="text-xs font-normal text-muted-foreground">
-                            {t("settings.roles.people", {
-                              count: String(job.member_count),
-                            })}
+                            {job.member_count === 1
+                              ? t("settings.roles.onePerson")
+                              : t("settings.roles.people", {
+                                  count: String(job.member_count),
+                                })}
                           </span>
                         </span>
                       </TableHead>
@@ -202,9 +235,9 @@ export function RolesSection() {
                   {[...groups.entries()].flatMap(([group, capabilities]) => [
                     <TableRow key={`group:${group}`}>
                       <TableCell colSpan={data.jobs.length + 1}>
-                        <span className="text-xs font-medium text-muted-foreground">
+                        <SectionTitle level={3} size="sm">
                           {group}
-                        </span>
+                        </SectionTitle>
                       </TableCell>
                     </TableRow>,
                     ...capabilities.map((capability) => {
@@ -216,15 +249,26 @@ export function RolesSection() {
                           </TableCell>
                           {data.jobs.map((job) => {
                             const owner = job.base_role === "owner"
+                            const saving = savingCells.get(
+                              cellKey(job.job, capability)
+                            )
                             return (
                               <TableCell key={job.job} className="text-center">
                                 <Checkbox
                                   className="mx-auto"
                                   checked={
                                     owner ||
-                                    Boolean(data.grants[job.job]?.[capability])
+                                    (saving ??
+                                      Boolean(
+                                        data.grants[job.job]?.[capability]
+                                      ))
                                   }
-                                  disabled={!canEdit || owner || busy}
+                                  disabled={
+                                    !canEdit ||
+                                    owner ||
+                                    saving !== undefined ||
+                                    reset.isPending
+                                  }
                                   aria-label={t("settings.roles.cell", {
                                     job: job.label,
                                     capability: label,

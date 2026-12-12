@@ -816,7 +816,7 @@ describe("Settings page sections", () => {
     ).toBeVisible()
     expect(allSettingsLink()).toBeInTheDocument()
     await openSection(user, "Team")
-    await screen.findByText("No staff were returned.")
+    await screen.findByText("No one here yet.")
     expect(
       screen.getByRole("button", { name: "Invite teammate" })
     ).toBeEnabled()

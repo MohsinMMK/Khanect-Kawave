@@ -1,4 +1,3 @@
-import { Add01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 import { useRef, useState } from "react"
@@ -16,7 +15,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs"
 import { useAuth } from "@/lib/auth"
-import { useT } from "@/lib/i18n/i18n"
+import { useT, type MessageKey } from "@/lib/i18n/i18n"
 
 import { SectionHeader } from "./settings-chrome"
 import {
@@ -28,7 +27,7 @@ import {
   useKindProperties,
   type SettingsPropertyKind,
 } from "./settings-property-kinds"
-import { SettingsDataGate } from "./settings-states"
+import { SettingsDataGate, SettingsEmpty } from "./settings-states"
 import { settingsDataRetry } from "./settings-states-model"
 
 /**
@@ -54,6 +53,7 @@ export function CustomFieldsSection() {
   })
   const [editing, setEditing] = useState<string | null | undefined>(undefined)
   const anchor = useRef<HTMLElement | null>(null)
+  const newButton = useRef<HTMLButtonElement>(null)
   const properties = [...(query.data?.properties ?? [])].sort(
     (one, other) => one.position - other.position
   )
@@ -68,17 +68,17 @@ export function CustomFieldsSection() {
       <SectionHeader
         section="custom-fields"
         title={t("settings.section.customFields")}
-        actions={
-          canEdit ? (
-            <Button
-              type="button"
-              disabled={!query.data}
-              onClick={(event) => open(event.currentTarget, null)}
-            >
-              <HugeiconsIcon icon={Add01Icon} data-icon="inline-start" />
-              {t("settings.fields.new")}
-            </Button>
-          ) : null
+        primaryActionRef={newButton}
+        primaryAction={
+          canEdit
+            ? {
+                label: t("settings.fields.new"),
+                disabled: !query.data,
+                onClick: () => {
+                  if (newButton.current) open(newButton.current, null)
+                },
+              }
+            : null
         }
       />
       <Tabs
@@ -103,9 +103,7 @@ export function CustomFieldsSection() {
           title={t("settings.fields.on", { kind: t(current.label) })}
         >
           {properties.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {t("settings.fields.empty")}
-            </p>
+            <SettingsEmpty>{t("settings.fields.empty")}</SettingsEmpty>
           ) : (
             <SettingsList>
               {properties.map((property) => {
@@ -129,12 +127,15 @@ export function CustomFieldsSection() {
                     }
                     actions={
                       <>
-                        <Badge variant="outline">{type.label}</Badge>
+                        <Badge variant="outline">
+                          {t(
+                            `settings.fields.type.${property.property_type}` as MessageKey
+                          )}
+                        </Badge>
                         {canEdit ? (
                           <Button
                             type="button"
                             variant="ghost"
-                            size="sm"
                             aria-label={t("settings.fields.editNamed", {
                               name: property.name,
                             })}

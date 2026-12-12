@@ -1,10 +1,12 @@
+import { SquareLock02Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+
 import { AppSelect } from "@/components/app-select"
 import {
   SettingsFieldPair,
   SettingsGroup,
   SettingsRow,
 } from "@/components/settings-rows"
-import { Input } from "@/components/ui/input"
 import type { AppearancePreferences } from "@/lib/appearance"
 import { useAppearance } from "@/lib/appearance-context"
 import { zoneLabel } from "@/lib/countries"
@@ -34,13 +36,15 @@ export function ProfilePreferences() {
       description={t("settings.preferences.help")}
     >
       <SettingsFieldPair>
-        <SettingsRow
-          label={t("settings.preferences.timeZone")}
-          htmlFor="preferences-time-zone"
-        >
-          {(control) => (
-            <Input {...control} readOnly value={zoneLabel(shopTimeZone())} />
-          )}
+        <SettingsRow inline label={t("settings.preferences.timeZone")}>
+          <span className="flex items-center gap-2 text-sm">
+            <HugeiconsIcon
+              icon={SquareLock02Icon}
+              aria-hidden="true"
+              className="size-3.5 text-muted-foreground"
+            />
+            <span dir="auto">{zoneLabel(shopTimeZone())}</span>
+          </span>
         </SettingsRow>
         <SettingsRow
           label={t("settings.appearance.language")}

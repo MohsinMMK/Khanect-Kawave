@@ -21,7 +21,7 @@ export const settingsMoreAr: Record<keyof typeof settingsMoreEn, string> = {
   "settings.trash.restore": "استعادة",
   "settings.trash.restoreNamed": "استعادة {name}",
   "settings.trash.restored": "عاد {name}.",
-  "settings.activity.export": "تصدير",
+  "settings.activity.export": "تصدير المعروض",
   "settings.activity.tabs": "ما الذي تغيّر",
   "settings.activity.category.all": "الكل",
   "settings.activity.category.sales": "المبيعات",
@@ -45,6 +45,7 @@ export const settingsMoreAr: Record<keyof typeof settingsMoreEn, string> = {
   "settings.roles.matrix": "ما يمكن لكل وظيفة فعله",
   "settings.roles.capability": "الصلاحية",
   "settings.roles.people": "{count} أشخاص",
+  "settings.roles.onePerson": "شخص واحد",
   "settings.roles.cell": "{job}: {capability}",
   "settings.roles.otherGroup": "أخرى",
   "settings.notify.channels": "أين تصلك التحديثات",
@@ -54,7 +55,7 @@ export const settingsMoreAr: Record<keyof typeof settingsMoreEn, string> = {
   "settings.notify.channel.emailHint": "تُرسل إلى بريد تسجيل الدخول.",
   "settings.notify.preset.everything": "كل شيء",
   "settings.notify.preset.focused": "ما يحتاجني فقط",
-  "settings.notify.preset.off": "إيقاف",
+  "settings.notify.preset.none": "إيقاف",
   "settings.notify.preset.custom": "مخصص",
   "settings.notify.custom": "مخصص: اختر كل تحديث",
   "settings.notify.update": "التحديث",
@@ -85,8 +86,7 @@ export const settingsMoreAr: Record<keyof typeof settingsMoreEn, string> = {
   "settings.fields.empty":
     "لا حقول بعد. يضيف «حقل جديد» حقلًا لكل سجل من هذا النوع.",
   "settings.fields.filled": "مملوء في {count}",
-  "settings.tags.empty":
-    "لا حقول وسوم بعد. أضف واحدًا من «الحقول المخصصة» بنوع الوسوم.",
+  "settings.tags.empty": "لا توجد حقول وسوم بعد.",
   "settings.tags.noChoices": "لا وسوم بعد.",
   "settings.tags.hidden": "مخفي",
   "settings.tags.count": "{count} سجلات",
@@ -118,7 +118,6 @@ export const settingsMoreAr: Record<keyof typeof settingsMoreEn, string> = {
   "settings.data.import.hint.suppliers":
     "مورد واحد في كل صف، مع صف للعناوين. ستراجعهم بعد ذلك.",
   "settings.data.import.choose": "اختر ملفًا",
-  "settings.data.import.sample": "استخدم ملفًا نموذجيًا",
   "settings.data.export.sales": "المبيعات",
   "settings.data.export.salesHint": "كل عملية بيع مع بنودها.",
   "settings.data.export.items": "الأصناف والمخزون",
@@ -133,7 +132,7 @@ export const settingsMoreAr: Record<keyof typeof settingsMoreEn, string> = {
   "settings.sectionHint.profile": "كيف تظهر في الإيصالات والمحادثات وسجل النشاط.",
   "settings.sectionHint.security": "كلمة المرور والتحقق بخطوتين والأجهزة.",
   "settings.sectionHint.communication":
-    "اختر أين تصلك أخبار المبيعات وعروض الأسعار والمال والمخزون. القوالب الجاهزة تبقيها بسيطة؛ والمخصص يتيح لك اختيار كل واحدة.",
+    "اختر أين تصلك أخبار المبيعات وعروض الأسعار والمال والمخزون.",
   "settings.sectionHint.appearance": "يغيّر هذا المتصفح لك فقط.",
   "settings.sectionHint.devices":
     "الإيصالات والملصقات وماسحات الباركود. لكل صندوق.",
@@ -142,7 +141,7 @@ export const settingsMoreAr: Record<keyof typeof settingsMoreEn, string> = {
   "settings.sectionHint.team":
     "الأشخاص ووظائفهم. وظيفة كل شخص تحدد ما يمكنه فعله.",
   "settings.sectionHint.roles":
-    "كل وظيفة تأتي بهذه الصلاحيات. يمكنك تغيير شخص واحد من الفريق. المالك يستطيع كل شيء دائمًا.",
+    "ما تستطيعه كل وظيفة. المالك يستطيع كل شيء دائمًا.",
   "settings.sectionHint.documents":
     "تبدأ المستندات الجديدة بهذه الإعدادات. المستندات المرسلة لا تتغير.",
   "settings.sectionHint.capabilities":
@@ -150,22 +149,51 @@ export const settingsMoreAr: Record<keyof typeof settingsMoreEn, string> = {
   "settings.sectionHint.sidebar":
     "اختر ما يعرضه الشريط الجانبي. الصفحات المخفية تبقى متاحة من البحث.",
   "settings.sectionHint.customFields":
-    "أضف حقولك الخاصة إلى العملاء والأصناف والمبيعات. تظهر كصفوف في كل سجل، ويملؤها من لديه صلاحية.",
+    "أضف حقولك الخاصة إلى العملاء والأصناف والمبيعات.",
   "settings.sectionHint.tags":
-    "الوسوم تجمع السجلات في الجداول والقوائم والفلاتر. الوسوم المخفية تبقى على السجلات لكنها لا تُعرض للسجلات الجديدة.",
+    "تجمع الوسوم السجلات في الجداول والقوائم والمرشحات.",
   "settings.sectionHint.agents": "المساعدون وما يقرؤونه.",
   "settings.sectionHint.warranty": "مدة ضماناتك الافتراضية.",
   "settings.sectionHint.quickKeys": "أزرار للأصناف الأكثر مبيعًا.",
   "settings.sectionHint.tables": "مخطط طاولاتك.",
   "settings.sectionHint.rooms": "الغرف التي يقيم فيها الضيوف.",
   "settings.sectionHint.deliveryApps": "طلبات وسنونو وقنوات أخرى.",
-  "settings.sectionHint.data":
-    "أدخل الأصناف أو العملاء أو الموردين من جدول بيانات، وأخرج سجلاتك في أي وقت.",
+  "settings.sectionHint.data": "استورد من جدول بيانات، وصدّر سجلاتك في أي وقت.",
   "settings.sectionHint.activity":
     "كل تغيير في المبيعات والمال والمخزون والفريق والإعدادات.",
   "settings.sectionHint.trash":
-    "العملاء والموردون والحقول والمساعدون المؤرشفون ينتظرون هنا. الاستعادة تعيد أحدهم. المبيعات والمدفوعات المرحّلة لا تأتي إلى هنا أبدًا.",
+    "السجلات المؤرشفة تنتظر هنا. الاستعادة تعيد أحدها.",
   "settings.sectionHint.readiness": "ما تبقى قبل أن يصبح متجرك جاهزًا.",
   "settings.sectionHint.support": "راسل فريق Khanect.",
   "settings.sectionHint.system": "الإصدار والفحوصات وتعلّم Kawave.",
+  "settings.agents.listTitle": "مساعدوك",
+  "settings.notify.customHint": "اختر مخصص لتحديد كل واحد.",
+  "settings.data.import.template": "تنزيل القالب",
+  "settings.data.status.failed": "فشل",
+  "settings.data.status.other": "لم يكتمل",
+  "settings.activity.csv.date": "التاريخ",
+  "settings.activity.csv.time": "الوقت",
+  "settings.activity.csv.person": "الشخص",
+  "settings.activity.csv.category": "الفئة",
+  "settings.activity.csv.what": "ما حدث",
+  "settings.sidebar.group": "كيف يفتح",
+  "settings.tags.addField": "أضف واحدًا في الحقول المخصصة",
+  "settings.fields.type.text": "نص",
+  "settings.fields.type.number": "رقم",
+  "settings.fields.type.money": "السعر",
+  "settings.fields.type.quantity": "الكمية",
+  "settings.fields.type.select": "اختيار",
+  "settings.fields.type.multi_select": "وسوم",
+  "settings.fields.type.status": "الحالة",
+  "settings.fields.type.date": "التاريخ",
+  "settings.fields.type.checkbox": "خانة اختيار",
+  "settings.fields.type.phone": "الهاتف",
+  "settings.fields.type.email": "البريد الإلكتروني",
+  "settings.fields.type.url": "رابط",
+  "settings.fields.type.identifier": "الرمز أو الرقم التسلسلي",
+  "settings.fields.type.relation": "سجل مرتبط",
+  "settings.fields.type.person": "شخص",
+  "settings.fields.type.unique_id": "المعرّف",
+  "settings.fields.type.lookup": "بحث",
+  "settings.fields.type.rollup": "ملخّص",
 }

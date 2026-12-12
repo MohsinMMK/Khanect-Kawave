@@ -381,9 +381,10 @@ describe("managed team command recovery", () => {
     expect(within(members).queryByText("Member")).not.toBeInTheDocument()
     await user.clear(screen.getByRole("searchbox"))
     await user.type(screen.getByRole("searchbox"), "nobody")
+    expect(screen.getByText("No one matches this search.")).toBeVisible()
     expect(
-      within(members).getByText("No one matches this search.")
-    ).toBeVisible()
+      screen.queryByRole("list", { name: "Staff" })
+    ).not.toBeInTheDocument()
     // Jobs: one owner and one cashier among active people; read-only here.
     const jobs = screen.getByRole("list", { name: "Jobs" })
     expect(

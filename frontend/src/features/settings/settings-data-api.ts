@@ -79,8 +79,11 @@ export const NOTIFICATION_CHANNELS = ["in_app", "email"] as const
 
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number]
 
-/** A channel's preset; `custom` follows the per-event grid. */
-export type NotificationPreset = "everything" | "focused" | "off" | "custom"
+/**
+ * A channel's preset, named as the server names it (`none` shows as Off);
+ * `custom` follows the per-event grid.
+ */
+export type NotificationPreset = "everything" | "focused" | "none" | "custom"
 
 export type NotificationPreferences = {
   events: Record<NotificationEvent, Record<NotificationChannel, boolean>>

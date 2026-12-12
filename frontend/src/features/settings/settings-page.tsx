@@ -561,7 +561,7 @@ export function SettingsPage({
           </Link>
         }
       >
-        {/* One centered column: the page's own header (24px title and one
+        {/* One centered column: the page's own header (20px title and one
             line) leads it (owner decision, 12 Dec 2026). */}
         <div
           data-settings-width={width}

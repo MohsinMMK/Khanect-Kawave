@@ -1,4 +1,4 @@
-import { Download04Icon, Upload04Icon } from "@hugeicons/core-free-icons"
+import { Download01Icon, Upload01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
@@ -16,6 +16,14 @@ import {
 } from "@/components/settings-rows"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { Spinner } from "@/components/ui/spinner"
 import { CatalogImportSheet } from "@/features/catalog/catalog-import-sheet"
 import { catalogImportTemplate } from "@/features/catalog/catalog-import"
@@ -33,6 +41,7 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import { SectionHeader } from "./settings-chrome"
 import { fetchImportHistory, SETTINGS_DATA_KEYS } from "./settings-data-api"
+import { SettingsEmpty } from "./settings-states"
 import { settingsDataRetry } from "./settings-states-model"
 
 type ImportKind = "items" | "customers" | "suppliers"
@@ -42,6 +51,15 @@ const IMPORT_HINTS: Record<ImportKind, MessageKey> = {
   customers: "settings.data.import.hint.customers",
   suppliers: "settings.data.import.hint.suppliers",
 }
+
+/** How an import's status reads in the history; any other is “Not finished”. */
+const IMPORT_STATUS: Partial<
+  Record<string, { label: MessageKey; variant: "success" | "destructive" }>
+> = {
+  done: { label: "settings.data.status.done", variant: "success" },
+  failed: { label: "settings.data.status.failed", variant: "destructive" },
+}
+const OTHER_STATUS: MessageKey = "settings.data.status.other"
 
 /** The registers whose own Download builds CSV, Excel or PDF of a view. */
 const EXPORTS = [
@@ -114,14 +132,16 @@ export function DataSection() {
         title={t("settings.section.data")}
       />
       {kinds.length > 0 ? (
-        <SettingsGroup
-          title={t("settings.data.import.title")}
-          action={
-            kinds.length > 1 ? (
-              <div className="w-40">
+        <SettingsGroup title={t("settings.data.import.title")}>
+          {kinds.length > 1 ? (
+            <SettingsRow
+              label={t("settings.data.import.kind")}
+              htmlFor="settings-import-kind"
+              control="compact"
+            >
+              {(control) => (
                 <AppSelect
-                  id="settings-import-kind"
-                  aria-label={t("settings.data.import.kind")}
+                  id={control.id!}
                   value={kind}
                   options={kinds.map((value) => ({
                     value,
@@ -130,26 +150,18 @@ export function DataSection() {
                   placeholder={t("settings.data.import.kind")}
                   onChange={(value) => setKind(value as ImportKind)}
                 />
-              </div>
-            ) : null
-          }
-        >
-          <div
-            data-slot="settings-upload-area"
-            className="flex flex-col items-center gap-1 px-4 py-6 text-center"
-          >
-            <HugeiconsIcon
-              icon={Upload04Icon}
-              aria-hidden="true"
-              className="mb-1 size-5 text-muted-foreground"
-            />
-            <p className="text-sm font-medium">
-              {t("settings.data.import.upload")}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {t(IMPORT_HINTS[kind])}
-            </p>
-            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              )}
+            </SettingsRow>
+          ) : null}
+          <Empty data-slot="settings-upload-area" variant="compact">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <HugeiconsIcon icon={Upload01Icon} aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>{t("settings.data.import.upload")}</EmptyTitle>
+              <EmptyDescription>{t(IMPORT_HINTS[kind])}</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent className="flex-row flex-wrap justify-center">
               <Button
                 type="button"
                 onClick={() => setOpen(kind === "items" ? "items" : "parties")}
@@ -171,10 +183,15 @@ export function DataSection() {
                       )
                 }
               >
-                {t("settings.data.import.sample")}
+                <HugeiconsIcon
+                  icon={Download01Icon}
+                  data-icon="inline-start"
+                  aria-hidden="true"
+                />
+                {t("settings.data.import.template")}
               </Button>
-            </div>
-          </div>
+            </EmptyContent>
+          </Empty>
         </SettingsGroup>
       ) : null}
       <SettingsGroup title={t("settings.data.exports")}>
@@ -190,7 +207,6 @@ export function DataSection() {
                 {...control}
                 type="button"
                 variant="outline"
-                size="sm"
                 onClick={() => void navigate({ to: entry.to })}
               >
                 {t("settings.data.export.open")}
@@ -208,7 +224,6 @@ export function DataSection() {
               {...control}
               type="button"
               variant="outline"
-              size="sm"
               disabled={download.isPending}
               onClick={() => download.mutate()}
             >
@@ -216,7 +231,7 @@ export function DataSection() {
                 <Spinner data-icon="inline-start" aria-hidden="true" />
               ) : (
                 <HugeiconsIcon
-                  icon={Download04Icon}
+                  icon={Download01Icon}
                   data-icon="inline-start"
                   aria-hidden="true"
                 />
@@ -273,9 +288,7 @@ function ImportHistory() {
   return (
     <SettingsGroup title={t("settings.data.history")}>
       {imports.length === 0 ? (
-        <p className="px-4 py-3 text-sm text-muted-foreground">
-          {t("settings.data.noImports")}
-        </p>
+        <SettingsEmpty>{t("settings.data.noImports")}</SettingsEmpty>
       ) : (
         <SettingsList>
           {imports.map((entry) => (
@@ -289,13 +302,11 @@ function ImportHistory() {
                 .filter(Boolean)
                 .join(" · ")}
               actions={
-                entry.status === "done" ? (
-                  <Badge variant="success">
-                    {t("settings.data.status.done")}
-                  </Badge>
-                ) : (
-                  <Badge variant="outline">{entry.status}</Badge>
-                )
+                <Badge
+                  variant={IMPORT_STATUS[entry.status]?.variant ?? "outline"}
+                >
+                  {t(IMPORT_STATUS[entry.status]?.label ?? OTHER_STATUS)}
+                </Badge>
               }
             />
           ))}

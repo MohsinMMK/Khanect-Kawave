@@ -187,6 +187,7 @@ export function CapabilitiesSection({
         <SettingsRow
           label={t("settings.capabilities.shopType")}
           description={t("settings.capabilities.shopTypeHelp")}
+          control="stack"
           disabled={!canEdit}
         >
           {(control) => (

@@ -226,4 +226,8 @@ export const settingsProfileEn = {
   "settings.communication.unavailable": "Email choices could not load",
   "settings.communication.saved": "Email choice saved",
   "settings.communication.notSaved": "Email choice not saved: {reason}",
+  "settings.profile.signOutOthersTitle": "Sign out all other devices?",
+  "settings.profile.signOutOthersDescription":
+    "Every other device must sign in again. This one stays signed in.",
+  "settings.profile.signOutCancel": "Cancel",
 } satisfies Record<string, string>

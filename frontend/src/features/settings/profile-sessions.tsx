@@ -16,6 +16,16 @@ import {
   SettingsListIcon,
   SettingsListItem,
 } from "@/components/settings-rows"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
@@ -100,6 +110,7 @@ export function SessionsGroup<Data>({
   const queryClient = useQueryClient()
   const [busy, setBusy] = useState<string | null>(null)
   const [failure, setFailure] = useState<unknown>(null)
+  const [confirmOthers, setConfirmOthers] = useState(false)
   const queryKey = source.queryKey
   const sessions = useQuery({
     queryKey,
@@ -170,7 +181,7 @@ export function SessionsGroup<Data>({
             variant="ghost"
             disabled={busy !== null}
             aria-busy={busy === "others" || undefined}
-            onClick={() => void signOut(others, "others")}
+            onClick={() => setConfirmOthers(true)}
           >
             {busy === "others" ? (
               <>
@@ -244,7 +255,6 @@ export function SessionsGroup<Data>({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
                       disabled={busy !== null}
                       aria-label={t("settings.profile.signOutNamed", {
                         device: title,
@@ -279,6 +289,34 @@ export function SessionsGroup<Data>({
           />
         </div>
       ) : null}
+      <AlertDialog open={confirmOthers} onOpenChange={setConfirmOthers}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("settings.profile.signOutOthersTitle")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("settings.profile.signOutOthersDescription")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel type="button">
+              {t("settings.profile.signOutCancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              type="button"
+              variant="destructive"
+              onClick={() => {
+                // The button under the list shows the progress.
+                setConfirmOthers(false)
+                void signOut(others, "others")
+              }}
+            >
+              {t("settings.profile.signOutOthers")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </SettingsGroup>
   )
 }

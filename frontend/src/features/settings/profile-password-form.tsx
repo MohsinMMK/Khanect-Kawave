@@ -224,7 +224,13 @@ function PasswordFields({
           title={t("settings.profile.passwordDialog.notChanged")}
         />
       ) : null}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <p
+          id={`${id}-consequence`}
+          className="min-w-0 flex-1 basis-60 text-xs text-muted-foreground"
+        >
+          {t("settings.profile.passwordHelp")}
+        </p>
         <Button
           type="submit"
           variant="outline"
@@ -245,9 +251,6 @@ function PasswordFields({
             ? t("settings.profile.passwordDialog.pending")
             : t("settings.security.updatePassword")}
         </Button>
-        <p id={`${id}-consequence`} className="text-xs text-muted-foreground">
-          {t("settings.profile.passwordHelp")}
-        </p>
       </div>
     </form>
   )

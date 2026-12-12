@@ -132,7 +132,6 @@ export function ProfileTwoFactor() {
                   {...control}
                   type="button"
                   variant="outline"
-                  size="sm"
                   onClick={() => setDialog("regenerate")}
                 >
                   {t("settings.twoFactor.newCodes")}

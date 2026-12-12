@@ -126,7 +126,6 @@ export function AppearanceSection() {
           <Button
             type="button"
             variant="outline"
-            size="sm"
             disabled={atDefaults}
             onClick={resetAppearance}
           >
@@ -178,29 +177,32 @@ export function AppearanceSection() {
         <SettingsRow
           label={t("settings.appearance.accent")}
           description={t("settings.appearance.accentHelp")}
+          control="stack"
         >
           {(control) => (
-            <RadioGroup
-              {...control}
-              value={preferences.accent}
-              onValueChange={(value) => {
-                const accent = ACCENT_VALUES.find((item) => item === value)
-                if (accent) change("accent", accent)
-              }}
-              className="flex flex-row flex-wrap @md/field-group:w-auto! @md/field-group:justify-end"
-            >
-              {ACCENT_VALUES.map((accent) => (
-                <SwatchChoice
-                  key={accent}
-                  value={accent}
-                  accent={accent}
-                  label={t(`settings.appearance.accent.${accent}`)}
-                />
-              ))}
-            </RadioGroup>
+            <>
+              <RadioGroup
+                {...control}
+                value={preferences.accent}
+                onValueChange={(value) => {
+                  const accent = ACCENT_VALUES.find((item) => item === value)
+                  if (accent) change("accent", accent)
+                }}
+                className="flex flex-row flex-wrap"
+              >
+                {ACCENT_VALUES.map((accent) => (
+                  <SwatchChoice
+                    key={accent}
+                    value={accent}
+                    accent={accent}
+                    label={t(`settings.appearance.accent.${accent}`)}
+                  />
+                ))}
+              </RadioGroup>
+              <AccentPreview />
+            </>
           )}
         </SettingsRow>
-        <AccentPreview />
         <SettingsRow label={t("settings.appearance.textSize")}>
           <div className="flex @md/field-group:justify-end">
             <SegmentedChoice
@@ -333,7 +335,7 @@ export function AppearanceSection() {
 function AccentPreview() {
   const t = useT()
   return (
-    <div className="px-4 pb-4" data-slot="settings-accent-preview">
+    <div data-slot="settings-accent-preview">
       <AccentPreviewDrawing
         title={t("settings.appearance.preview.title")}
         line={t("settings.appearance.preview.line")}

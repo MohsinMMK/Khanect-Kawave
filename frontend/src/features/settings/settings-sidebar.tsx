@@ -20,6 +20,7 @@ import { useAppearance } from "@/lib/appearance-context"
 import { useT } from "@/lib/i18n/i18n"
 
 import { SectionHeader } from "./settings-chrome"
+import { SettingsEmpty } from "./settings-states"
 
 /** A hidden row's name from its id (`page:/customers`, `group:sell`). */
 function hiddenRowName(id: string) {
@@ -48,9 +49,7 @@ export function SidebarSettingsSection() {
       <SectionHeader section="sidebar" title={t("settings.section.sidebar")} />
       <SettingsGroup title={t("settings.sidebar.pinned")}>
         {memory.pinned.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            {t("settings.sidebar.noPins")}
-          </p>
+          <SettingsEmpty>{t("settings.sidebar.noPins")}</SettingsEmpty>
         ) : (
           <SettingsList>
             {memory.pinned.map((entry) => {
@@ -68,7 +67,6 @@ export function SidebarSettingsSection() {
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
                       aria-label={t("settings.sidebar.unpinNamed", {
                         name: label,
                       })}
@@ -85,9 +83,7 @@ export function SidebarSettingsSection() {
       </SettingsGroup>
       <SettingsGroup title={t("settings.sidebar.hidden")}>
         {hidden.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            {t("settings.sidebar.noHidden")}
-          </p>
+          <SettingsEmpty>{t("settings.sidebar.noHidden")}</SettingsEmpty>
         ) : (
           <SettingsList>
             {hidden.map((id) => {
@@ -105,7 +101,6 @@ export function SidebarSettingsSection() {
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
                       aria-label={t("shell.showRow", { name })}
                       onClick={() => sidebar.show(id)}
                     >
@@ -118,7 +113,7 @@ export function SidebarSettingsSection() {
           </SettingsList>
         )}
       </SettingsGroup>
-      <SettingsGroup title={t("settings.sidebar.start")}>
+      <SettingsGroup title={t("settings.sidebar.group")}>
         <SettingsRow
           inline
           label={t("settings.appearance.sidebar")}
@@ -137,6 +132,8 @@ export function SidebarSettingsSection() {
             />
           )}
         </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup title={t("settings.sidebar.start")}>
         <SettingsRow
           inline
           label={t("shell.resetSidebar")}

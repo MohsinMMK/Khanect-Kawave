@@ -1,9 +1,14 @@
 import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { useRef, useState } from "react"
 
 import { CustomPropertyEditor } from "@/components/database/database-custom-property-editor"
 import { DatabasePanelPopover } from "@/components/database/database-property-panel"
-import { SettingsGroup, SettingsList } from "@/components/settings-rows"
+import {
+  SettingsGroup,
+  SettingsList,
+  SettingsListItem,
+} from "@/components/settings-rows"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs"
@@ -21,7 +26,7 @@ import {
   useKindProperties,
   type SettingsPropertyKind,
 } from "./settings-property-kinds"
-import { SettingsDataGate } from "./settings-states"
+import { SettingsDataGate, SettingsEmpty } from "./settings-states"
 import { settingsDataRetry } from "./settings-states-model"
 
 /** A choice as the server may send it, with the optional hidden flag. */
@@ -73,9 +78,24 @@ export function TagsSection() {
           <SettingsGroup
             title={t("settings.fields.on", { kind: t(current.label) })}
           >
-            <p className="text-sm text-muted-foreground">
+            <SettingsEmpty
+              action={
+                <Button
+                  variant="link"
+                  nativeButton={false}
+                  render={
+                    <Link
+                      to="/settings/$section"
+                      params={{ section: "custom-fields" }}
+                    />
+                  }
+                >
+                  {t("settings.tags.addField")}
+                </Button>
+              }
+            >
               {t("settings.tags.empty")}
-            </p>
+            </SettingsEmpty>
           </SettingsGroup>
         ) : (
           tagFields.map((property) => (
@@ -138,7 +158,6 @@ function TagField({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
             aria-label={t("settings.fields.editNamed", { name: property.name })}
             onClick={(event) => onEdit(event.currentTarget)}
           >
@@ -148,33 +167,36 @@ function TagField({
       }
     >
       {options.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {t("settings.tags.noChoices")}
-        </p>
+        <SettingsEmpty>{t("settings.tags.noChoices")}</SettingsEmpty>
       ) : (
         <SettingsList>
           {options.map((option) => {
             const count = counts.data?.[option.id]
             return (
-              <div
+              <SettingsListItem
                 key={option.id}
-                role="listitem"
-                className="flex min-w-0 items-center justify-between gap-3 px-4 py-2"
-              >
-                <Badge variant={option.color} className="max-w-full min-w-0">
-                  <span className="truncate" dir="auto">
-                    {option.label}
-                  </span>
-                </Badge>
-                <span className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground tabular-nums">
-                  {option.hidden ? (
-                    <Badge variant="outline">{t("settings.tags.hidden")}</Badge>
-                  ) : null}
-                  {count === undefined
-                    ? null
-                    : t("settings.tags.count", { count: String(count) })}
-                </span>
-              </div>
+                title={
+                  <Badge variant={option.color} className="max-w-full min-w-0">
+                    <span className="truncate" dir="auto">
+                      {option.label}
+                    </span>
+                  </Badge>
+                }
+                actions={
+                  <>
+                    {option.hidden ? (
+                      <Badge variant="outline">
+                        {t("settings.tags.hidden")}
+                      </Badge>
+                    ) : null}
+                    {count === undefined ? null : (
+                      <span className="text-sm text-muted-foreground tabular-nums">
+                        {t("settings.tags.count", { count: String(count) })}
+                      </span>
+                    )}
+                  </>
+                }
+              />
             )
           })}
         </SettingsList>

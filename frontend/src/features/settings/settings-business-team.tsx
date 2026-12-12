@@ -68,6 +68,7 @@ import type { Job } from "@/lib/types"
 import { useShop } from "@/lib/business-type"
 import { isRecord } from "@/lib/utils"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
+import { SettingsEmpty } from "./settings-states"
 import { TeamJobsList } from "./settings-team-jobs"
 import { countJobs } from "./settings-team-jobs-model"
 import {
@@ -451,77 +452,76 @@ export function BusinessTeamSection({
           >
             {team.data ? (
               <>
-                <SettingsGroup title={t("settings.team.business.members")}>
-                  <div className="flex flex-wrap items-center justify-between gap-2 py-2">
-                    <Tabs
-                      value={show}
-                      onValueChange={(value) => {
-                        if (isTeamShow(value)) setShow(value)
-                      }}
-                    >
-                      <TabsList aria-label={t("settings.team.business.show")}>
-                        {TEAM_SHOWS.map((value) => (
-                          <TabsTab key={value} value={value}>
-                            {t(`settings.team.business.show.${value}`)}
-                            <span className="text-muted-foreground tabular-nums">
-                              {value === "all"
-                                ? members.length + waiting.length
-                                : value === "active"
-                                  ? activeMembers.length
-                                  : waiting.length}
-                            </span>
-                          </TabsTab>
-                        ))}
-                      </TabsList>
-                    </Tabs>
-                    <SearchField
-                      type="search"
-                      className="w-full sm:w-56"
-                      aria-label={t("settings.team.business.searchLabel")}
-                      placeholder={t(
-                        "settings.team.business.searchPlaceholder"
-                      )}
-                      value={search}
-                      onValueChange={setSearch}
-                      clearLabel={t("settings.team.members.clearSearch")}
-                    />
-                  </div>
-                  <SettingsList
-                    aria-label={t("settings.team.business.membersList")}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Tabs
+                    value={show}
+                    onValueChange={(value) => {
+                      if (isTeamShow(value)) setShow(value)
+                    }}
                   >
-                    {nothingShown ? (
-                      <div
-                        role="listitem"
-                        className="px-4 py-4 text-sm text-muted-foreground"
-                      >
-                        {query
-                          ? t("settings.team.business.noMatch")
-                          : show === "invited"
-                            ? t("settings.team.business.noInvites")
-                            : t("settings.team.business.noStaff")}
-                      </div>
-                    ) : null}
-                    {shownMembers.map((member) => (
-                      <MemberRow
-                        key={member.identity_id}
-                        member={member}
-                        isSelf={
-                          currentEmail?.toLowerCase() ===
-                          member.email.toLowerCase()
-                        }
-                        disabled={open}
-                        onSelect={openReview}
-                      />
-                    ))}
-                    {shownInvitations.map((invitation) => (
-                      <InvitationRow
-                        key={invitation.invitation_id}
-                        invitation={invitation}
-                        disabled={open}
-                        onSelect={openReview}
-                      />
-                    ))}
-                  </SettingsList>
+                    <TabsList
+                      variant="scroll"
+                      aria-label={t("settings.team.business.show")}
+                    >
+                      {TEAM_SHOWS.map((value) => (
+                        <TabsTab key={value} value={value}>
+                          {t(`settings.team.business.show.${value}`)}
+                          <span className="text-muted-foreground tabular-nums">
+                            {value === "all"
+                              ? members.length + waiting.length
+                              : value === "active"
+                                ? activeMembers.length
+                                : waiting.length}
+                          </span>
+                        </TabsTab>
+                      ))}
+                    </TabsList>
+                  </Tabs>
+                  <SearchField
+                    type="search"
+                    className="w-full sm:w-56"
+                    aria-label={t("settings.team.business.searchLabel")}
+                    placeholder={t("settings.team.business.searchPlaceholder")}
+                    value={search}
+                    onValueChange={setSearch}
+                    clearLabel={t("settings.team.members.clearSearch")}
+                  />
+                </div>
+                <SettingsGroup title={t("settings.team.business.members")}>
+                  {nothingShown ? (
+                    <SettingsEmpty kind={query ? "no-results" : "nothing-yet"}>
+                      {query
+                        ? t("settings.team.business.noMatch")
+                        : show === "invited"
+                          ? t("settings.team.business.noInvites")
+                          : t("settings.team.business.noStaff")}
+                    </SettingsEmpty>
+                  ) : (
+                    <SettingsList
+                      aria-label={t("settings.team.business.membersList")}
+                    >
+                      {shownMembers.map((member) => (
+                        <MemberRow
+                          key={member.identity_id}
+                          member={member}
+                          isSelf={
+                            currentEmail?.toLowerCase() ===
+                            member.email.toLowerCase()
+                          }
+                          disabled={open}
+                          onSelect={openReview}
+                        />
+                      ))}
+                      {shownInvitations.map((invitation) => (
+                        <InvitationRow
+                          key={invitation.invitation_id}
+                          invitation={invitation}
+                          disabled={open}
+                          onSelect={openReview}
+                        />
+                      ))}
+                    </SettingsList>
+                  )}
                   <PeopleLimit limit={team.data.people_limit} />
                 </SettingsGroup>
                 <TeamJobsList
@@ -684,7 +684,6 @@ function MemberRow({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     disabled={disabled}
                     aria-label={t("settings.team.business.changeRoleFor", {
                       name,

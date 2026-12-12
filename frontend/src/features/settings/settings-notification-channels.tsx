@@ -1,16 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 
+import { AppSelect } from "@/components/app-select"
 import { SettingsGroup, SettingsRow } from "@/components/settings-rows"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import {
   Table,
@@ -31,6 +25,7 @@ import {
   saveNotificationPreferences,
   SETTINGS_DATA_KEYS,
   type NotificationChannel,
+  type NotificationEvent,
   type NotificationPreferences,
   type NotificationPreset,
 } from "./settings-data-api"
@@ -41,7 +36,7 @@ import { isNotYetAvailable, settingsDataRetry } from "./settings-states-model"
 const PRESETS: readonly NotificationPreset[] = [
   "everything",
   "focused",
-  "off",
+  "none",
   "custom",
 ]
 
@@ -49,6 +44,76 @@ const CHANNEL_PRESET = {
   in_app: "preset_in_app",
   email: "preset_email",
 } as const satisfies Record<NotificationChannel, keyof NotificationPreferences>
+
+/**
+ * The shown updates "Only what needs me" keeps on; the server's list
+ * (`notification_preferences.rs` FOCUSED) also keeps `payment_received`,
+ * which this grid does not show.
+ */
+const FOCUSED_EVENTS: ReadonlySet<NotificationEvent> =
+  new Set<NotificationEvent>([
+    "quote_decided",
+    "invoice_overdue",
+    "new_device_sign_in",
+  ])
+
+/** What a channel does for an update: the preset's answer, or the stored tick for Custom. */
+function updateIsOn(
+  preset: NotificationPreset,
+  event: NotificationEvent,
+  stored: boolean
+) {
+  if (preset === "everything") return true
+  if (preset === "focused") return FOCUSED_EVENTS.has(event)
+  if (preset === "none") return false
+  return stored
+}
+
+/**
+ * A time that saves when Enter is pressed or the field is left, and goes
+ * back to the saved time when the change is refused.
+ */
+function TimeField({
+  value,
+  onCommit,
+  ...props
+}: {
+  value: string
+  /** Returns false when the change was not taken. */
+  onCommit: (time: string) => boolean
+  id?: string
+  "aria-label"?: string
+  "aria-labelledby"?: string
+  "aria-describedby"?: string
+}) {
+  const [draft, setDraft] = useState(value)
+  const [seen, setSeen] = useState(value)
+  // A saved, reloaded or rolled-back time replaces what is shown.
+  if (value !== seen) {
+    setSeen(value)
+    setDraft(value)
+  }
+  function commit() {
+    if (!draft || draft === value) {
+      setDraft(value)
+      return
+    }
+    if (!onCommit(draft)) setDraft(value)
+  }
+  return (
+    <Input
+      {...props}
+      type="time"
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        // Leaving the field saves, so Enter and a click away share one path.
+        if (event.key === "Enter") event.currentTarget.blur()
+      }}
+    />
+  )
+}
 
 /**
  * The in-app and email channels (owner decision, 12 Dec 2026: no phone
@@ -81,8 +146,10 @@ export function NotificationChannels({ fallback }: { fallback: ReactNode }) {
       queryClient.setQueryData(SETTINGS_DATA_KEYS.notifications, next)
       return { previous }
     },
-    onSuccess: (saved) =>
-      queryClient.setQueryData(SETTINGS_DATA_KEYS.notifications, saved),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(SETTINGS_DATA_KEYS.notifications, saved)
+      toast.success(t("settings.states.saved"))
+    },
     onError: async (error, _next, context) => {
       if (context?.previous)
         queryClient.setQueryData(
@@ -102,11 +169,14 @@ export function NotificationChannels({ fallback }: { fallback: ReactNode }) {
 
   const data = prefs.data
   function change(patch: Partial<NotificationPreferences>) {
-    if (!data || save.isPending) return
+    if (!data || save.isPending) return false
     save.mutate({ ...data, ...patch })
+    return true
   }
   const custom =
     data?.preset_in_app === "custom" || data?.preset_email === "custom"
+  const bothCustom =
+    data?.preset_in_app === "custom" && data?.preset_email === "custom"
   const presetItems = PRESETS.map((value) => ({
     value,
     label: t(`settings.notify.preset.${value}` as MessageKey),
@@ -129,41 +199,44 @@ export function NotificationChannels({ fallback }: { fallback: ReactNode }) {
               <SettingsRow
                 key={channel}
                 control="compact"
+                htmlFor={`notify-${channel}`}
                 label={t(`settings.notify.channel.${channel}` as MessageKey)}
                 description={t(
                   `settings.notify.channel.${channel}Hint` as MessageKey
                 )}
               >
                 {(control) => (
-                  <Select
+                  <AppSelect
+                    id={control.id!}
+                    aria-describedby={control["aria-describedby"]}
                     value={data[CHANNEL_PRESET[channel]]}
-                    items={presetItems}
-                    onValueChange={(next) =>
+                    placeholder={t("settings.notify.channels")}
+                    options={presetItems}
+                    readOnly={save.isPending}
+                    onChange={(next) =>
                       next &&
                       change({
                         [CHANNEL_PRESET[channel]]: next as NotificationPreset,
                       })
                     }
-                  >
-                    <SelectTrigger {...control} className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent align="end" alignItemWithTrigger={false}>
-                      {presetItems.map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                          {item.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  />
                 )}
               </SettingsRow>
             ))}
           </SettingsGroup>
 
           {custom ? (
-            <SettingsGroup title={t("settings.notify.custom")}>
-              <div className="overflow-x-auto" data-flush>
+            <SettingsGroup
+              title={t("settings.notify.custom")}
+              description={
+                bothCustom ? undefined : t("settings.notify.customHint")
+              }
+            >
+              {/* The first column lines up with the rows of other groups. */}
+              <div
+                className="overflow-x-auto [&_tr>:first-child]:ps-4"
+                data-flush
+              >
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -191,7 +264,11 @@ export function NotificationChannels({ fallback }: { fallback: ReactNode }) {
                             <TableCell key={channel} className="text-center">
                               <Checkbox
                                 className="mx-auto"
-                                checked={Boolean(data.events[event]?.[channel])}
+                                checked={updateIsOn(
+                                  data[CHANNEL_PRESET[channel]],
+                                  event,
+                                  Boolean(data.events[event]?.[channel])
+                                )}
                                 disabled={
                                   data[CHANNEL_PRESET[channel]] !== "custom"
                                 }
@@ -248,17 +325,14 @@ export function NotificationChannels({ fallback }: { fallback: ReactNode }) {
                 label={t("settings.notify.dailySummaryTime")}
               >
                 {(control) => (
-                  <Input
+                  <TimeField
                     {...control}
-                    type="time"
-                    defaultValue={data.daily_summary.time}
-                    onBlur={(event) => {
-                      const time = event.currentTarget.value
-                      if (time && time !== data.daily_summary.time)
-                        change({
-                          daily_summary: { ...data.daily_summary, time },
-                        })
-                    }}
+                    value={data.daily_summary.time}
+                    onCommit={(time) =>
+                      change({
+                        daily_summary: { ...data.daily_summary, time },
+                      })
+                    }
                   />
                 )}
               </SettingsRow>
@@ -285,28 +359,22 @@ export function NotificationChannels({ fallback }: { fallback: ReactNode }) {
               >
                 {(control) => (
                   <div className="flex items-center gap-2">
-                    <Input
+                    <TimeField
                       {...control}
-                      type="time"
-                      defaultValue={data.quiet_hours.from}
-                      onBlur={(event) => {
-                        const from = event.currentTarget.value
-                        if (from && from !== data.quiet_hours.from)
-                          change({ quiet_hours: { ...data.quiet_hours, from } })
-                      }}
+                      value={data.quiet_hours.from}
+                      onCommit={(from) =>
+                        change({ quiet_hours: { ...data.quiet_hours, from } })
+                      }
                     />
                     <span className="text-sm text-muted-foreground">
                       {t("settings.notify.quietTo")}
                     </span>
-                    <Input
-                      type="time"
+                    <TimeField
                       aria-label={t("settings.notify.quietTo")}
-                      defaultValue={data.quiet_hours.to}
-                      onBlur={(event) => {
-                        const to = event.currentTarget.value
-                        if (to && to !== data.quiet_hours.to)
-                          change({ quiet_hours: { ...data.quiet_hours, to } })
-                      }}
+                      value={data.quiet_hours.to}
+                      onCommit={(to) =>
+                        change({ quiet_hours: { ...data.quiet_hours, to } })
+                      }
                     />
                   </div>
                 )}

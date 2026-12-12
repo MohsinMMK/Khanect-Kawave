@@ -29,7 +29,7 @@ import {
   type TrashKind,
 } from "./settings-data-api"
 import { errorMessage } from "./settings-model"
-import { SettingsDataGate } from "./settings-states"
+import { SettingsDataGate, SettingsEmpty } from "./settings-states"
 import { settingsDataRetry } from "./settings-states-model"
 
 const KIND_ICON: Record<TrashKind, typeof UserIcon> = {
@@ -88,9 +88,7 @@ export function TrashSection() {
       >
         <SettingsGroup title={t("settings.trash.inTrash")}>
           {items.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {t("settings.trash.empty")}
-            </p>
+            <SettingsEmpty>{t("settings.trash.empty")}</SettingsEmpty>
           ) : (
             <SettingsList>
               {items.map((item) => {
@@ -125,7 +123,6 @@ export function TrashSection() {
                         <Button
                           type="button"
                           variant="outline"
-                          size="sm"
                           disabled={restore.isPending}
                           aria-busy={busy || undefined}
                           aria-label={t("settings.trash.restoreNamed", {

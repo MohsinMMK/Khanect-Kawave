@@ -108,7 +108,7 @@ export const settingsTeamEn = {
     "Access updated. That person is logged out everywhere.",
   "settings.team.business.unavailable": "Team is unavailable",
   "settings.team.business.membersList": "Staff",
-  "settings.team.business.noStaff": "No staff were returned.",
+  "settings.team.business.noStaff": "No one here yet.",
   "settings.team.business.summary":
     "{people} people · {waiting} waiting to accept. Each person’s job sets what they can do.",
   "settings.team.business.members": "Members",

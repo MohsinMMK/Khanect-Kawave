@@ -218,4 +218,8 @@ export const settingsProfileAr: Record<keyof typeof settingsProfileEn, string> =
     "settings.communication.unavailable": "تعذّر تحميل خيارات البريد",
     "settings.communication.saved": "تم حفظ خيار البريد",
     "settings.communication.notSaved": "لم يُحفظ خيار البريد: {reason}",
+    "settings.profile.signOutCancel": "إلغاء",
+    "settings.profile.signOutOthersTitle": "تسجيل الخروج من كل الأجهزة الأخرى؟",
+    "settings.profile.signOutOthersDescription":
+      "يجب على كل جهاز آخر تسجيل الدخول من جديد. هذا الجهاز يبقى مسجّلًا.",
   }
