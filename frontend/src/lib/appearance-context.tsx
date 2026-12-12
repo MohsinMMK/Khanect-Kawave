@@ -153,7 +153,8 @@ export function AppearanceProvider({
         event.metaKey ||
         event.ctrlKey ||
         event.altKey ||
-        event.key.toLowerCase() !== "d"
+        // Browser autofill fires keydown events without a key.
+        event.key?.toLowerCase() !== "d"
       ) {
         return
       }

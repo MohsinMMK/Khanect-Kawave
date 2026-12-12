@@ -67,7 +67,8 @@ export function useEditorShortcuts(handlers: EditorShortcutHandlers) {
       const enabled = current.enabled !== false
       const modifier =
         (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
-      const key = event.key.toLowerCase()
+      // Browser autofill fires keydown events without a key.
+      const key = event.key?.toLowerCase() ?? ""
       const overlayOpen = Boolean(document.querySelector(OPEN_OVERLAY))
 
       if (modifier && key === "s") {
