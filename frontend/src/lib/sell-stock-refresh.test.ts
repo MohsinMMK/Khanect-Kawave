@@ -16,11 +16,12 @@ describe("refreshAfterSale", () => {
 
   it("updates only the moved items' units and refreshes the rest", async () => {
     const client = new QueryClient()
-    client.setQueryData(keys.sellVariants, [
-      item("juice", "5.0000"),
-      item("milk", "10.0000"),
-      item("latte", null),
-    ])
+    const read = Date.now() - 1_000
+    client.setQueryData(
+      keys.sellVariants,
+      [item("juice", "5.0000"), item("milk", "10.0000"), item("latte", null)],
+      { updatedAt: read }
+    )
     client.setQueryData(keys.cash, [])
     vi.mocked(fetchSellStock).mockResolvedValue([
       { variant_id: "juice", on_hand: "4.0000" },
@@ -37,9 +38,55 @@ describe("refreshAfterSale", () => {
       item("milk", "9.6000"),
       item("latte", null),
     ])
-    // The list is patched, not marked for a whole new read.
+    // The list is patched, not marked for a whole new read, and keeps the
+    // time of its last whole read.
     expect(client.getQueryState(keys.sellVariants)?.isInvalidated).toBe(false)
+    expect(client.getQueryState(keys.sellVariants)?.dataUpdatedAt).toBe(read)
     expect(client.getQueryState(keys.cash)?.isInvalidated).toBe(true)
+    client.clear()
+  })
+
+  it("also reads the whole list again once its last whole read is old", async () => {
+    const client = new QueryClient()
+    client.setQueryData(keys.sellVariants, [item("juice", "5.0000")], {
+      updatedAt: Date.now() - 31_000,
+    })
+    vi.mocked(fetchSellStock).mockResolvedValue([
+      { variant_id: "juice", on_hand: "4.0000" },
+    ])
+
+    await expect(refreshAfterSale(client, "sale-1")).resolves.toBe(true)
+
+    expect(client.getQueryData(keys.sellVariants)).toEqual([
+      item("juice", "4.0000"),
+    ])
+    expect(client.getQueryState(keys.sellVariants)?.isInvalidated).toBe(true)
+    client.clear()
+  })
+
+  it("keeps the later sale's units when an earlier answer arrives last", async () => {
+    const client = new QueryClient()
+    client.setQueryData(keys.sellVariants, [item("juice", "5.0000")])
+    let answerFirst: (
+      rows: { variant_id: string; on_hand: string }[]
+    ) => void = () => {}
+    vi.mocked(fetchSellStock)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerFirst = resolve
+          })
+      )
+      .mockResolvedValueOnce([{ variant_id: "juice", on_hand: "3.0000" }])
+
+    const first = refreshAfterSale(client, "sale-1")
+    await refreshAfterSale(client, "sale-2")
+    answerFirst([{ variant_id: "juice", on_hand: "4.0000" }])
+    await first
+
+    expect(client.getQueryData(keys.sellVariants)).toEqual([
+      item("juice", "3.0000"),
+    ])
     client.clear()
   })
 

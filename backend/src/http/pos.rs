@@ -140,7 +140,7 @@ pub struct SellStockQuery {
     pub document_id: String,
 }
 
-/// The till's units now for the items one posted document moved, so Sell can
+/// The till's units now for the items one posted sale moved, so Sell can
 /// update its counts after its own sale without reading every item again.
 pub async fn sell_stock(
     State(state): State<AppState>,

@@ -689,4 +689,37 @@ async fn run_profile(profile: &str) {
     };
     assert_eq!(item["on_hand"], expected);
     assert_eq!(item["has_options"], false);
+
+    // Sell's update after that sale gives the same units, phones included,
+    // and a document that is not a sale gives nothing.
+    let response = get_authed(
+        router.clone(),
+        &format!(
+            "/api/pos/sell-stock?document_id={}",
+            sale["id"].as_str().unwrap()
+        ),
+        &cashier,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        json_body(response).await,
+        serde_json::json!([{"variant_id": variant_id, "on_hand": expected}])
+    );
+    let other_document: String = sqlx::query_scalar(
+        "SELECT e.document_id FROM stock_cost_events e
+         JOIN documents d ON d.id = e.document_id
+         WHERE d.doc_type <> 'sale' LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let response = get_authed(
+        router.clone(),
+        &format!("/api/pos/sell-stock?document_id={other_document}"),
+        &cashier,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_body(response).await, serde_json::json!([]));
 }

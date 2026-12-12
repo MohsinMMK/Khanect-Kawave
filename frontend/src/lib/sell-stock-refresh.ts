@@ -2,22 +2,37 @@ import type { QueryClient } from "@tanstack/react-query"
 
 import { fetchSellStock } from "./api"
 import { keys, postingRefreshKeys } from "./query-keys"
+import { STALE } from "./query-policy"
 import type { SellVariant } from "./types"
 
 /**
  * Updates the till's item list after a sale it posted: only the units of the
  * items the sale moved stock for (its lines, the phones it sold and the
  * ingredients its recipes used), read from `/api/pos/sell-stock`, instead of
- * reading every item again. When that read fails, the whole list is read
- * again as after any other posting.
+ * reading every item again.
+ *
+ * The patch keeps the time of the last whole read, and when that read is
+ * older than `STALE.route` the whole list is read again as well, so a busy
+ * till still picks up other tills' sales, price and sold-out changes at least
+ * that often. When the update fails, the whole list is read again as after
+ * any other posting. Of two quick sales, only the later sale's answer is
+ * applied (its counts already include the earlier sale).
  */
+let latestPatch = 0
+
 async function patchSellStock(
   queryClient: QueryClient,
   documentId: string
 ): Promise<void> {
+  const patch = ++latestPatch
   try {
     const moved = await fetchSellStock(documentId)
+    // A later sale's answer is newer; an earlier one arriving after it would
+    // put back units the later sale already took.
+    if (patch !== latestPatch) return
     const units = new Map(moved.map((row) => [row.variant_id, row.on_hand]))
+    const lastWholeRead =
+      queryClient.getQueryState(keys.sellVariants)?.dataUpdatedAt ?? 0
     queryClient.setQueriesData<SellVariant[]>(
       { queryKey: keys.sellVariants },
       (list) =>
@@ -25,8 +40,11 @@ async function patchSellStock(
           units.has(variant.id)
             ? { ...variant, on_hand: units.get(variant.id) ?? null }
             : variant
-        )
+        ),
+      { updatedAt: lastWholeRead }
     )
+    if (Date.now() - lastWholeRead > STALE.route)
+      await queryClient.invalidateQueries({ queryKey: keys.sellVariants })
   } catch {
     await queryClient.invalidateQueries({ queryKey: keys.sellVariants })
   }

@@ -556,11 +556,12 @@ pub struct SellStock {
 }
 
 /// The till's units now, at the shop's current location, for every active
-/// item a posted document moved stock for: its lines, the phones it sold and
-/// the ingredients its recipes used. Sell reads this after its own sale
-/// instead of the whole item list. The answer comes from the stock records,
-/// so it is the same however often it is asked; an unknown document, or one
-/// that moved no stock, gives an empty list.
+/// item a posted sale moved stock for: its lines, the phones it sold and the
+/// ingredients its recipes used. Sell reads this after its own sale instead
+/// of the whole item list. The answer comes from the stock records, so it is
+/// the same however often it is asked. Only a sale answers: any other
+/// document (a purchase, a count) gives an empty list, as does an unknown
+/// id, so the route never tells a cashier which items a purchase moved.
 pub async fn list_sell_stock_for_document(
     pool: &PgPool,
     document_id: &str,
@@ -579,7 +580,10 @@ pub async fn list_sell_stock_for_document(
          JOIN products p ON p.id = v.product_id
          JOIN shop_settings h ON h.id = 1
          WHERE v.is_active AND p.is_active
-           AND v.id IN (SELECT m.variant_id FROM stock_cost_events m WHERE m.document_id = $1)
+           AND v.id IN (SELECT m.variant_id
+                          FROM stock_cost_events m
+                          JOIN documents d ON d.id = m.document_id AND d.doc_type = 'sale'
+                         WHERE m.document_id = $1)
          ORDER BY v.id",
     )
     .bind(document_id)
