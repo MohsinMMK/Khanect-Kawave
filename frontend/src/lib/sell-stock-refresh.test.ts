@@ -87,6 +87,38 @@ describe("refreshAfterSale", () => {
     expect(client.getQueryData(keys.sellVariants)).toEqual([
       item("juice", "3.0000"),
     ])
+    expect(client.getQueryState(keys.sellVariants)?.isInvalidated).toBe(true)
+    client.clear()
+  })
+
+  it("reads the whole list again when two sales of different items overlap", async () => {
+    const client = new QueryClient()
+    client.setQueryData(
+      keys.sellVariants,
+      [item("juice", "5.0000"), item("milk", "10.0000")],
+      { updatedAt: Date.now() }
+    )
+    let answerFirst: (
+      rows: { variant_id: string; on_hand: string }[]
+    ) => void = () => {}
+    vi.mocked(fetchSellStock)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerFirst = resolve
+          })
+      )
+      .mockResolvedValueOnce([{ variant_id: "milk", on_hand: "9.0000" }])
+
+    // Sale 1 (juice) is still waiting for its answer when sale 2 (milk) posts.
+    const first = refreshAfterSale(client, "sale-1")
+    const second = refreshAfterSale(client, "sale-2")
+    answerFirst([{ variant_id: "juice", on_hand: "4.0000" }])
+    await Promise.all([first, second])
+
+    // Juice's new count was not applied from the superseded answer, so the
+    // whole list is marked for a new read rather than left showing 5.
+    expect(client.getQueryState(keys.sellVariants)?.isInvalidated).toBe(true)
     client.clear()
   })
 
