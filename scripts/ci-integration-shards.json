@@ -869,11 +869,15 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 433.0,
+      "estimated_seconds": 437.0,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
           "estimated_seconds": 31.7
+        },
+        {
+          "name": "live_tests_business_access::sell_loads_and_a_write_share_a_busy_shop_pool",
+          "estimated_seconds": 4.0
         },
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
