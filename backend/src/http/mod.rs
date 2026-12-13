@@ -2,8 +2,6 @@ use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{get, patch, post, put};
-use tower_http::compression::CompressionLayer;
-use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
 use tower_http::trace::{MakeSpan, TraceLayer};
 
 use crate::AppState;
@@ -1133,10 +1131,8 @@ pub(crate) fn router_with_document_dependencies(
         .layer(middleware::from_fn(crate::money::book_scope))
         .layer(middleware::from_fn(request_time_limit))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
-        // PDF streams are already deflated, so gzip spends CPU for no gain.
-        .layer(CompressionLayer::new().gzip(true).compress_when(
-            DefaultPredicate::new().and(NotForContentType::const_new("application/pdf")),
-        ))
+        // No compression here: Caddy compresses every response (`encode zstd
+        // gzip`), outside the API's one-CPU limit.
         .layer(TraceLayer::new_for_http().make_span_with(PathOnlySpan))
         .with_state(state)
 }

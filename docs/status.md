@@ -81,7 +81,7 @@ All seven phases are built and released.
 | O3 | One payment model (Sell's running list) for invoice review, quote conversion and Money |
 | O4 | Print receipt as the primary action after a sale |
 | O5 | Blind till count at close |
-| PERF-5 | Speed review (8 Dec 2026) items that change limits, contracts or the server: move gzip from Axum to Caddy (check the VPS Caddyfile first); tune PostgreSQL server settings on the VPS; serve item images under a version in the URL with `immutable` caching (changes the `api.md` contract, needs a stored version, and leaves images cached after sign-out); lengthen `STALE.reference`; rewrite `list_sell_variants` without its per-row subqueries and fold the `pos.rs` reads into fewer queries, after EXPLAIN on the large speed-check shop; any new indexes (migrations) |
+| PERF-5 | Speed review (8 Dec 2026) items that change limits, contracts or the server: tune PostgreSQL server settings on the VPS; serve item images under a version in the URL with `immutable` caching (changes the `api.md` contract, needs a stored version, and leaves images cached after sign-out); lengthen `STALE.reference`; rewrite `list_sell_variants` without its per-row subqueries and fold the `pos.rs` reads into fewer queries, after EXPLAIN on the large speed-check shop; any new indexes (migrations) |
 | O6 | Auto-select period for the transfer loss write-off (every other period field already auto-selects) |
 | O7 | Shorter cashier receipt page |
 | O8 | Identifiable held sales and a recent-sales list |
