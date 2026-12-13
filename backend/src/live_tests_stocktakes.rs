@@ -186,6 +186,28 @@ async fn stocktake_drafts_count_preview_rebase_without_posting() {
     let draft_id = draft["id"].as_str().unwrap().to_string();
     assert_eq!(draft["location_code"].as_str().unwrap(), "MAIN");
     assert!(!draft["stale"].as_bool().unwrap());
+    // BE-14: while a posting holds the shop's location lock, the counts list
+    // and the draft still open; "Out of date" is read from a snapshot.
+    let mut posting = pool.begin().await.unwrap();
+    crate::domain::business_lock::lock_business_key(
+        &mut posting,
+        crate::domain::locations::LOCATION_STATE_LOCK_NAME,
+    )
+    .await
+    .unwrap();
+    for path in [
+        "/api/stocktakes".to_string(),
+        format!("/api/stocktakes/{draft_id}"),
+    ] {
+        let response = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            get_authed(router.clone(), &path, &owner),
+        )
+        .await
+        .expect("the count waited behind the location lock");
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    posting.rollback().await.unwrap();
     let lines = draft["lines"].as_array().unwrap();
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0]["expected_quantity"].as_str().unwrap(), "2.0000");

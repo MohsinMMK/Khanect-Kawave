@@ -1,6 +1,6 @@
 use axum::Json;
-use axum::extract::State;
-use serde::Serialize;
+use axum::extract::{Query, State};
+use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
@@ -8,8 +8,9 @@ use crate::domain::cash::{
     CashSessionView, list_open_sessions, list_sessions, list_sessions_for_user,
 };
 use crate::domain::catalog::{
-    Product, SellService, SellVariant, Service, Variant, list_products, list_sell_services,
-    list_sell_variants, list_services, list_variants,
+    Product, SellService, SellStock, SellVariant, Service, Variant, list_products,
+    list_sell_services, list_sell_stock_for_document, list_sell_variants, list_services,
+    list_variants,
 };
 use crate::domain::party::{Party, SellCustomer, list_parties, list_sell_customers};
 use crate::domain::period::{OpenPeriod, list_open_periods};
@@ -18,6 +19,15 @@ use crate::domain::warranty::{WarrantyPolicy, list_policies};
 use crate::error::AppError;
 use crate::http::parties::redact_credit_for_role;
 use crate::http::settings::SettingsResponse;
+
+/// How many of a shop's connections one bootstrap load may hold at once. A
+/// shop pool has `TENANT_POOL_MAX` (3) and waits `POOL_ACQUIRE_TIMEOUT` (2 s)
+/// for one. Firing every read together queued the later ones behind the
+/// first three, so on a large shop the load could time out on its own reads
+/// and leave no connection for another till's sale meanwhile. Two lanes keep
+/// one connection free.
+const BOOTSTRAP_LANES: u32 = 2;
+const _: () = assert!(BOOTSTRAP_LANES < crate::tenancy::TENANT_POOL_MAX);
 
 #[derive(Debug, Serialize)]
 pub struct PosBootstrap {
@@ -43,15 +53,24 @@ pub async fn bootstrap(
     } else {
         list_sessions(pool).await?
     };
-    let (settings, open_periods, parties, variants, services, warranty_policies, products) = tokio::try_join!(
-        get_settings(pool),
-        list_open_periods(pool),
-        list_parties(pool),
-        list_variants(pool, None),
-        list_services(pool),
-        list_policies(pool),
-        list_products(pool),
-    )?;
+    // Two lanes, so this load holds at most two of the shop's connections
+    // (see `BOOTSTRAP_LANES`): the whole-catalog lists in one, the rest in turn
+    // in the other.
+    let catalog = async {
+        let variants = list_variants(pool, None).await?;
+        let products = list_products(pool).await?;
+        Ok::<_, AppError>((variants, products))
+    };
+    let rest = async {
+        let settings = get_settings(pool).await?;
+        let open_periods = list_open_periods(pool).await?;
+        let parties = list_parties(pool).await?;
+        let services = list_services(pool).await?;
+        let warranty_policies = list_policies(pool).await?;
+        Ok::<_, AppError>((settings, open_periods, parties, services, warranty_policies))
+    };
+    let ((variants, products), (settings, open_periods, parties, services, warranty_policies)) =
+        tokio::try_join!(catalog, rest)?;
     // Same cashier redaction as `/api/parties`: credit limits are books-only.
     let parties = parties
         .into_iter()
@@ -85,13 +104,17 @@ pub async fn sell_bootstrap(
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
     let pool = &__tenant_pool;
-    let (open_periods, customers, variants, services, cash_sessions) = tokio::try_join!(
-        list_open_periods(pool),
-        list_sell_customers(pool),
-        list_sell_variants(pool),
-        list_sell_services(pool),
-        list_open_sessions(pool),
-    )?;
+    // The till's item list is the large read; the rest run in turn beside it,
+    // so this load holds at most two of the shop's connections.
+    let rest = async {
+        let open_periods = list_open_periods(pool).await?;
+        let customers = list_sell_customers(pool).await?;
+        let services = list_sell_services(pool).await?;
+        let cash_sessions = list_open_sessions(pool).await?;
+        Ok::<_, AppError>((open_periods, customers, services, cash_sessions))
+    };
+    let (variants, (open_periods, customers, services, cash_sessions)) =
+        tokio::try_join!(list_sell_variants(pool), rest)?;
     Ok(Json(SellBootstrap {
         open_periods,
         customers,
@@ -110,6 +133,29 @@ pub async fn sell_variants(
     user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
     let pool = user.tenant_pool(&state)?;
     Ok(Json(list_sell_variants(&pool).await?))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SellStockQuery {
+    pub document_id: String,
+}
+
+/// The till's units now for the items one posted sale moved, so Sell can
+/// update its counts after its own sale without reading every item again.
+pub async fn sell_stock(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<SellStockQuery>,
+) -> Result<Json<Vec<SellStock>>, AppError> {
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    let document_id = query.document_id.trim();
+    if document_id.is_empty() || document_id.len() > 64 {
+        return Err(AppError::validation("document_id is invalid"));
+    }
+    let pool = user.tenant_pool(&state)?;
+    Ok(Json(
+        list_sell_stock_for_document(&pool, document_id).await?,
+    ))
 }
 
 pub async fn transaction_date_readiness(

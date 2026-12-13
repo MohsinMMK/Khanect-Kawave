@@ -23,7 +23,9 @@ use super::ledger::{
     DocumentView, hash_payload, load_document, load_document_pool, lock_idempotency,
     record_idempotency, require_idempotency_key,
 };
-use super::pricing::{PricingSnapshot, lock_pricing_truth, resolve_price, snapshot_for_price};
+use super::pricing::{
+    PricingSnapshot, lock_pricing_truth, price_groups, resolve_price_in, snapshot_for_price,
+};
 use super::promotions::{DiscountLine, apply_automatic_promotions};
 use super::sale::{SaleLineInput, SaleRequest, post_sale_tx_with_reservation_owner};
 use super::stock::accessory_on_hand;
@@ -381,6 +383,8 @@ async fn prepare_lines(
     }
     let mut unique = HashSet::new();
     let mut prepared = Vec::with_capacity(lines.len());
+    // PERF-3: the customer's and the default price group are read once.
+    let price_groups = price_groups(tx, party_id).await?;
     for input in lines {
         let kind = input.kind.trim();
         let mut quantity = parse_quantity(input.quantity.as_deref(), kind)?;
@@ -571,7 +575,7 @@ async fn prepare_lines(
                     },
                 )
             } else {
-                let resolved = resolve_price(tx, party_id, item_kind, &item_id).await?;
+                let resolved = resolve_price_in(tx, &price_groups, item_kind, &item_id).await?;
                 let pricing_snapshot = snapshot_for_price(&resolved, unit_price);
                 if pricing_snapshot.overridden && !can_override_price {
                     return Err(AppError::forbidden());

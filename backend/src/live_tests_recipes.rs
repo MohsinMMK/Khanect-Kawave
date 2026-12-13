@@ -514,6 +514,66 @@ async fn a_sale_uses_its_recipe_at_average_cost_and_never_below_zero() {
         vec![(kitchen.juice.clone(), dec("-1"), dec("-2.00"))]
     );
     assert_eq!(cogs(&kitchen.pool, &sale).await, dec("9.36"));
+    // Sell's update after its own sale names every item the bill moved, the
+    // ingredients off the bill included, with the units the full list shows.
+    // A made-to-order dish moves no stock, so it is not there.
+    let (status, sell_list) = call(
+        &kitchen.router,
+        Method::GET,
+        "/api/pos/sell-variants",
+        Value::Null,
+        &kitchen.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{sell_list}");
+    let listed = |id: &str| {
+        sell_list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == id)
+            .unwrap()["on_hand"]
+            .clone()
+    };
+    let (status, moved) = call(
+        &kitchen.router,
+        Method::GET,
+        &format!("/api/pos/sell-stock?document_id={sale}"),
+        Value::Null,
+        &kitchen.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    let mut touched = [
+        kitchen.milk.clone(),
+        kitchen.beans.clone(),
+        kitchen.juice.clone(),
+    ];
+    touched.sort();
+    let expected_stock: Vec<Value> = touched
+        .iter()
+        .map(|id| json!({"variant_id": id, "on_hand": listed(id)}))
+        .collect();
+    assert_eq!(moved, Value::Array(expected_stock));
+    assert_eq!(listed(&kitchen.juice), "4.0000");
+    let (status, nothing) = call(
+        &kitchen.router,
+        Method::GET,
+        "/api/pos/sell-stock?document_id=no-such-document",
+        Value::Null,
+        &kitchen.cookies,
+    )
+    .await;
+    assert_eq!((status, nothing), (StatusCode::OK, json!([])));
+    let (status, _) = call(
+        &kitchen.router,
+        Method::GET,
+        "/api/pos/sell-stock?document_id=%20",
+        Value::Null,
+        &kitchen.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
     let (unit_cost, frozen) = snapshot(&kitchen.pool, &sale, &kitchen.latte).await;
     assert_eq!(unit_cost, dec("3.68"), "7.36 over two lattes");
     let recipe = frozen["recipe"].as_array().expect("use is frozen");

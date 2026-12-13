@@ -2362,6 +2362,12 @@ export type SellService = {
   is_active: boolean
 }
 
+/** One till item's units now (`GET /api/pos/sell-stock`), as `SellVariant.on_hand`. */
+export type SellStock = {
+  variant_id: string
+  on_hand: string | null
+}
+
 export type SellBootstrap = {
   open_periods: OpenPeriod[]
   customers: SellCustomer[]
