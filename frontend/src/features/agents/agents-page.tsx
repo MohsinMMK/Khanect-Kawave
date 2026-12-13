@@ -220,6 +220,7 @@ export function AgentsPage({
       ) : unavailable === "missing" ? (
         <AgentsEmpty
           kind="read-only"
+          icon={SparklesIcon}
           title={t("agents.missing.title")}
           text={t("agents.missing.text")}
         />

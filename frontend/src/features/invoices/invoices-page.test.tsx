@@ -215,6 +215,7 @@ function stubRegister({
   salesSummary = () => json(SALES_SUMMARY),
   holdPage,
   summary = false,
+  totalsCount = 238,
   sources,
 }: {
   sales?: DocumentSummary[]
@@ -224,6 +225,8 @@ function stubRegister({
   holdPage?: (sort: string | null) => Promise<void> | undefined
   /** The server has the figures, counts and totals (else they are 404). */
   summary?: boolean
+  /** How many invoices the totals line counts. */
+  totalsCount?: number
   /** The customer's invoice sources; without them the server answers 404. */
   sources?: unknown
 } = {}) {
@@ -266,7 +269,11 @@ function stubRegister({
       if (url.startsWith("/api/documents/page/totals")) {
         totalsRequests.push(new URL(url, "http://localhost").searchParams)
         return summary
-          ? json({ count: 238, total: "412880.00", balance: "24600.00" })
+          ? json({
+              count: totalsCount,
+              total: "412880.00",
+              balance: "24600.00",
+            })
           : missing()
       }
       if (url.includes("/api/documents/page?")) {
@@ -854,6 +861,17 @@ describe("InvoicesPage", () => {
     await waitFor(() => expect(router.state.location.search).toEqual({}))
   })
 
+  it("leaves out the shown count when every invoice is on the page", async () => {
+    stubRegister({ summary: true, totalsCount: 4 })
+    const { container } = renderInvoices()
+    await screen.findByRole("button", { name: "Open SI-4, QA Customer" })
+    await waitFor(() => {
+      const line = container.querySelector("[data-slot=database-totals]")
+      expect(line).toHaveTextContent("4 invoices")
+      expect(line).not.toHaveTextContent("shown")
+    })
+  })
+
   it("starts a blank invoice from a few words through the three New invoice steps", async () => {
     stubRegister()
     const user = userEvent.setup()
@@ -869,10 +887,11 @@ describe("InvoicesPage", () => {
     )
     const next = within(dialog).getByRole("button", { name: "Next" })
     expect(next).toBeDisabled()
-    await user.type(
-      within(dialog).getByRole("textbox", { name: "Note for yourself" }),
-      "Shop fit-out"
-    )
+    const note = within(dialog).getByRole("textbox", {
+      name: "Note for yourself",
+    })
+    expect(note).toHaveAccessibleDescription("Not printed on the invoice")
+    await user.type(note, "Shop fit-out")
     await user.click(next)
     expect(
       await screen.findByRole("dialog", { name: "Pick a customer" })

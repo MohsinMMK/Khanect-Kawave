@@ -2,7 +2,9 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
+import { addCalendarDays } from "@/features/sales-documents/document-look"
 import { ApiRequestError } from "@/lib/http"
+import { shopToday } from "@/lib/shop-time"
 import type { AuthUser, SalesWorkItem } from "@/lib/types"
 import { saveQuoteDraft } from "./quote-record-api"
 import {
@@ -177,6 +179,15 @@ describe("QuoteEditorPage on the paper", () => {
         appearance: { accent: "#005f7a", show_discount: false },
       })
     )
+    await user.click(within(design).getByRole("button", { name: "45 days" }))
+    await waitFor(() =>
+      expect(puts.at(-1)).toMatchObject({
+        valid_until: addCalendarDays(shopToday(), 45),
+      })
+    )
+    expect(
+      within(design).getByRole("button", { name: "45 days" })
+    ).toHaveAttribute("aria-pressed", "true")
 
     // Preview shows the paper as it will be sent, with its look.
     await user.click(screen.getByRole("tab", { name: "Preview" }))
@@ -226,8 +237,9 @@ describe("QuoteEditorPage on the paper", () => {
     expect(
       within(sheet).getByRole("radio", { name: "Ledger" })
     ).toBeInTheDocument()
-    // How long the quote is valid is the draft's Valid until date.
-    expect(within(sheet).queryByText("Valid for")).toBeNull()
+    expect(
+      within(sheet).getByRole("group", { name: "Valid for, in days" })
+    ).toBeInTheDocument()
   })
 })
 

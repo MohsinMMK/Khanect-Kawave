@@ -149,6 +149,7 @@ export function ChatHistoryPage({
       ) : unavailable ? (
         <AgentsEmpty
           kind="read-only"
+          icon={unavailable === "missing" ? WorkHistoryIcon : undefined}
           title={
             unavailable === "missing"
               ? t("agents.missing.title")
@@ -266,7 +267,7 @@ function ChatRow({
     // The whole row opens the chat: the title's link stretches over it, and
     // the favourite star sits above it.
     <li className="relative">
-      <Item variant="list-row" size="row" interactive="button">
+      <Item variant="list-row" size="row-flush" interactive="text">
         <AgentMark colour={agent?.colour ?? FALLBACK_AGENT_COLOUR} size="xs" />
         <ItemContent className="min-w-0">
           <ItemTitle>

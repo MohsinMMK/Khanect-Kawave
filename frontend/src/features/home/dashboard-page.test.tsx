@@ -231,10 +231,12 @@ describe("DashboardPage", () => {
       { key: "ArrowRight", shiftKey: true }
     )
     expect(
-      await screen.findByText("Sales today is now Custom size.")
+      await screen.findByText("Sales today is now Custom, 4 by 2.")
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Size of Sales today: Custom size" })
+      screen.getByRole("button", {
+        name: "Size of Sales today: Custom, 4 by 2",
+      })
     ).toBeVisible()
 
     await user.click(screen.getByRole("button", { name: "Done" }))

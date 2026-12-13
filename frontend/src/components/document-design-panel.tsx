@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/switch"
 import { SectionTitle } from "@/components/workspace-heading"
 import {
   DOCUMENT_ACCENTS,
+  QUOTE_VALID_FOR_DAYS,
   type DocumentAppearance,
   type DocumentLayout,
 } from "@/features/sales-documents/document-look"
@@ -37,17 +38,22 @@ const SHOW_SWITCHES = [
   { key: "show_terms", label: "Terms" },
 ] as const
 
+export type DocumentValidFor = (typeof QUOTE_VALID_FOR_DAYS)[number]
+
 /**
  * A draft document's Design panel (owner-approved design, 12 Dec 2026):
- * Layout, Accent, Spacing and what the paper shows. How long a quote is
- * valid is the draft's Valid until date, not a look. There is no Type
- * control: no second font is bundled. The owner saves each change with the
- * draft as the paper redraws; the look is frozen into the document when it
- * is issued. The choices are the ones Settings › Invoices & quotes uses.
+ * Layout, Accent, Spacing, what the paper shows, and for a quote how long
+ * the offer is valid (a shortcut that sets the draft's Valid until). There
+ * is no Type control: no second font is bundled. The owner saves each
+ * change with the draft as the paper redraws; the look is frozen into the
+ * document when it is issued. Layout, Accent, Spacing and Show are the
+ * choices Settings › Invoices & quotes uses.
  */
 export function DocumentDesignPanel({
   appearance,
   onChange,
+  validFor,
+  onValidForChange,
   lookLocal = false,
   disabled = false,
   showHeading = true,
@@ -55,6 +61,10 @@ export function DocumentDesignPanel({
   /** The look the paper shows now (the draft's own, or the shop default). */
   appearance: DocumentAppearance
   onChange: (next: DocumentAppearance) => void
+  /** The Valid for choice matching the draft's end date; null for none. */
+  validFor: DocumentValidFor | null
+  /** Absent for sales orders, which carry no offer. */
+  onValidForChange?: (days: DocumentValidFor) => void
   /** This server does not store the look yet; it stays on this screen. */
   lookLocal?: boolean
   disabled?: boolean
@@ -149,6 +159,29 @@ export function DocumentDesignPanel({
           )
         })}
       </FieldSet>
+      {onValidForChange ? (
+        <Field>
+          <FieldTitle aria-hidden="true">Valid for</FieldTitle>
+          <SegmentedChoice
+            label="Valid for, in days"
+            value={validFor === null ? "" : String(validFor)}
+            fill
+            size="default"
+            options={QUOTE_VALID_FOR_DAYS.map((days) => ({
+              value: String(days),
+              text: String(days),
+              name: `${days} days`,
+              disabled,
+            }))}
+            onValueChange={(value) => {
+              const days = QUOTE_VALID_FOR_DAYS.find(
+                (choice) => String(choice) === value
+              )
+              if (days) onValidForChange(days)
+            }}
+          />
+        </Field>
+      ) : null}
       <Alert variant="info" role="note" className="mt-auto">
         <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
         <AlertDescription>

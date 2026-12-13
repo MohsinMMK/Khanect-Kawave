@@ -38,6 +38,10 @@ export function TeamJobsList({
       <SettingsList aria-label={t("settings.team.jobs.title")}>
         {jobs.map((job) => {
           const count = counts[job] ?? 0
+          const people =
+            count === 1
+              ? t("settings.roles.onePerson")
+              : t("settings.roles.people", { count: String(count) })
           return (
             <SettingsListItem
               key={job}
@@ -47,9 +51,7 @@ export function TeamJobsList({
               actions={
                 <>
                   <span className="text-sm text-muted-foreground tabular-nums">
-                    {count === 1
-                      ? t("settings.roles.onePerson")
-                      : t("settings.roles.people", { count: String(count) })}
+                    {people}
                   </span>
                   {onOpenRoles ? (
                     <Button
@@ -59,7 +61,7 @@ export function TeamJobsList({
                       onClick={onOpenRoles}
                       aria-label={t("settings.team.jobs.open", {
                         job: t(jobLabel(job)),
-                        count: String(count),
+                        people,
                       })}
                     >
                       <HugeiconsIcon

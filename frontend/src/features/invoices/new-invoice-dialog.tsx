@@ -211,12 +211,13 @@ export function NewInvoiceDialog({
                       </FieldLabel>
                       <Textarea
                         id={`${ids}-about`}
+                        aria-describedby={`${ids}-about-hint`}
                         value={description}
                         maxLength={MEMO_LIMIT}
                         placeholder="Shop fit-out for March, two visits"
                         onChange={(event) => setDescription(event.target.value)}
                       />
-                      <FieldDescription>
+                      <FieldDescription id={`${ids}-about-hint`}>
                         Not printed on the invoice
                       </FieldDescription>
                     </Field>
@@ -314,7 +315,7 @@ export function NewInvoiceDialog({
             {step === 1 && !canNext ? (
               <p
                 id={`${ids}-next-reason`}
-                className="text-sm text-muted-foreground sm:order-first sm:me-auto sm:self-center"
+                className="order-last text-sm text-muted-foreground sm:order-first sm:me-auto sm:self-center"
               >
                 Choose a customer or write a note to continue.
               </p>

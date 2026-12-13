@@ -35,7 +35,10 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { DocumentDesignPanel } from "@/components/document-design-panel"
+import {
+  DocumentDesignPanel,
+  type DocumentValidFor,
+} from "@/components/document-design-panel"
 import {
   DocumentDraftCanvas,
   DocumentDraftSheet,
@@ -68,7 +71,9 @@ import { DraftLookPaper } from "@/features/sales-documents/draft-document-paper"
 import type { DraftLookSource } from "@/features/sales-documents/draft-look-model"
 import {
   DEFAULT_DOCUMENT_APPEARANCE,
+  addCalendarDays,
   readDocumentAppearance,
+  validForChoice,
   type DocumentAppearance,
 } from "@/features/sales-documents/document-look"
 import { partyContact } from "@/features/sales-documents/customer-contact"
@@ -278,6 +283,10 @@ export function QuoteEditorPage({
   }
   function editTitle(title: string) {
     commit({ ...latestDraft.current, title }, false)
+  }
+  const validFor = validForChoice(shopToday(), offer.validUntil)
+  function chooseValidFor(days: DocumentValidFor) {
+    editOffer({ validUntil: addCalendarDays(shopToday(), days) })
   }
 
   // Warranty terms for device lines (same picker as the invoice editor). The
@@ -788,25 +797,23 @@ export function QuoteEditorPage({
       </Button>
     ) : null
   ) : (
-    <span className="inline-flex items-center gap-3">
-      {saveReason ? (
-        <span
-          id="quote-save-reason"
-          className="text-xs text-muted-foreground max-md:hidden"
-        >
-          {saveReason}
-        </span>
-      ) : null}
-      <Button
-        size="header-action"
-        disabled={!valid || create.isPending}
-        aria-describedby={saveReason ? "quote-save-reason" : undefined}
-        onClick={() => createIfReady(draft)}
-      >
-        {create.isPending ? "Saving…" : "Save draft"}
-      </Button>
-    </span>
+    <Button
+      size="header-action"
+      disabled={!valid || create.isPending}
+      aria-describedby={saveReason ? "quote-save-reason" : undefined}
+      onClick={() => createIfReady(draft)}
+    >
+      {create.isPending ? "Saving…" : "Save draft"}
+    </Button>
   )
+  // Beside Save draft in the band or on the canvas (never both at once, so
+  // the id stays unique); phones read the note above the form instead.
+  const saveReasonNote =
+    !work && saveReason ? (
+      <span id="quote-save-reason" className="text-xs text-muted-foreground">
+        {saveReason}
+      </span>
+    ) : null
 
   const isQuote = draft.kind === "quotation"
   const paperEditing = useMinWidth(PAPER_EDITING_MIN_WIDTH)
@@ -912,7 +919,10 @@ export function QuoteEditorPage({
             </Button>
           ) : null}
           {actionsMenu}
-          <span className="max-md:hidden">{primaryButton}</span>
+          <span className="inline-flex items-center gap-3 max-md:hidden">
+            {saveReasonNote}
+            {primaryButton}
+          </span>
         </>
       }
     />
@@ -1273,6 +1283,8 @@ export function QuoteEditorPage({
     <DocumentDesignPanel
       appearance={appearance}
       onChange={editLook}
+      validFor={validFor}
+      onValidForChange={showOffer ? chooseValidFor : undefined}
       lookLocal={lookLocal}
       showHeading={paperEditing}
     />
@@ -1324,6 +1336,7 @@ export function QuoteEditorPage({
         <>
           {shortcutsHelp}
           {actionsMenu}
+          {saveReasonNote}
           {primaryButton}
         </>
       }

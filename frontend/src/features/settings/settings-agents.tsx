@@ -171,6 +171,24 @@ function AgentRow({ agent, canManage }: { agent: Agent; canManage: boolean }) {
   const t = useT()
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
+  // Unsaved edits live on the row, not in the details, so closing the row
+  // or turning the agent on or off keeps them; only Save or Cancel ends them.
+  const [edits, setEdits] = useState<Partial<AgentInput>>({})
+  const stored = agentInput(agent)
+  const draft: AgentInput = { ...stored, ...edits, enabled: agent.enabled }
+  const dirty = JSON.stringify(draft) !== JSON.stringify(stored)
+  useReportSettingsDirty(`agent-${agent.id}`, canManage && dirty)
+  const save = useBusinessMutation({
+    mutationFn: (input: AgentInput) => updateAgent(agent, input),
+    onSuccess: (next) => {
+      storeAgentsAnswer(queryClient, { agent: next })
+      setEdits({})
+      toast.success(t("agents.settings.saved"))
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.agents })
+    },
+  })
   const toggle = useBusinessMutation({
     mutationFn: (enabled: boolean) =>
       updateAgent(agent, { ...agentInput(agent), enabled }),
@@ -216,7 +234,7 @@ function AgentRow({ agent, canManage }: { agent: Agent; canManage: boolean }) {
               <Switch
                 aria-label={t("agents.settings.switch", { name: agent.name })}
                 checked={agent.enabled}
-                disabled={!canManage || toggle.isPending}
+                disabled={!canManage || toggle.isPending || save.isPending}
                 onCheckedChange={(enabled) => toggle.mutate(enabled)}
               />
               <CollapsibleTrigger
@@ -240,11 +258,20 @@ function AgentRow({ agent, canManage }: { agent: Agent; canManage: boolean }) {
             open ? (
               <CollapsiblePanel>
                 <div className="pt-3">
-                  {/* A save elsewhere (the switch, another person) starts it again. */}
                   <AgentDetails
-                    key={agent.version}
-                    agent={agent}
+                    draft={draft}
                     canManage={canManage}
+                    dirty={dirty}
+                    saving={save.isPending || toggle.isPending}
+                    failed={save.isError}
+                    onChange={(patch) =>
+                      setEdits((current) => ({ ...current, ...patch }))
+                    }
+                    onCancel={() => {
+                      setEdits({})
+                      save.reset()
+                    }}
+                    onSave={() => save.mutate(draft)}
                   />
                 </div>
               </CollapsiblePanel>
@@ -258,30 +285,27 @@ function AgentRow({ agent, canManage }: { agent: Agent; canManage: boolean }) {
 
 /** Model, tone, instructions and what it reads, saved together. */
 function AgentDetails({
-  agent,
+  draft,
   canManage,
+  dirty,
+  saving,
+  failed,
+  onChange: change,
+  onCancel,
+  onSave,
 }: {
-  agent: Agent
+  /** The saved agent with this row's unsaved edits over it. */
+  draft: AgentInput
   canManage: boolean
+  dirty: boolean
+  saving: boolean
+  failed: boolean
+  onChange: (patch: Partial<AgentInput>) => void
+  onCancel: () => void
+  onSave: () => void
 }) {
   const t = useT()
-  const queryClient = useQueryClient()
-  const [draft, setDraft] = useState<AgentInput>(() => agentInput(agent))
-  const save = useBusinessMutation({
-    mutationFn: (input: AgentInput) => updateAgent(agent, input),
-    onSuccess: (saved) => {
-      storeAgentsAnswer(queryClient, { agent: saved })
-      toast.success(t("agents.settings.saved"))
-    },
-    onError: () => {
-      void queryClient.invalidateQueries({ queryKey: keys.agents })
-    },
-  })
-  const change = (patch: Partial<AgentInput>) =>
-    setDraft((current) => ({ ...current, ...patch }))
-  const dirty = JSON.stringify(draft) !== JSON.stringify(agentInput(agent))
-  useReportSettingsDirty(`agent-${agent.id}`, canManage && dirty)
-  const disabled = !canManage || save.isPending
+  const disabled = !canManage || saving
   return (
     <div className="flex flex-col gap-4">
       <Field>
@@ -313,7 +337,7 @@ function AgentDetails({
           draft.can_read.length === 0 ? t("agents.create.readRequired") : null
         }
       />
-      {save.isError ? (
+      {failed ? (
         <FieldError role="alert">{t("agents.settings.failed")}</FieldError>
       ) : null}
       {canManage ? (
@@ -321,15 +345,15 @@ function AgentDetails({
           <Button
             type="button"
             variant="outline"
-            disabled={!dirty || save.isPending}
-            onClick={() => setDraft(agentInput(agent))}
+            disabled={!dirty || saving}
+            onClick={onCancel}
           >
             {t("agents.sheet.cancel")}
           </Button>
           <Button
             type="button"
-            disabled={!dirty || save.isPending || draft.can_read.length === 0}
-            onClick={() => save.mutate(draft)}
+            disabled={!dirty || saving || draft.can_read.length === 0}
+            onClick={onSave}
           >
             {t("agents.settings.save")}
           </Button>

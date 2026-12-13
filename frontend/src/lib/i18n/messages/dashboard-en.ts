@@ -48,6 +48,7 @@ export const dashboardEn = {
   "dashboard.size.large": "Large",
   "dashboard.size.fullShort": "Full width, short",
   "dashboard.size.custom": "Custom size",
+  "dashboard.size.customOf": "Custom, {w} by {h}",
   "dashboard.removed": "{title} removed.",
   "dashboard.added": "{title} added.",
   "dashboard.sheet.adding": "Adding to {name}",

@@ -124,7 +124,7 @@ export const settingsTeamEn = {
   "settings.team.jobs.title": "Jobs",
   "settings.team.jobs.help":
     "What each job can do. Change the details in Roles & permissions.",
-  "settings.team.jobs.open": "{job}, {count} people. Open Roles & permissions",
+  "settings.team.jobs.open": "{job}, {people}. Open Roles & permissions",
   "settings.team.business.seats": "{used} of {allowed} people",
   "settings.team.business.seatsFull":
     "{used} of {allowed} people. Contact Kawave for more.",

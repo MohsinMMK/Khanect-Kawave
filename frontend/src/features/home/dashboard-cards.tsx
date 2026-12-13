@@ -207,7 +207,10 @@ function Figure({
       {loading ? (
         <Skeleton className="h-7 w-32" />
       ) : (
-        <p>
+        <p
+          className="min-w-0 @3xl/dashboard:truncate"
+          title={value ?? undefined}
+        >
           <AmountFigure>{value ?? "—"}</AmountFigure>
         </p>
       )}

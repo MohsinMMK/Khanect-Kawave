@@ -123,12 +123,6 @@ export function QuotePage({
           {done === "issued" ? "Quote sent" : "Order accepted"}
         </AlertTitle>
         <AlertDescription>
-          {done === "issued" ? (
-            <span>
-              Sent to {work.party_name ?? "the customer"}. You'll see here when
-              they open it.
-            </span>
-          ) : null}
           <span className="flex flex-wrap items-center gap-2">
             <Link
               to="/quotes/new"

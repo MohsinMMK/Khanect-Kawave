@@ -312,12 +312,13 @@ describe("QuotesPage", () => {
     await waitFor(() =>
       expect(screen.queryByRole("region", { name: "Quote figures" })).toBeNull()
     )
-    // The stage summary still totals every quote of the All tab.
-    await waitFor(() =>
-      expect(
-        container.querySelector("[data-slot=database-totals]")
-      ).toHaveTextContent("3 quotes")
-    )
+    // The stage summary still totals every quote of the All tab, and leaves
+    // out "· N shown" when every quote is on the page.
+    await waitFor(() => {
+      const line = container.querySelector("[data-slot=database-totals]")
+      expect(line).toHaveTextContent("3 quotes")
+      expect(line).not.toHaveTextContent("shown")
+    })
   })
 
   it("shows the server's figures, tab counts, quote facts and totals, and narrows by tab", async () => {

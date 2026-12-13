@@ -15,7 +15,8 @@ import {
  * The one empty state of the Agents pages. `read-only` says who can act
  * (a person the owner has not given agents to, or a page not ready yet) and
  * shows a lock; `nothing-yet` is an empty list, with a next step when the
- * person may take it. `icon` overrides the picture of the empty kind.
+ * person may take it. `icon` overrides the picture of the empty kind: a page
+ * not ready yet passes its own, so the lock stays for missing permission.
  */
 export function AgentsEmpty({
   kind,

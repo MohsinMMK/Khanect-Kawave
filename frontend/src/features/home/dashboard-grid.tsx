@@ -130,6 +130,15 @@ export function DashboardGrid({
     )
   }
 
+  /** A preset's name, or the dimensions for a custom size, so each
+   * keyboard resize step is spoken and the size button keeps the size. */
+  const sizeText = (size: { w: number; h: number }) => {
+    const key = sizeName(size)
+    return key === "dashboard.size.custom"
+      ? t("dashboard.size.customOf", { w: String(size.w), h: String(size.h) })
+      : t(key)
+  }
+
   const sizeTo = (card: DashboardCard, w: number, h: number) => {
     const next = {
       w: Math.min(CARD_MAX_WIDTH, Math.max(CARD_MIN_WIDTH, w)),
@@ -138,7 +147,7 @@ export function DashboardGrid({
     if (next.w === card.w && next.h === card.h) return
     onChange((current) => resizeCard(current, card.id, next))
     onAnnounce(
-      t("dashboard.resized", { title: title(card), size: t(sizeName(next)) })
+      t("dashboard.resized", { title: title(card), size: sizeText(next) })
     )
   }
 
@@ -299,12 +308,12 @@ export function DashboardGrid({
                       size="xs"
                       aria-label={t("dashboard.size", {
                         title: name,
-                        size: t(sizeName(card)),
+                        size: sizeText(card),
                       })}
                     />
                   }
                 >
-                  <span>{t(sizeName(card))}</span>
+                  <span>{sizeText(card)}</span>
                   <HugeiconsIcon icon={ArrowDown01Icon} aria-hidden="true" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" width="auto">

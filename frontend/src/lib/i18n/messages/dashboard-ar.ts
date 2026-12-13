@@ -46,6 +46,7 @@ export const dashboardAr: Record<keyof typeof dashboardEn, string> = {
   "dashboard.size.large": "كبير",
   "dashboard.size.fullShort": "العرض الكامل، قصير",
   "dashboard.size.custom": "حجم مخصص",
+  "dashboard.size.customOf": "مخصص، {w} × {h}",
   "dashboard.removed": "أُزيلت {title}.",
   "dashboard.added": "أُضيفت {title}.",
   "dashboard.sheet.adding": "الإضافة إلى {name}",

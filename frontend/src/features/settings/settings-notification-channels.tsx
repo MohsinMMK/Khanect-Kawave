@@ -228,6 +228,7 @@ export function NotificationChannels({ fallback }: { fallback: ReactNode }) {
           {custom ? (
             <SettingsGroup
               title={t("settings.notify.custom")}
+              aria-busy={save.isPending || undefined}
               description={
                 bothCustom ? undefined : t("settings.notify.customHint")
               }
@@ -272,6 +273,7 @@ export function NotificationChannels({ fallback }: { fallback: ReactNode }) {
                                 disabled={
                                   data[CHANNEL_PRESET[channel]] !== "custom"
                                 }
+                                readOnly={save.isPending}
                                 aria-label={t("settings.notify.cell", {
                                   event: label,
                                   channel: t(
@@ -301,7 +303,10 @@ export function NotificationChannels({ fallback }: { fallback: ReactNode }) {
             </SettingsGroup>
           ) : null}
 
-          <SettingsGroup title={t("settings.notify.timing")}>
+          <SettingsGroup
+            title={t("settings.notify.timing")}
+            aria-busy={save.isPending || undefined}
+          >
             <SettingsRow
               inline
               label={t("settings.notify.dailySummary")}
@@ -311,6 +316,7 @@ export function NotificationChannels({ fallback }: { fallback: ReactNode }) {
                 <Switch
                   {...control}
                   checked={data.daily_summary.enabled}
+                  readOnly={save.isPending}
                   onCheckedChange={(enabled) =>
                     change({
                       daily_summary: { ...data.daily_summary, enabled },
@@ -346,6 +352,7 @@ export function NotificationChannels({ fallback }: { fallback: ReactNode }) {
                 <Switch
                   {...control}
                   checked={data.quiet_hours.enabled}
+                  readOnly={save.isPending}
                   onCheckedChange={(enabled) =>
                     change({ quiet_hours: { ...data.quiet_hours, enabled } })
                   }
