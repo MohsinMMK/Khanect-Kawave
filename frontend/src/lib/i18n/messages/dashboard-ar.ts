@@ -28,7 +28,8 @@ export const dashboardAr: Record<keyof typeof dashboardEn, string> = {
   "dashboard.empty.title": "هذه اللوحة فارغة",
   "dashboard.empty.description":
     "أضف أرقامًا ورسومًا وقوائم، ثم اسحبها إلى مكانها.",
-  "dashboard.loadFailed": "تعذّر تحميل لوحاتك. تظهر اللوحات المعتادة.",
+  "dashboard.loadFailed":
+    "تعذّر تحميل لوحاتك. تظهر اللوحات المعتادة، والتعديل متوقف حتى تعيد تحميل الصفحة.",
   "dashboard.cardBar": "بطاقة {title}",
   "dashboard.move": "نقل {title}",
   "dashboard.size": "حجم {title}: {size}",

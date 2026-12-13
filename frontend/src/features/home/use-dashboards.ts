@@ -132,8 +132,15 @@ export function useDashboards(
     localRef.current = local
   }, [local])
 
+  // Until the person's saved dashboards have been read, the standard set on
+  // screen is only a stand-in: saving a change to it would replace what they
+  // saved (a 409 takes the newer version and saves over it). So nothing can
+  // change while loading or after a failed load.
+  const readable = local !== null || saved.data !== undefined
+
   const update = useCallback(
     (change: (current: Dashboard[]) => Dashboard[]) => {
+      if (!readable) return
       // The stored dashboards, not the permission-filtered ones, so cards
       // this person may not see are kept rather than dropped on save.
       const base = localRef.current?.dashboards ?? stored
@@ -147,13 +154,14 @@ export function useDashboards(
       if (timer.current) clearTimeout(timer.current)
       timer.current = setTimeout(() => flush(), SAVE_DELAY_MS)
     },
-    [stored, scope, flush]
+    [readable, stored, scope, flush]
   )
 
   return {
     dashboards,
     loading: saved.isPending && !local,
     loadFailed: saved.isError && !local,
+    readOnly: !readable,
     saveState,
     update,
   }

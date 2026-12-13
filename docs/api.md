@@ -863,7 +863,7 @@ The shop's named helpers and each person's chats with them (12 Dec 2026, migrati
 | GET | `/api/agent-chats/{id}` | `{chat, messages: [{id, role, text, created_at}]}`; `role` is `user` or `assistant`. Another person's chat or a cleared one is `404` |
 | POST | `/api/agent-chats/{id}/messages` | `{text, idempotency_key?}` → `{chat, messages}` with the two new messages. With a key, a retry returns the same two |
 | POST | `/api/agent-chats/{id}/favourite` | `{favourite: bool}` (required) → the chat. Sets the mark, so a retry lands the same way; there is no toggle, and an empty or other body is `400` |
-| POST | `/api/agent-chats/clear` | `{}` → `{cleared}`. Hides every saved chat from view for everyone (nothing is deleted). Needs `agents_manage`. Audited `agent_chats.clear` |
+| POST | `/api/agent-chats/clear` | `{}` (required; any other body is refused) → `{cleared}`. Hides every saved chat from view for everyone (nothing is deleted). Needs `agents_manage`. Audited `agent_chats.clear` |
 
 Clearing, by hand or after `keep_days`, marks chats cleared: they never show again, but their messages stay stored, as every record here is archived, never deleted. Chat messages are not audited.
 

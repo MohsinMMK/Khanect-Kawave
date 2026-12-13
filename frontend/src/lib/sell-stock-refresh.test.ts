@@ -122,6 +122,33 @@ describe("refreshAfterSale", () => {
     client.clear()
   })
 
+  it("reads the whole list again when a whole read is already on its way", async () => {
+    const client = new QueryClient()
+    client.setQueryData(keys.sellVariants, [item("juice", "5.0000")])
+    // A read that started before the sale (a resumed order, say) and will
+    // land after the patch with the old units.
+    let finish: (list: SellVariant[]) => void = () => {}
+    const before = client.fetchQuery({
+      queryKey: keys.sellVariants,
+      queryFn: () =>
+        new Promise<SellVariant[]>((resolve) => {
+          finish = resolve
+        }),
+      staleTime: 0,
+    })
+    vi.mocked(fetchSellStock).mockResolvedValue([
+      { variant_id: "juice", on_hand: "4.0000" },
+    ])
+
+    await expect(refreshAfterSale(client, "sale-1")).resolves.toBe(true)
+
+    // Not patched under the read in flight: the list is read again instead.
+    expect(client.getQueryState(keys.sellVariants)?.isInvalidated).toBe(true)
+    finish([item("juice", "5.0000")])
+    await before
+    client.clear()
+  })
+
   it("reads the whole list again when the update fails", async () => {
     const client = new QueryClient()
     client.setQueryData(keys.sellVariants, [item("juice", "5.0000")])

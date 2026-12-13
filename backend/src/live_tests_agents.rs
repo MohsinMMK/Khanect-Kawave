@@ -441,6 +441,21 @@ async fn agents_are_shaped_by_their_manager_and_chats_stay_with_their_person() {
         .0,
         StatusCode::FORBIDDEN
     );
+    // A body that cannot be read clears nothing.
+    let (parts, _) = json_request(
+        Method::POST,
+        "/api/agent-chats/clear",
+        json!({}),
+        Some(&owner),
+        true,
+    )
+    .into_parts();
+    let garbled = send(
+        router.clone(),
+        axum::http::Request::from_parts(parts, axum::body::Body::from("{not json")),
+    )
+    .await;
+    assert_eq!(garbled.status(), StatusCode::BAD_REQUEST);
     let (status, cleared) = call(
         &router,
         Method::POST,

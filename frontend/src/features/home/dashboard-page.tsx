@@ -76,10 +76,8 @@ export function DashboardPage({
     [books]
   )
   const scope = `${user?.current_business?.business_id ?? ""}:${user?.id ?? ""}`
-  const { dashboards, loading, loadFailed, saveState, update } = useDashboards(
-    scope,
-    allowed
-  )
+  const { dashboards, loading, loadFailed, readOnly, saveState, update } =
+    useDashboards(scope, allowed)
   const [editing, setEditing] = useState(false)
   const [adding, setAdding] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -187,7 +185,7 @@ export function DashboardPage({
         title={t("nav.dashboard")}
         titleIcon={DashboardCircleIcon}
         actions={
-          active && !empty ? (
+          active && !empty && !readOnly ? (
             <Button
               variant="outline"
               aria-pressed={editing}
@@ -204,7 +202,7 @@ export function DashboardPage({
         // One primary per screen: an empty dashboard offers Add card in its
         // empty state instead.
         primaryAction={
-          active && !empty
+          active && !empty && !readOnly
             ? {
                 label: t("dashboard.addCard"),
                 onClick: () => setAdding(true),
@@ -229,7 +227,7 @@ export function DashboardPage({
             ))}
           </TabsList>
         </Tabs>
-        {active ? (
+        {active && !readOnly ? (
           <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
             <DropdownMenuTrigger
               render={
@@ -277,16 +275,18 @@ export function DashboardPage({
             ) : null}
           </DropdownMenu>
         ) : null}
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={full}
-          aria-describedby={full ? "dashboard-count-limit" : undefined}
-          onClick={addDashboard}
-        >
-          <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
-          {t("dashboard.addDashboard")}
-        </Button>
+        {readOnly ? null : (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={full}
+            aria-describedby={full ? "dashboard-count-limit" : undefined}
+            onClick={addDashboard}
+          >
+            <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
+            {t("dashboard.addDashboard")}
+          </Button>
+        )}
       </div>
       {full ? (
         <FieldDescription id="dashboard-count-limit">
@@ -301,7 +301,7 @@ export function DashboardPage({
         </FieldDescription>
       ) : null}
 
-      {editing && !empty ? (
+      {editing && !empty && !readOnly ? (
         <Alert variant="info" role="note">
           <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
           <AlertDescription>
@@ -340,17 +340,19 @@ export function DashboardPage({
               {t("dashboard.empty.description")}
             </EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>
-            <Button onClick={() => setAdding(true)}>
-              <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
-              {t("dashboard.addCard")}
-            </Button>
-          </EmptyContent>
+          {readOnly ? null : (
+            <EmptyContent>
+              <Button onClick={() => setAdding(true)}>
+                <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
+                {t("dashboard.addCard")}
+              </Button>
+            </EmptyContent>
+          )}
         </Empty>
       ) : active ? (
         <DashboardGrid
           dashboard={active}
-          editing={editing}
+          editing={editing && !readOnly}
           onChange={changeActive}
           onAnnounce={setAnnouncement}
         />

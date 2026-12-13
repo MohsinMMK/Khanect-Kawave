@@ -30,7 +30,7 @@ export const dashboardEn = {
   "dashboard.empty.description":
     "Add figures, charts and lists, then drag them into place.",
   "dashboard.loadFailed":
-    "Your dashboards could not be loaded. The standard ones are shown.",
+    "Your dashboards could not be loaded. The standard ones are shown, and changes are off until you reload the page.",
   "dashboard.cardBar": "{title} card",
   "dashboard.move": "Move {title}",
   "dashboard.size": "Size of {title}: {size}",

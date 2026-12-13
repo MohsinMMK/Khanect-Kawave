@@ -194,6 +194,32 @@ describe("DashboardPage", () => {
     ).toBeVisible()
   })
 
+  it("offers no changes when the saved dashboards cannot be read, so they are never saved over", async () => {
+    const calls = stubShop((url, init) =>
+      url.includes("/api/database-views") && init?.method !== "PUT"
+        ? json({ error: { code: "internal", message: "Down" } }, 500)
+        : undefined
+    )
+    renderDashboard()
+    expect(
+      await screen.findByText(
+        "Your dashboards could not be loaded. The standard ones are shown, and changes are off until you reload the page."
+      )
+    ).toBeVisible()
+    expect(
+      screen.getByRole("tab", { name: "Overview", selected: true })
+    ).toBeVisible()
+    for (const name of ["Edit cards", "Add card", "Add dashboard"])
+      expect(screen.queryByRole("button", { name })).toBeNull()
+    expect(
+      calls.some(
+        (call) =>
+          call.url.includes("/api/database-views") &&
+          call.init?.method === "PUT"
+      )
+    ).toBe(false)
+  })
+
   it("keeps books-only cards from staff", async () => {
     authState.role = "cashier"
     stubShop()
@@ -209,7 +235,7 @@ describe("DashboardPage", () => {
     stubShop()
     renderDashboard()
     const user = userEvent.setup()
-    await user.click(screen.getByRole("button", { name: "Edit cards" }))
+    await user.click(await screen.findByRole("button", { name: "Edit cards" }))
 
     expect(
       screen.getByRole("toolbar", { name: "Sales today card" })
@@ -249,7 +275,9 @@ describe("DashboardPage", () => {
     const calls = stubShop()
     renderDashboard()
     const user = userEvent.setup()
-    await user.click(screen.getByRole("button", { name: "Add dashboard" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Add dashboard" })
+    )
 
     expect(
       await screen.findByRole("tab", {

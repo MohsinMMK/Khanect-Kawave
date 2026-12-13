@@ -233,10 +233,9 @@ pub async fn clear(
 ) -> Result<Json<Value>, AppError> {
     user.require_capability(Capability::AgentsManage)?;
     let pool = user.tenant_pool(&state)?;
-    // An empty object or no body at all.
-    if let Ok(Json(value)) = &request
-        && value.as_object().is_none_or(|object| !object.is_empty())
-    {
+    // Only a readable empty object: a body that cannot be read must not
+    // clear every chat in the shop.
+    if !matches!(&request, Ok(Json(Value::Object(object))) if object.is_empty()) {
         return Err(unreadable());
     }
     let cleared = agents::clear_all(&pool, &user.id).await?;

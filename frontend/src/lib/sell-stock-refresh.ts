@@ -15,8 +15,9 @@ import type { SellVariant } from "./types"
  * older than `STALE.route` the whole list is read again as well, so a busy
  * till still picks up other tills' sales, price and sold-out changes at least
  * that often. When the update fails, the whole list is read again as after
- * any other posting. When two sales overlap, the earlier sale's answer is
- * not applied and the whole list is read again instead.
+ * any other posting. When two sales overlap, or a whole read is already on
+ * its way, the answer is not applied and the whole list is read again
+ * instead.
  */
 let latestPatch = 0
 
@@ -30,7 +31,14 @@ async function patchSellStock(
     // Another sale started while this answer was on its way. Its answer
     // covers only its own items, and this one may be older than it, so
     // neither can be trusted for the other's items: read the whole list.
-    if (patch !== latestPatch) {
+    // The same applies when a whole read is already on its way (a resumed
+    // order, the item-left check): it may have started before this sale and
+    // would land after the patch with the old units. Reading again replaces
+    // it with one that starts now.
+    if (
+      patch !== latestPatch ||
+      queryClient.isFetching({ queryKey: keys.sellVariants }) > 0
+    ) {
       await queryClient.invalidateQueries({ queryKey: keys.sellVariants })
       return
     }
