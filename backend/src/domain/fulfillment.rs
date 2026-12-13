@@ -1,7 +1,7 @@
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
 
 use crate::error::AppError;
 use crate::ids::new_id;
@@ -144,12 +144,20 @@ fn transition_allowed(mode: &str, from: &str, to: &str) -> bool {
 }
 
 async fn load_record(pool: &PgPool, id: &str) -> Result<FulfillmentRecordView, AppError> {
+    let mut conn = pool.acquire().await?;
+    load_record_with(&mut conn, id).await
+}
+
+async fn load_record_with(
+    conn: &mut PgConnection,
+    id: &str,
+) -> Result<FulfillmentRecordView, AppError> {
     let row = sqlx::query(
         "SELECT id,sale_document_id,mode,status,version,address_snapshot,notes,created_at,updated_at
          FROM fulfillment_records WHERE id=$1",
     )
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *conn)
     .await?
     .ok_or_else(|| AppError::not_found("Pickup or delivery not found."))?;
     let lines = sqlx::query(
@@ -160,7 +168,7 @@ async fn load_record(pool: &PgPool, id: &str) -> Result<FulfillmentRecordView, A
          WHERE fl.fulfillment_id=$1 ORDER BY dl.line_no",
     )
     .bind(id)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?
     .into_iter()
     .map(|line| {
@@ -181,7 +189,7 @@ async fn load_record(pool: &PgPool, id: &str) -> Result<FulfillmentRecordView, A
          FROM fulfillment_events WHERE fulfillment_id=$1 ORDER BY created_at,id",
     )
     .bind(id)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?
     .into_iter()
     .map(|event| {
@@ -250,9 +258,15 @@ async fn eligible_lines(
     sale_document_id: &str,
 ) -> Result<Vec<FulfillmentEligibleLine>, AppError> {
     let rows = sqlx::query(
-        "SELECT id,line_no,line_kind,quantity,device_id,variant_id,service_id,identity_snapshot
-         FROM document_lines WHERE document_id=$1 AND line_kind IN ('device','accessory','service')
-         ORDER BY line_no",
+        "SELECT dl.id,dl.line_no,dl.line_kind,dl.quantity,dl.device_id,dl.variant_id,
+                dl.service_id,dl.identity_snapshot,
+                (SELECT COALESCE(SUM(fl.quantity),0)
+                 FROM fulfillment_record_lines fl
+                 JOIN fulfillment_records f ON f.id=fl.fulfillment_id
+                 WHERE fl.document_line_id=dl.id AND f.status<>'cancelled') AS assigned
+         FROM document_lines dl
+         WHERE dl.document_id=$1 AND dl.line_kind IN ('device','accessory','service')
+         ORDER BY dl.line_no",
     )
     .bind(sale_document_id)
     .fetch_all(&mut **tx)
@@ -277,15 +291,7 @@ async fn eligible_lines(
             crate::domain::returns::line_options_key(identity_snapshot.as_ref()),
         )
         .await?;
-        let assigned: Decimal = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(fl.quantity),0)
-             FROM fulfillment_record_lines fl
-             JOIN fulfillment_records f ON f.id=fl.fulfillment_id
-             WHERE fl.document_line_id=$1 AND f.status<>'cancelled'",
-        )
-        .bind(&document_line_id)
-        .fetch_one(&mut **tx)
-        .await?;
+        let assigned: Decimal = row.try_get("assigned")?;
         let remaining = (sold - returned - assigned).max(Decimal::ZERO);
         result.push(FulfillmentEligibleLine {
             document_line_id,
@@ -309,13 +315,35 @@ async fn lock_sale(
     id: &str,
     allow_reversed: bool,
 ) -> Result<String, AppError> {
-    let row = sqlx::query(
-        "SELECT d.doc_type,d.status,
-                EXISTS(SELECT 1 FROM documents r
-                       WHERE r.originating_document_id=d.id
-                         AND r.doc_type='reversal' AND r.status='posted') AS has_reversal
-         FROM documents d WHERE d.id=$1 FOR UPDATE OF d",
-    )
+    sale_status(tx, id, allow_reversed, true).await
+}
+
+/// The sale's status for pickups and deliveries. Writers `lock` the sale row;
+/// the read-only workspace view reads it from its snapshot without a lock, so
+/// opening it never waits behind, or holds up, posting on that sale.
+async fn sale_status(
+    tx: &mut Transaction<'_, Postgres>,
+    id: &str,
+    allow_reversed: bool,
+    lock: bool,
+) -> Result<String, AppError> {
+    let row = if lock {
+        sqlx::query(
+            "SELECT d.doc_type,d.status,
+                    EXISTS(SELECT 1 FROM documents r
+                           WHERE r.originating_document_id=d.id
+                             AND r.doc_type='reversal' AND r.status='posted') AS has_reversal
+             FROM documents d WHERE d.id=$1 FOR UPDATE OF d",
+        )
+    } else {
+        sqlx::query(
+            "SELECT d.doc_type,d.status,
+                    EXISTS(SELECT 1 FROM documents r
+                           WHERE r.originating_document_id=d.id
+                             AND r.doc_type='reversal' AND r.status='posted') AS has_reversal
+             FROM documents d WHERE d.id=$1",
+        )
+    }
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?
@@ -409,8 +437,13 @@ pub async fn list_for_sale(
     pool: &PgPool,
     sale_document_id: &str,
 ) -> Result<FulfillmentWorkspaceView, AppError> {
+    // One read-only snapshot: the sale, its records and what is left to
+    // assign agree with each other, and no row is locked.
     let mut tx = pool.begin().await?;
-    let sale_status = lock_sale(&mut tx, sale_document_id, true).await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let sale_status = sale_status(&mut tx, sale_document_id, true, false).await?;
     let (delivery_enabled, immediate_services_enabled): (bool, bool) = sqlx::query_as(
         "SELECT capability_delivery,capability_immediate_services FROM shop_settings WHERE id=1",
     )
@@ -423,11 +456,11 @@ pub async fn list_for_sale(
     .fetch_all(&mut *tx)
     .await?;
     let lines = eligible_lines(&mut tx, sale_document_id).await?;
-    tx.commit().await?;
     let mut records = Vec::with_capacity(ids.len());
     for id in ids {
-        records.push(load_record(pool, &id).await?);
+        records.push(load_record_with(&mut tx, &id).await?);
     }
+    tx.commit().await?;
     Ok(FulfillmentWorkspaceView {
         sale_document_id: sale_document_id.to_string(),
         sale_status,

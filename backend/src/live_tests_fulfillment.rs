@@ -287,7 +287,22 @@ async fn posted_fulfillment_and_after_sales_are_versioned_capped_and_nonfinancia
     )
     .await
     .unwrap();
-    let workspace = list_for_sale(&pool, &sale.id).await.unwrap();
+    // PERF-2: opening the view reads one snapshot without locking the sale,
+    // so it answers while a posting holds the sale row.
+    let mut posting = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM documents WHERE id=$1 FOR UPDATE")
+        .bind(&sale.id)
+        .execute(&mut *posting)
+        .await
+        .unwrap();
+    let workspace = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        list_for_sale(&pool, &sale.id),
+    )
+    .await
+    .expect("the view waited behind the sale row lock")
+    .unwrap();
+    posting.rollback().await.unwrap();
     assert_eq!(workspace.sale_status, "posted");
     assert!(!workspace.delivery_enabled);
     assert_eq!(workspace.eligible_lines.len(), 3);
