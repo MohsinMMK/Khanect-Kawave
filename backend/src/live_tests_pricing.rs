@@ -299,6 +299,71 @@ async fn saved_pricing_is_resolved_enforced_and_snapshotted() {
         (&base["price"], &base["source_type"]),
         (&serde_json::json!("120.00"), &serde_json::json!("base"))
     );
+    // The variant query is its own SQL and prices every sale line.
+    let product = post(
+        "/api/products",
+        serde_json::json!({"name": "Price order case", "brand": "Acme"}),
+    )
+    .await;
+    let product_id = product["id"].as_str().expect("product id").to_string();
+    let case = json_body(
+        send(
+            router.clone(),
+            json_request(
+                Method::POST,
+                &format!("/api/products/{product_id}/variants"),
+                serde_json::json!({
+                    "sku": "PRICE-ORDER-CASE",
+                    "name": "Case",
+                    "tracking_mode": "quantity",
+                    "condition_default": "new"
+                }),
+                Some(&owner),
+                true,
+            ),
+        )
+        .await,
+    )
+    .await;
+    let case_id = case["id"].as_str().expect("variant id").to_string();
+    let case_prices = send(
+        router.clone(),
+        json_request(
+            Method::PUT,
+            &format!("/api/pricing/items/variant/{case_id}"),
+            serde_json::json!({
+                "base_selling_price": "30.00",
+                "group_prices": [
+                    {"price_group_id": price_group_id, "selling_price": "25.00"},
+                    {"price_group_id": trade_id, "selling_price": "20.00"}
+                ]
+            }),
+            Some(&owner),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(case_prices.status(), StatusCode::OK);
+    for (party, price, label) in [
+        (Some(trade_customer_id.as_str()), "20.00", "Wholesale"),
+        (None, "25.00", "Retail"),
+    ] {
+        let party = party
+            .map(|id| format!("party_id={id}&"))
+            .unwrap_or_default();
+        let variant_price = json_body(
+            get_authed(
+                router.clone(),
+                &format!("/api/pricing/resolve?{party}item_kind=variant&item_id={case_id}"),
+                &cashier,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(variant_price["price"], price);
+        assert_eq!(variant_price["source_label"], label);
+    }
+
     set_prices(None, serde_json::json!([])).await;
     let manual = resolve(Some(trade_customer_id)).await;
     assert_eq!(manual["price"], serde_json::Value::Null);
