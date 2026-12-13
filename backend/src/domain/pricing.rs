@@ -616,6 +616,46 @@ pub async fn resolve_price_pool(
     Ok(resolved)
 }
 
+/// The price groups a sale or order prices from: the customer's group (when
+/// the customer is active and its group and price group are active) and the
+/// shop's default price group. Read once per document, not once per line.
+pub struct PriceGroups {
+    party: Option<(String, String)>,
+    default: Option<(String, String)>,
+}
+
+pub async fn price_groups(
+    tx: &mut Transaction<'_, Postgres>,
+    party_id: Option<&str>,
+) -> Result<PriceGroups, AppError> {
+    let rows = sqlx::query(
+        "SELECT pg.id, pg.name, true AS is_party
+         FROM parties p
+         JOIN customer_groups cg ON cg.id = p.customer_group_id AND cg.is_active
+         JOIN price_groups pg ON pg.id = cg.price_group_id AND pg.is_active
+         WHERE p.id = $1 AND p.is_customer AND p.is_active
+         UNION ALL
+         (SELECT id, name, false AS is_party FROM price_groups
+          WHERE is_default AND is_active LIMIT 1)",
+    )
+    .bind(party_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut groups = PriceGroups {
+        party: None,
+        default: None,
+    };
+    for row in rows {
+        let group = (row.try_get("id")?, row.try_get("name")?);
+        if row.try_get("is_party")? {
+            groups.party = Some(group);
+        } else {
+            groups.default = Some(group);
+        }
+    }
+    Ok(groups)
+}
+
 pub async fn resolve_price(
     tx: &mut Transaction<'_, Postgres>,
     party_id: Option<&str>,
@@ -625,62 +665,70 @@ pub async fn resolve_price(
     if !matches!(item_kind, "variant" | "service") {
         return Err(AppError::validation("Choose an item, device or service."));
     }
-    let party_group = if let Some(party_id) = party_id {
-        sqlx::query(
-            "SELECT pg.id, pg.name
-             FROM parties p
-             JOIN customer_groups cg ON cg.id = p.customer_group_id AND cg.is_active
-             JOIN price_groups pg ON pg.id = cg.price_group_id AND pg.is_active
-             WHERE p.id = $1 AND p.is_customer AND p.is_active",
-        )
-        .bind(party_id)
-        .fetch_optional(&mut **tx)
-        .await?
-    } else {
-        None
-    };
-    if let Some(row) = party_group {
-        let group_id: String = row.try_get("id")?;
-        if let Some(price) = price_for_group(tx, &group_id, item_kind, item_id).await? {
-            return Ok(ResolvedPrice {
-                price: Some(money_string(price)),
-                source_type: "price_group".into(),
-                source_label: row.try_get("name")?,
-                price_group_id: Some(group_id),
-            });
-        }
-    }
-    if let Some(row) =
-        sqlx::query("SELECT id, name FROM price_groups WHERE is_default AND is_active LIMIT 1")
-            .fetch_optional(&mut **tx)
-            .await?
-    {
-        let group_id: String = row.try_get("id")?;
-        if let Some(price) = price_for_group(tx, &group_id, item_kind, item_id).await? {
-            return Ok(ResolvedPrice {
-                price: Some(money_string(price)),
-                source_type: "price_group".into(),
-                source_label: row.try_get("name")?,
-                price_group_id: Some(group_id),
-            });
-        }
-    }
-    let base: Option<Decimal> = match item_kind {
+    let groups = price_groups(tx, party_id).await?;
+    resolve_price_in(tx, &groups, item_kind, item_id).await
+}
+
+/// The item's price: the customer's price group, then the default price
+/// group, then the base selling price; otherwise a manual price is needed.
+/// One query for the item, against groups read once with [`price_groups`].
+pub async fn resolve_price_in(
+    tx: &mut Transaction<'_, Postgres>,
+    groups: &PriceGroups,
+    item_kind: &str,
+    item_id: &str,
+) -> Result<ResolvedPrice, AppError> {
+    let party_group = groups.party.as_ref().map(|(id, _)| id.as_str());
+    let default_group = groups.default.as_ref().map(|(id, _)| id.as_str());
+    let row = match item_kind {
         "variant" => {
-            sqlx::query_scalar("SELECT base_selling_price FROM variants WHERE id = $1")
-                .bind(item_id)
-                .fetch_one(&mut **tx)
-                .await?
+            sqlx::query(
+                "SELECT v.base_selling_price AS base,
+                        (SELECT selling_price FROM price_group_prices
+                         WHERE price_group_id = $2 AND variant_id = v.id) AS party_price,
+                        (SELECT selling_price FROM price_group_prices
+                         WHERE price_group_id = $3 AND variant_id = v.id) AS default_price
+                 FROM variants v WHERE v.id = $1",
+            )
+            .bind(item_id)
+            .bind(party_group)
+            .bind(default_group)
+            .fetch_one(&mut **tx)
+            .await?
         }
         "service" => {
-            sqlx::query_scalar("SELECT base_selling_price FROM services WHERE id = $1")
-                .bind(item_id)
-                .fetch_one(&mut **tx)
-                .await?
+            sqlx::query(
+                "SELECT s.base_selling_price AS base,
+                        (SELECT selling_price FROM price_group_prices
+                         WHERE price_group_id = $2 AND service_id = s.id) AS party_price,
+                        (SELECT selling_price FROM price_group_prices
+                         WHERE price_group_id = $3 AND service_id = s.id) AS default_price
+                 FROM services s WHERE s.id = $1",
+            )
+            .bind(item_id)
+            .bind(party_group)
+            .bind(default_group)
+            .fetch_one(&mut **tx)
+            .await?
         }
-        _ => unreachable!(),
+        _ => return Err(AppError::validation("Choose an item, device or service.")),
     };
-    if let Some(price) = base {
+    for (column, group) in [
+        ("party_price", &groups.party),
+        ("default_price", &groups.default),
+    ] {
+        if let (Some(price), Some((group_id, group_name))) =
+            (row.try_get::<Option<Decimal>, _>(column)?, group)
+        {
+            return Ok(ResolvedPrice {
+                price: Some(money_string(price)),
+                source_type: "price_group".into(),
+                source_label: group_name.clone(),
+                price_group_id: Some(group_id.clone()),
+            });
+        }
+    }
+    if let Some(price) = row.try_get::<Option<Decimal>, _>("base")? {
         return Ok(ResolvedPrice {
             price: Some(money_string(price)),
             source_type: "base".into(),
@@ -715,25 +763,6 @@ pub fn snapshot_for_price(resolved: &ResolvedPrice, final_price: Decimal) -> Pri
         line_discount_amount: None,
         line_discount_percent: None,
     }
-}
-
-async fn price_for_group(
-    tx: &mut Transaction<'_, Postgres>,
-    group_id: &str,
-    item_kind: &str,
-    item_id: &str,
-) -> Result<Option<Decimal>, AppError> {
-    Ok(sqlx::query_scalar(
-        "SELECT selling_price FROM price_group_prices
-         WHERE price_group_id = $1
-           AND (($2 = 'variant' AND variant_id = $3)
-             OR ($2 = 'service' AND service_id = $3))",
-    )
-    .bind(group_id)
-    .bind(item_kind)
-    .bind(item_id)
-    .fetch_optional(&mut **tx)
-    .await?)
 }
 
 async fn validate_price_group(pool: &PgPool, id: Option<&str>) -> Result<(), AppError> {

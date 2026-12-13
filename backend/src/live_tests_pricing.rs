@@ -200,6 +200,115 @@ async fn saved_pricing_is_resolved_enforced_and_snapshotted() {
     assert_eq!(resolved["source_type"], "price_group");
     assert_eq!(resolved["source_label"], "Retail");
 
+    // PERF-3: price groups are read once per document and each item in one
+    // query; the order stays customer's group, default group, base, manual.
+    let post = |path: &'static str, body: serde_json::Value| {
+        let router = router.clone();
+        let owner = &owner;
+        async move {
+            json_body(
+                send(
+                    router,
+                    json_request(Method::POST, path, body, Some(owner), true),
+                )
+                .await,
+            )
+            .await
+        }
+    };
+    let set_prices = |base: Option<&'static str>, groups: serde_json::Value| {
+        let router = router.clone();
+        let owner = &owner;
+        let path = format!("/api/pricing/items/service/{service_id}");
+        async move {
+            let response = send(
+                router,
+                json_request(
+                    Method::PUT,
+                    &path,
+                    serde_json::json!({"base_selling_price": base, "group_prices": groups}),
+                    Some(owner),
+                    true,
+                ),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+    };
+    let resolve = |party: Option<String>| {
+        let router = router.clone();
+        let cashier = &cashier;
+        let party = party
+            .map(|id| format!("party_id={id}&"))
+            .unwrap_or_default();
+        let path = format!("/api/pricing/resolve?{party}item_kind=service&item_id={service_id}");
+        async move { json_body(get_authed(router, &path, cashier).await).await }
+    };
+    let trade = post(
+        "/api/pricing/groups",
+        serde_json::json!({"name": "Wholesale", "is_default": false, "is_active": true}),
+    )
+    .await;
+    let trade_id = trade["id"].as_str().expect("trade group id").to_string();
+    let trade_terms = post(
+        "/api/customer-groups",
+        serde_json::json!({
+            "name": "Wholesale terms",
+            "price_group_id": trade_id,
+            "payment_terms_days": 30,
+            "credit_limit": "500.00",
+            "is_active": true
+        }),
+    )
+    .await;
+    let trade_customer = post(
+        "/api/parties",
+        serde_json::json!({
+            "display_name": "Wholesale customer",
+            "is_customer": true,
+            "is_supplier": false,
+            "customer_group_id": trade_terms["id"]
+        }),
+    )
+    .await;
+    let trade_customer_id = trade_customer["id"]
+        .as_str()
+        .expect("trade customer")
+        .to_string();
+    set_prices(
+        Some("120.00"),
+        serde_json::json!([
+            {"price_group_id": price_group_id, "selling_price": "90.00"},
+            {"price_group_id": trade_id, "selling_price": "80.00"}
+        ]),
+    )
+    .await;
+    let by_party = resolve(Some(trade_customer_id.clone())).await;
+    assert_eq!(
+        (&by_party["price"], &by_party["source_label"]),
+        (&serde_json::json!("80.00"), &serde_json::json!("Wholesale"))
+    );
+    let walk_in = resolve(None).await;
+    assert_eq!(
+        (&walk_in["price"], &walk_in["source_label"]),
+        (&serde_json::json!("90.00"), &serde_json::json!("Retail"))
+    );
+    set_prices(Some("120.00"), serde_json::json!([])).await;
+    let base = resolve(Some(trade_customer_id.clone())).await;
+    assert_eq!(
+        (&base["price"], &base["source_type"]),
+        (&serde_json::json!("120.00"), &serde_json::json!("base"))
+    );
+    set_prices(None, serde_json::json!([])).await;
+    let manual = resolve(Some(trade_customer_id)).await;
+    assert_eq!(manual["price"], serde_json::Value::Null);
+    assert_eq!(manual["source_type"], "manual");
+    set_prices(
+        Some("120.00"),
+        serde_json::json!([{"price_group_id": price_group_id, "selling_price": "90.00"}]),
+    )
+    .await;
+
     let before_forbidden: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM documents")
         .fetch_one(&pool)
         .await
