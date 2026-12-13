@@ -207,6 +207,15 @@ describe("RolesSection", () => {
       screen.getAllByRole("checkbox", { name: /^Cashier: / })
     ).toHaveLength(1)
     await user.click(screen.getByRole("checkbox", { name: /^Cashier: / }))
+    // A tick is a draft: nothing is sent until the owner's password is given.
+    expect(calls.find((call) => call.method === "PUT")).toBeUndefined()
+    const save = screen.getByRole("button", { name: "Save 1 change" })
+    expect(save).toBeDisabled()
+    await user.type(
+      screen.getByLabelText("Your current password"),
+      "owner-password"
+    )
+    await user.click(save)
     await waitFor(() =>
       expect(calls.find((call) => call.method === "PUT")).toBeDefined()
     )
@@ -217,7 +226,49 @@ describe("RolesSection", () => {
         cashier: { party_write: true },
       },
       expected_version: 7,
+      current_password: "owner-password",
     })
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Save 1 change" })).toBeNull()
+    )
+    expect(screen.getByRole("checkbox", { name: /^Cashier: / })).toBeChecked()
+  })
+
+  it("keeps the draft and says so when the password is wrong", async () => {
+    const matrix = {
+      jobs: [
+        {
+          job: "cashier",
+          label: "Cashier",
+          base_role: "cashier",
+          member_count: 2,
+          custom: false,
+        },
+      ],
+      capabilities: ["party_write"],
+      grants: { cashier: { party_write: false } },
+      version: 7,
+    }
+    stub((url, method) => {
+      if (url.endsWith("/api/business/job-permissions"))
+        return method === "PUT"
+          ? json({ error: { code: "unauthenticated", message: "No" } }, 401)
+          : json(matrix)
+      return json({}, 404)
+    })
+    const user = renderPage(<RolesSection />)
+    await user.click(
+      await screen.findByRole("checkbox", { name: /^Cashier: / })
+    )
+    await user.type(screen.getByLabelText("Your current password"), "wrong")
+    await user.click(screen.getByRole("button", { name: "Save 1 change" }))
+    expect(
+      await screen.findByText(
+        "Your current password is not right. Check it and try again."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByRole("checkbox", { name: /^Cashier: / })).toBeChecked()
+    expect(screen.getByLabelText("Your current password")).toHaveValue("")
   })
 })
 

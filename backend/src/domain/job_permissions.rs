@@ -15,7 +15,8 @@ use sqlx::PgPool;
 
 use crate::auth::capabilities::{Capability, PermissionOverride};
 use crate::auth::job::Job;
-use crate::domain::staff_permissions::all_job_grants;
+use crate::domain::business_access::{ManagedActor, StepUp, lock_actor};
+use crate::domain::staff_permissions::{all_job_grants, recheck_legacy_owner_tx};
 use crate::error::AppError;
 use crate::ids::new_id;
 
@@ -64,12 +65,35 @@ pub struct JobPermissions {
 pub struct JobPermissionsWrite {
     pub grants: BTreeMap<String, BTreeMap<String, bool>>,
     pub expected_version: i32,
+    #[serde(default)]
+    pub current_password: String,
+    /// Managed businesses only: Google step-up for an owner without a password.
+    #[serde(default)]
+    pub google_confirmation: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JobPermissionsReset {
     pub expected_version: i32,
+    #[serde(default)]
+    pub current_password: String,
+    #[serde(default)]
+    pub google_confirmation: Option<String>,
+}
+
+/// The owner changing the defaults, with the password step-up already
+/// proved (before any transaction): a job default changes what everyone in
+/// that job may do, so it needs the same step-up as changing one person.
+pub(crate) enum Authority {
+    Managed {
+        actor: Box<ManagedActor>,
+        proof: StepUp,
+    },
+    Legacy {
+        actor_id: String,
+        stored_hash: String,
+    },
 }
 
 fn label(job: Job) -> &'static str {
@@ -202,6 +226,7 @@ fn wanted_rows(
 async fn replace(
     pool: &PgPool,
     actor: &str,
+    authority: &Authority,
     expected_version: i32,
     wanted: impl FnOnce(
         &BTreeMap<Job, Vec<PermissionOverride>>,
@@ -209,6 +234,17 @@ async fn replace(
     action: &str,
 ) -> Result<JobPermissions, AppError> {
     let mut tx = pool.begin().await?;
+    // The step-up's lock order first (credential locks, business row, the
+    // owner's live session), then the defaults' own lock.
+    match authority {
+        Authority::Managed { actor, proof } => {
+            lock_actor(&mut tx, actor, &[], true, Some(proof)).await?;
+        }
+        Authority::Legacy {
+            actor_id,
+            stored_hash,
+        } => recheck_legacy_owner_tx(&mut tx, actor_id, stored_hash).await?,
+    }
     super::business_lock::lock_business_key(&mut tx, "job-permissions").await?;
     let current_version = version(&mut *tx).await?;
     let mut current = all_job_grants(&mut *tx).await?;
@@ -292,14 +328,16 @@ async fn replace(
     read(pool).await
 }
 
-pub async fn update(
+pub(crate) async fn update(
     pool: &PgPool,
     actor: &str,
+    authority: &Authority,
     write: JobPermissionsWrite,
 ) -> Result<JobPermissions, AppError> {
     replace(
         pool,
         actor,
+        authority,
         write.expected_version,
         |current| wanted_rows(&write.grants, current),
         "job_permissions.update",
@@ -307,14 +345,16 @@ pub async fn update(
     .await
 }
 
-pub async fn reset(
+pub(crate) async fn reset(
     pool: &PgPool,
     actor: &str,
+    authority: &Authority,
     write: JobPermissionsReset,
 ) -> Result<JobPermissions, AppError> {
     replace(
         pool,
         actor,
+        authority,
         write.expected_version,
         |_| Ok(BTreeMap::new()),
         "job_permissions.reset",

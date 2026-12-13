@@ -502,6 +502,60 @@ pub async fn replace_console_tx(
     .await
 }
 
+/// Legacy business step-up: the owner's current password, verified before
+/// any transaction opens. Returns the hash it was checked against, which
+/// `recheck_legacy_owner_tx` confirms is unchanged under the auth lock.
+pub(crate) async fn prove_legacy_owner(
+    pool: &PgPool,
+    actor_id: &str,
+    password: String,
+) -> Result<String, AppError> {
+    if password.is_empty() || password.len() > 2048 {
+        return Err(AppError::unauthenticated());
+    }
+    let stored_hash: Option<String> =
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1 AND is_active")
+            .bind(actor_id)
+            .fetch_optional(pool)
+            .await?;
+    let Some(stored_hash) = stored_hash else {
+        return Err(AppError::unauthenticated());
+    };
+    if !crate::auth::credentials::verify_reentry_bounded(
+        pool,
+        &format!("user:{actor_id}"),
+        password,
+        stored_hash.clone(),
+    )
+    .await?
+    {
+        return Err(AppError::unauthenticated());
+    }
+    Ok(stored_hash)
+}
+
+/// Inside the change's transaction: takes the owner's auth lock and checks
+/// they are still the active owner with the password that was proved.
+pub(crate) async fn recheck_legacy_owner_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    stored_hash: &str,
+) -> Result<(), AppError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(format!("user-auth:{actor_id}"))
+        .execute(&mut **tx)
+        .await?;
+    let live: Option<(String, String, bool)> =
+        sqlx::query_as("SELECT password_hash, role, is_active FROM users WHERE id = $1 FOR SHARE")
+            .bind(actor_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    match live {
+        Some((hash, role, true)) if hash == stored_hash && role == Role::Owner.as_str() => Ok(()),
+        _ => Err(AppError::unauthenticated()),
+    }
+}
+
 /// Legacy business: the owner, current password verified before the
 /// transaction and rechecked unchanged under the owner's auth lock.
 pub async fn replace_legacy(
@@ -517,42 +571,9 @@ pub async fn replace_legacy(
         return Err(AppError::not_found("Staff member not found."));
     }
     let requested = parse_request(&request.overrides)?;
-    let password = request.current_password;
-    if password.is_empty() || password.len() > 2048 {
-        return Err(AppError::unauthenticated());
-    }
-    let stored_hash: Option<String> =
-        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1 AND is_active")
-            .bind(&actor.id)
-            .fetch_optional(pool)
-            .await?;
-    let Some(stored_hash) = stored_hash else {
-        return Err(AppError::unauthenticated());
-    };
-    if !crate::auth::credentials::verify_reentry_bounded(
-        pool,
-        &format!("user:{}", actor.id),
-        password,
-        stored_hash.clone(),
-    )
-    .await?
-    {
-        return Err(AppError::unauthenticated());
-    }
+    let stored_hash = prove_legacy_owner(pool, &actor.id, request.current_password).await?;
     let mut tx = pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
-        .bind(format!("user-auth:{}", actor.id))
-        .execute(&mut *tx)
-        .await?;
-    let live: Option<(String, String, bool)> =
-        sqlx::query_as("SELECT password_hash, role, is_active FROM users WHERE id = $1 FOR SHARE")
-            .bind(&actor.id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    match live {
-        Some((hash, role, true)) if hash == stored_hash && role == Role::Owner.as_str() => {}
-        _ => return Err(AppError::unauthenticated()),
-    }
+    recheck_legacy_owner_tx(&mut tx, &actor.id, &stored_hash).await?;
     let view = replace_locked(
         &mut tx,
         &actor.id,

@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useRef, useState } from "react"
+import { useId, useState, type FormEvent } from "react"
+
+import { AccountPasswordInput } from "@/components/account-fields"
 
 import { SettingsGroup } from "@/components/settings-rows"
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -14,6 +15,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import {
   Table,
   TableBody,
@@ -24,6 +26,7 @@ import {
 } from "@/components/ui/table"
 import { SectionTitle } from "@/components/workspace-heading"
 import { useAuth } from "@/lib/auth"
+import { stepUpBody } from "@/lib/google-sign-in"
 import { ApiRequestError } from "@/lib/http"
 import { useT } from "@/lib/i18n/i18n"
 import {
@@ -44,6 +47,7 @@ import {
 import { errorMessage } from "./settings-model"
 import { SettingsDataGate } from "./settings-states"
 import { settingsDataRetry } from "./settings-states-model"
+import { stepUpFailure } from "./step-up"
 
 /** A capability's words: the app's own for a known one, else its key. */
 function useCapabilityWords() {
@@ -82,8 +86,11 @@ const PER_PERSON_ONLY: ReadonlySet<string> = new Set([
  * Settings › Roles & permissions: what each job may do, as one matrix the
  * owner ticks, read from and saved to the server (BE-B job permissions).
  * The owner's own column never changes; Reset puts every job back to the
- * app's defaults. Each tick saves at once with the version read, and a
- * change made elsewhere meanwhile reloads the matrix and says so.
+ * app's defaults. A job default changes what everyone in that job may do,
+ * so, like a change for one person, it needs the owner's current password:
+ * ticks gather as a draft that is saved together with the password, and
+ * Reset asks for it too. A change made elsewhere meanwhile reloads the
+ * matrix and keeps the draft on top of it.
  */
 export function RolesSection() {
   const t = useT()
@@ -91,9 +98,19 @@ export function RolesSection() {
   const queryClient = useQueryClient()
   const words = useCapabilityWords()
   const [confirmReset, setConfirmReset] = useState(false)
-  const canEdit =
-    user?.role === "owner" ||
-    Boolean(user?.capabilities?.includes("member_manage"))
+  const formId = useId()
+  // The server lets only the owner change job defaults.
+  const canEdit = user?.role === "owner"
+  // Ticked cells not saved yet, by `cellKey`.
+  const [draft, setDraft] = useState<ReadonlyMap<string, boolean>>(
+    () => new Map()
+  )
+  const [password, setPassword] = useState("")
+  const [passwordVisible, setPasswordVisible] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const [resetPassword, setResetPassword] = useState("")
+  const [resetFailure, setResetFailure] = useState<string | null>(null)
+  const [resetVisible, setResetVisible] = useState(false)
   const matrix = useQuery({
     queryKey: SETTINGS_DATA_KEYS.jobPermissions,
     queryFn: fetchJobPermissions,
@@ -104,68 +121,81 @@ export function RolesSection() {
     queryClient.setQueryData(SETTINGS_DATA_KEYS.jobPermissions, next)
   }
 
-  async function onWriteError(error: unknown) {
+  /** A refusal in plain words; a change made elsewhere reloads the matrix. */
+  async function writeFailure(error: unknown): Promise<string> {
     if (error instanceof ApiRequestError && error.status === 409) {
-      toast.error(t("settings.states.changedElsewhere"))
       await matrix.refetch()
-      return
+      return t("settings.states.changedElsewhere")
     }
-    toast.error(errorMessage(error))
+    return errorMessage(stepUpFailure(error, false, t))
   }
 
-  const reset = useMutation({
-    mutationFn: () =>
-      resetJobPermissions({ expected_version: matrix.data!.version }),
+  const save = useMutation({
+    mutationFn: (proof: string) => {
+      const latest = matrix.data!
+      const grants: Record<string, Record<string, boolean>> = {}
+      for (const [job, values] of Object.entries(latest.grants))
+        grants[job] = { ...values }
+      for (const [cell, allowed] of draft) {
+        const [job, capability] = cell.split(":")
+        grants[job] = { ...grants[job], [capability]: allowed }
+      }
+      return saveJobPermissions({
+        grants,
+        expected_version: latest.version,
+        ...stepUpBody(proof),
+      })
+    },
     onSuccess: (next) => {
       settle(next)
-      setConfirmReset(false)
-      toast.success(t("settings.roles.resetDone"))
+      setDraft(new Map())
+      setFailure(null)
+      toast.success(t("settings.states.saved"))
     },
-    onError: async (error) => {
-      setConfirmReset(false)
-      await onWriteError(error)
+    onError: async (error) => setFailure(await writeFailure(error)),
+    onSettled: () => {
+      setPassword("")
+      setPasswordVisible(false)
     },
   })
-  // Ticks save at once, one after another: each reads the latest version, so
-  // a quick second tick never overwrites the first. Only the ticked cell
-  // waits; it shows the value being saved meanwhile.
-  const [savingCells, setSavingCells] = useState<ReadonlyMap<string, boolean>>(
-    () => new Map()
-  )
-  const queue = useRef<Promise<void>>(Promise.resolve())
-  const busy = savingCells.size > 0 || reset.isPending
+
+  const reset = useMutation({
+    mutationFn: (proof: string) =>
+      resetJobPermissions({
+        expected_version: matrix.data!.version,
+        ...stepUpBody(proof),
+      }),
+    onSuccess: (next) => {
+      settle(next)
+      setDraft(new Map())
+      setConfirmReset(false)
+      setResetFailure(null)
+      toast.success(t("settings.roles.resetDone"))
+    },
+    onError: async (error) => setResetFailure(await writeFailure(error)),
+    onSettled: () => {
+      setResetPassword("")
+      setResetVisible(false)
+    },
+  })
+  const busy = save.isPending || reset.isPending
 
   function toggle(job: string, capability: string, allowed: boolean) {
     const cell = cellKey(job, capability)
-    setSavingCells((current) => new Map(current).set(cell, allowed))
-    // A failed step never stops the queue, so no later tick waits forever.
-    queue.current = queue.current
-      .catch(() => undefined)
-      .then(async () => {
-        const latest = queryClient.getQueryData<JobPermissions>(
-          SETTINGS_DATA_KEYS.jobPermissions
-        )
-        try {
-          if (!latest) return
-          const next = await saveJobPermissions({
-            grants: {
-              ...latest.grants,
-              [job]: { ...latest.grants[job], [capability]: allowed },
-            },
-            expected_version: latest.version,
-          })
-          settle(next)
-          toast.success(t("settings.states.saved"))
-        } catch (error) {
-          await onWriteError(error)
-        } finally {
-          setSavingCells((current) => {
-            const rest = new Map(current)
-            rest.delete(cell)
-            return rest
-          })
-        }
-      })
+    const saved = Boolean(matrix.data?.grants[job]?.[capability])
+    setFailure(null)
+    setDraft((current) => {
+      const next = new Map(current)
+      if (allowed === saved) next.delete(cell)
+      else next.set(cell, allowed)
+      return next
+    })
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (busy || draft.size === 0 || password === "") return
+    save.mutate(password)
   }
 
   const data = matrix.data
@@ -249,7 +279,7 @@ export function RolesSection() {
                           </TableCell>
                           {data.jobs.map((job) => {
                             const owner = job.base_role === "owner"
-                            const saving = savingCells.get(
+                            const drafted = draft.get(
                               cellKey(job.job, capability)
                             )
                             return (
@@ -258,17 +288,12 @@ export function RolesSection() {
                                   className="mx-auto"
                                   checked={
                                     owner ||
-                                    (saving ??
+                                    (drafted ??
                                       Boolean(
                                         data.grants[job.job]?.[capability]
                                       ))
                                   }
-                                  disabled={
-                                    !canEdit ||
-                                    owner ||
-                                    saving !== undefined ||
-                                    reset.isPending
-                                  }
+                                  disabled={!canEdit || owner || busy}
                                   aria-label={t("settings.roles.cell", {
                                     job: job.label,
                                     capability: label,
@@ -289,11 +314,65 @@ export function RolesSection() {
             </div>
           </SettingsGroup>
         ) : null}
+        {canEdit && draft.size > 0 ? (
+          <form
+            id={formId}
+            onSubmit={submit}
+            className="flex flex-col gap-3 sm:flex-row sm:items-end"
+            aria-label={t("settings.roles.saveTitle")}
+          >
+            <Field className="sm:max-w-80">
+              <FieldLabel htmlFor={`${formId}-password`}>
+                {t("settings.team.change.currentPassword")}
+              </FieldLabel>
+              <AccountPasswordInput
+                id={`${formId}-password`}
+                autoComplete="current-password"
+                required
+                maxLength={256}
+                value={password}
+                disabled={busy}
+                visible={passwordVisible}
+                onVisibilityChange={setPasswordVisible}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+              {failure ? <FieldError>{failure}</FieldError> : null}
+            </Field>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  setDraft(new Map())
+                  setFailure(null)
+                  setPassword("")
+                }}
+              >
+                {t("settings.roles.discard")}
+              </Button>
+              <Button
+                type="submit"
+                disabled={busy || password === ""}
+                aria-busy={save.isPending || undefined}
+              >
+                {draft.size === 1
+                  ? t("settings.roles.saveOne")
+                  : t("settings.roles.saveMany", {
+                      count: String(draft.size),
+                    })}
+              </Button>
+            </div>
+          </form>
+        ) : null}
       </SettingsDataGate>
       <AlertDialog
         open={confirmReset}
         onOpenChange={(open) => {
-          if (!open && !reset.isPending) setConfirmReset(false)
+          if (open || reset.isPending) return
+          setConfirmReset(false)
+          setResetPassword("")
+          setResetFailure(null)
         }}
       >
         <AlertDialogContent>
@@ -305,16 +384,44 @@ export function RolesSection() {
               {t("settings.roles.resetDescription")}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <form
+            id={`${formId}-reset`}
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!reset.isPending && resetPassword !== "")
+                reset.mutate(resetPassword)
+            }}
+          >
+            <Field>
+              <FieldLabel htmlFor={`${formId}-reset-password`}>
+                {t("settings.team.change.currentPassword")}
+              </FieldLabel>
+              <AccountPasswordInput
+                id={`${formId}-reset-password`}
+                autoComplete="current-password"
+                required
+                maxLength={256}
+                value={resetPassword}
+                disabled={reset.isPending}
+                visible={resetVisible}
+                onVisibilityChange={setResetVisible}
+                onChange={(event) => setResetPassword(event.target.value)}
+              />
+              {resetFailure ? <FieldError>{resetFailure}</FieldError> : null}
+            </Field>
+          </form>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={reset.isPending}>
               {t("settings.roles.keep")}
             </AlertDialogCancel>
-            <AlertDialogAction
-              disabled={reset.isPending}
-              onClick={() => reset.mutate()}
+            <Button
+              type="submit"
+              form={`${formId}-reset`}
+              disabled={reset.isPending || resetPassword === ""}
+              aria-busy={reset.isPending || undefined}
             >
               {t("settings.roles.reset")}
-            </AlertDialogAction>
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

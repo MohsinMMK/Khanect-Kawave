@@ -651,6 +651,30 @@ async fn managed_admin_adjusts_member_permissions_role_change_clears_and_profile
     assert_eq!(status, StatusCode::OK);
     assert!(capabilities(&me).contains(&"price_override".into()));
 
+    // A job default needs the same step-up: the admin's own password.
+    let job = json!({"grants":{"waiter":{"sale_return":true}},"expected_version":1});
+    let (status, _) = call(
+        &router,
+        Method::PUT,
+        "/api/business/job-permissions",
+        job.clone(),
+        &admin.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let mut stepped = job;
+    stepped["current_password"] = json!(STAFF_PASSWORD);
+    let (status, body) = call(
+        &router,
+        Method::PUT,
+        "/api/business/job-permissions",
+        stepped,
+        &admin.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["version"], 2);
+
     // A role change clears adjustments and bumps the version atomically.
     let (status, body) = call(
         &router,

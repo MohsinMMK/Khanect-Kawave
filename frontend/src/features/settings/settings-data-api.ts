@@ -1,4 +1,5 @@
 import { restoreParty } from "@/lib/api"
+import type { StepUpBody } from "@/lib/google-sign-in"
 import { apiRequest } from "@/lib/http"
 
 /*
@@ -45,16 +46,20 @@ export function fetchJobPermissions() {
   return apiRequest<JobPermissions>("GET", "/api/business/job-permissions")
 }
 
-export function saveJobPermissions(body: {
-  grants: Record<string, Record<string, boolean>>
-  expected_version: number
-}) {
+export function saveJobPermissions(
+  body: {
+    grants: Record<string, Record<string, boolean>>
+    expected_version: number
+  } & StepUpBody
+) {
   return apiRequest<JobPermissions>("PUT", "/api/business/job-permissions", {
     body,
   })
 }
 
-export function resetJobPermissions(body: { expected_version: number }) {
+export function resetJobPermissions(
+  body: { expected_version: number } & StepUpBody
+) {
   return apiRequest<JobPermissions>(
     "POST",
     "/api/business/job-permissions/reset",

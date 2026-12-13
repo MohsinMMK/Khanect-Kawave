@@ -8,14 +8,17 @@ use serde::Deserialize;
 use super::custom_properties;
 use crate::AppState;
 use crate::auth::extract::{AuthUser, Role};
+use crate::domain::business_access::{ManagedActor, step_up};
 use crate::domain::job_permissions::{
-    self, JobPermissions, JobPermissionsReset, JobPermissionsWrite,
+    self, Authority, JobPermissions, JobPermissionsReset, JobPermissionsWrite,
 };
 use crate::domain::notification_preferences::{self, Preferences, PreferencesWrite};
 use crate::domain::settings_data::{
     ActivityFilter, ActivityLog, ImportHistory, Trash, activity_log, import_history, trash,
 };
+use crate::domain::staff_permissions::prove_legacy_owner;
 use crate::error::AppError;
+use crate::tenancy::TenantSelection;
 
 /// Settings data routes (lane BE-B, 12 Dec 2026): activity log, import
 /// history, trash, custom field usage and restore.
@@ -70,7 +73,38 @@ pub async fn job_permissions_read(
     Ok(Json(job_permissions::read(&pool).await?))
 }
 
-/// `PUT /api/business/job-permissions` (owner).
+/// The owner's password step-up for a job-default change, proved before
+/// any transaction opens: the current password, or in a managed business a
+/// Google confirmation (platform spec, staff permissions).
+async fn job_authority(
+    user: &AuthUser,
+    pool: &sqlx::PgPool,
+    password: &str,
+    google_confirmation: Option<&str>,
+) -> Result<Authority, AppError> {
+    match &user.tenant {
+        TenantSelection::Managed(_) => {
+            let actor = ManagedActor::from_user(user)?;
+            let proof = step_up(
+                &actor.control,
+                &actor.meta.identity_id,
+                password,
+                google_confirmation,
+            )
+            .await?;
+            Ok(Authority::Managed {
+                actor: Box::new(actor),
+                proof,
+            })
+        }
+        TenantSelection::Legacy => Ok(Authority::Legacy {
+            actor_id: user.id.clone(),
+            stored_hash: prove_legacy_owner(pool, &user.id, password.to_string()).await?,
+        }),
+    }
+}
+
+/// `PUT /api/business/job-permissions` (owner, password step-up).
 pub async fn job_permissions_update(
     State(state): State<AppState>,
     user: AuthUser,
@@ -78,12 +112,20 @@ pub async fn job_permissions_update(
 ) -> Result<Json<JobPermissions>, AppError> {
     owner(&user)?;
     let pool = user.tenant_pool(&state)?;
+    let write = json_body(request)?;
+    let authority = job_authority(
+        &user,
+        &pool,
+        &write.current_password,
+        write.google_confirmation.as_deref(),
+    )
+    .await?;
     Ok(Json(
-        job_permissions::update(&pool, &user.id, json_body(request)?).await?,
+        job_permissions::update(&pool, &user.id, &authority, write).await?,
     ))
 }
 
-/// `POST /api/business/job-permissions/reset` (owner).
+/// `POST /api/business/job-permissions/reset` (owner, password step-up).
 pub async fn job_permissions_reset(
     State(state): State<AppState>,
     user: AuthUser,
@@ -91,8 +133,16 @@ pub async fn job_permissions_reset(
 ) -> Result<Json<JobPermissions>, AppError> {
     owner(&user)?;
     let pool = user.tenant_pool(&state)?;
+    let write = json_body(request)?;
+    let authority = job_authority(
+        &user,
+        &pool,
+        &write.current_password,
+        write.google_confirmation.as_deref(),
+    )
+    .await?;
     Ok(Json(
-        job_permissions::reset(&pool, &user.id, json_body(request)?).await?,
+        job_permissions::reset(&pool, &user.id, &authority, write).await?,
     ))
 }
 

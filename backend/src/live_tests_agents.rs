@@ -644,7 +644,7 @@ async fn job_defaults_apply_where_a_person_has_no_adjustment_of_their_own() {
         &router,
         Method::PUT,
         "/api/business/job-permissions",
-        json!({"grants": {"cashier": {"price_override": true}}, "expected_version": 1}),
+        json!({"grants": {"cashier": {"price_override": true}}, "expected_version": 1, "current_password": OWNER_PASSWORD}),
         &owner,
     )
     .await;
@@ -655,12 +655,52 @@ async fn job_defaults_apply_where_a_person_has_no_adjustment_of_their_own() {
         "{refused}"
     );
 
+    // A job default changes everyone in the job, so changing or resetting
+    // it needs the owner's password, like a change for one person.
+    for body in [
+        json!({"grants": {"cashier": {"party_write": false}}, "expected_version": 1}),
+        json!({"grants": {"cashier": {"party_write": false}}, "expected_version": 1, "current_password": ""}),
+        json!({"grants": {"cashier": {"party_write": false}}, "expected_version": 1, "current_password": "not the owner password"}),
+    ] {
+        let reset =
+            json!({"expected_version": 1, "current_password": body.get("current_password")});
+        let reset = if body.get("current_password").is_none() {
+            json!({"expected_version": 1})
+        } else {
+            reset
+        };
+        assert_eq!(
+            call(
+                &router,
+                Method::PUT,
+                "/api/business/job-permissions",
+                body,
+                &owner
+            )
+            .await
+            .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            call(
+                &router,
+                Method::POST,
+                "/api/business/job-permissions/reset",
+                reset,
+                &owner
+            )
+            .await
+            .0,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
     // Cashiers now start without customer changes or returns.
     let (status, changed) = call(
         &router,
         Method::PUT,
         "/api/business/job-permissions",
-        json!({"grants": {"cashier": {"party_write": false, "sale_return": false}}, "expected_version": 1}),
+        json!({"grants": {"cashier": {"party_write": false, "sale_return": false}}, "expected_version": 1, "current_password": OWNER_PASSWORD}),
         &owner,
     )
     .await;
@@ -700,7 +740,7 @@ async fn job_defaults_apply_where_a_person_has_no_adjustment_of_their_own() {
         &router,
         Method::PUT,
         "/api/business/job-permissions",
-        json!({"grants": {"cashier": {"catalog_write": true}}, "expected_version": 2}),
+        json!({"grants": {"cashier": {"catalog_write": true}}, "expected_version": 2, "current_password": OWNER_PASSWORD}),
         &owner,
     )
     .await;
@@ -710,7 +750,7 @@ async fn job_defaults_apply_where_a_person_has_no_adjustment_of_their_own() {
             &router,
             Method::PUT,
             "/api/business/job-permissions",
-            json!({"grants": {"chef": {}}, "expected_version": 2}),
+            json!({"grants": {"chef": {}}, "expected_version": 2, "current_password": OWNER_PASSWORD}),
             &owner
         )
         .await
@@ -722,7 +762,7 @@ async fn job_defaults_apply_where_a_person_has_no_adjustment_of_their_own() {
             &router,
             Method::PUT,
             "/api/business/job-permissions",
-            json!({"grants": {"waiter": {"sale_return": true}}, "expected_version": 1}),
+            json!({"grants": {"waiter": {"sale_return": true}}, "expected_version": 1, "current_password": OWNER_PASSWORD}),
             &owner
         )
         .await
@@ -735,7 +775,7 @@ async fn job_defaults_apply_where_a_person_has_no_adjustment_of_their_own() {
         &router,
         Method::POST,
         "/api/business/job-permissions/reset",
-        json!({"expected_version": 2}),
+        json!({"expected_version": 2, "current_password": OWNER_PASSWORD}),
         &owner,
     )
     .await;

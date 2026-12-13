@@ -87,7 +87,8 @@ export function settingsSectionVisible(
     case "sidebar":
       return true
     case "roles":
-      return allows(audience, "member_manage")
+      // Job defaults are the owner's alone (server: owner + password).
+      return audience.role === "owner"
     case "custom-fields":
     case "tags":
       return allows(audience, "schema_manage")
