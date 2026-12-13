@@ -1015,3 +1015,48 @@ mod shop_location;
 
 #[path = "live_tests_business_context.rs"]
 mod context;
+
+/// Sell's and POS's bootstraps read on at most two of a shop's three
+/// connections (`pos.rs` `BOOTSTRAP_LANES`). With one connection already busy,
+/// as during a posting, two tills opening Sell, one opening POS and a write
+/// all finish: none waits out the pool and answers `503 pool_saturated`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "owned disposable Docker DB; coordinator slot required"]
+async fn sell_loads_and_a_write_share_a_busy_shop_pool() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let pool = db.migrated_pool().await;
+    let state =
+        AppState::for_tests_with_url(crate::DatabaseState::Configured(pool.clone()), &db.url);
+    let biz = business(&state, "Busy till").await;
+    let owner = fixture(&state, &biz, "busy.owner@example.com", CanonicalRole::Admin).await;
+    let router = app(state.clone());
+
+    let mut busy = owner.actor.pool.begin().await.unwrap();
+    sqlx::query("SELECT 1").execute(&mut *busy).await.unwrap();
+
+    let get =
+        |path: &'static str| crate::test_support::get_authed(router.clone(), path, &owner.cookies);
+    let write = send(
+        router.clone(),
+        json_request(
+            Method::POST,
+            "/api/parties",
+            serde_json::json!({"display_name": "Walk-in regular", "is_customer": true, "is_supplier": false}),
+            Some(&owner.cookies),
+            true,
+        ),
+    );
+    let (sell_a, sell_b, pos, created) = tokio::join!(
+        get("/api/pos/sell-bootstrap"),
+        get("/api/pos/sell-bootstrap"),
+        get("/api/pos/bootstrap"),
+        write
+    );
+    busy.rollback().await.unwrap();
+
+    assert_eq!(sell_a.status(), StatusCode::OK);
+    assert_eq!(sell_b.status(), StatusCode::OK);
+    assert_eq!(pos.status(), StatusCode::OK);
+    assert_eq!(created.status(), StatusCode::CREATED);
+}
