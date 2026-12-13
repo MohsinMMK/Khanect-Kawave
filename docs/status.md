@@ -180,7 +180,7 @@ All seven phases are built and released.
 | SET-7 | Settings › Integrations and Billing from the Settings reference are not built; they need an owner decision on what they hold. Two-factor sign-in covers password sign-in only (Google sign-in never asks for a code) |
 | BE-11 | Timeouts follow-ups: stock valuation, party statements and open documents have no report limit beyond the 30 s pool limit; the operational reports use 5 s while the financial reports use 10 s |
 | BE-13 | Lists that stop silently: the Sell device finder filters the newest 200 available devices on the client (`/api/devices`, needs server search on `/api/devices/page`); `GET /api/parties`, `GET /api/purchase-orders`, the reorder list and the account and period lists have no limit |
-| BE-14 | Per-line queries under posting locks: receiving runs several queries per line while holding the shop's stock locks; a draft stock count still takes the location lock and rebuilds the stock map on each read to decide "Out of date" (finished counts no longer do); each accessory issue sums the item's full stock history |
+| BE-14 | Per-line queries under posting locks: receiving runs several queries per line while holding the shop's stock locks; each accessory issue sums the item's full stock history |
 | BE-17 | Every request first checks the legacy sessions table |
 | BE-18 | Accounting follow-up: `report_group` is not checked against the account's nature |
 | BE-20 | Simplify follow-ups: `PATCH /api/variants/{id}/base-unit` and `GET /api/inventory/lot-alerts` have no screen caller, but live tests still call them, so removing them means moving those tests first; an item has no image count cap; a few draft and held-cart helpers stay separate because their types differ |

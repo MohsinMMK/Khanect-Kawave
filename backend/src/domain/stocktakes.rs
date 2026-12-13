@@ -1296,13 +1296,20 @@ async fn is_stale(pool: &PgPool, session_id: &str) -> Result<bool, AppError> {
         return Err(AppError::not_found("Stock count not found."));
     };
     // Only a draft can still be applied, so only a draft can go out of date.
-    // Skipping applied and cancelled counts keeps the list from taking the
-    // location lock and rebuilding stock once per finished row.
+    // Skipping applied and cancelled counts keeps the list from rebuilding
+    // stock once per finished row.
     if status != "draft" {
         return Ok(false);
     }
+    // BE-14: shown "Out of date" is read from one read-only snapshot, without
+    // the shop's location lock that every sale and stock posting takes, so
+    // opening counts never holds up the till. A posting still in progress is
+    // not seen yet; recording counts and applying the count check again under
+    // the lock.
     let mut tx = pool.begin().await?;
-    super::locations::lock_location_state(&mut tx).await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
     let stale = compute_stale(&mut tx, session_id, &location_id).await;
     drop(tx);
     stale
