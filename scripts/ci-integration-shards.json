@@ -869,7 +869,7 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 437.0,
+      "estimated_seconds": 435.0,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -938,10 +938,6 @@
         {
           "name": "domain::transaction_date::tests::foundation_period_role_and_nested_context_bounds",
           "estimated_seconds": 1.5
-        },
-        {
-          "name": "domain::transaction_date::tests::historical_terms_receipts_deposit_advance_children_and_role_boundaries",
-          "estimated_seconds": 2.0
         },
         {
           "name": "email::live_tests::enqueue_rolls_back_with_caller_transaction",
@@ -1307,11 +1303,15 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 432.8,
+      "estimated_seconds": 434.8,
       "tests": [
         {
           "name": "document_delivery::line_discount_tests::chrome_renders_line_discount_pdf",
           "estimated_seconds": 7.8
+        },
+        {
+          "name": "domain::transaction_date::tests::historical_terms_receipts_deposit_advance_children_and_role_boundaries",
+          "estimated_seconds": 2.0
         },
         {
           "name": "document_delivery::live_tests::two_connection_pool_keeps_reserved_marker_and_ack_connection",
