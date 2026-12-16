@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 464.6,
+      "estimated_seconds": 467.6,
       "tests": [
         {
           "name": "document_delivery::live_tests::admission_defers_without_attempt_and_source_lock_survives_dispatch_ack",
@@ -58,10 +58,6 @@
         {
           "name": "domain::subledger::live_tests_payments_upgrade::split_receipts_and_two_allocations_racing_preserve_residual",
           "estimated_seconds": 1.5
-        },
-        {
-          "name": "domain::transaction_date::tests::historical_opening_and_unsupported_policy_roots_leave_no_partial_effects",
-          "estimated_seconds": 1.6
         },
         {
           "name": "domain::transaction_date::tests::historical_upgrade_preserves_legacy_hash_due_snapshot_and_qatar_fallback",
@@ -114,6 +110,10 @@
         {
           "name": "live_tests_ai::owners_are_told_once_and_only_while_email_is_on",
           "estimated_seconds": 4.3
+        },
+        {
+          "name": "live_tests_ai_answers::a_name_leads_only_to_its_own_money_and_stays_here",
+          "estimated_seconds": 4.6
         },
         {
           "name": "live_tests_ai_answers::every_failure_gives_the_question_back_and_says_which",
@@ -435,7 +435,7 @@
     },
     {
       "index": 1,
-      "estimated_seconds": 465.3,
+      "estimated_seconds": 467.3,
       "tests": [
         {
           "name": "document_delivery::live_tests::snapshot_history_filters_revision_hash_business_and_document_before_limit",
@@ -471,6 +471,10 @@
         },
         {
           "name": "domain::transaction_date::tests::historical_stock_rounding_month_filters_and_replay_preserve_recorded_clocks",
+          "estimated_seconds": 2.0
+        },
+        {
+          "name": "domain::transaction_date::tests::historical_terms_receipts_deposit_advance_children_and_role_boundaries",
           "estimated_seconds": 2.0
         },
         {
@@ -905,7 +909,7 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 465.6,
+      "estimated_seconds": 467.2,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -974,6 +978,10 @@
         {
           "name": "domain::transaction_date::tests::foundation_period_role_and_nested_context_bounds",
           "estimated_seconds": 1.5
+        },
+        {
+          "name": "domain::transaction_date::tests::historical_opening_and_unsupported_policy_roots_leave_no_partial_effects",
+          "estimated_seconds": 1.6
         },
         {
           "name": "email::live_tests::enqueue_rolls_back_with_caller_transaction",
@@ -1363,7 +1371,7 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 465.9,
+      "estimated_seconds": 468.1,
       "tests": [
         {
           "name": "document_delivery::line_discount_tests::chrome_renders_line_discount_pdf",
@@ -1418,10 +1426,6 @@
           "estimated_seconds": 1.1
         },
         {
-          "name": "domain::transaction_date::tests::historical_terms_receipts_deposit_advance_children_and_role_boundaries",
-          "estimated_seconds": 2.0
-        },
-        {
           "name": "email::live_tests::binding_mismatch_deadletters_without_send",
           "estimated_seconds": 0.4
         },
@@ -1459,7 +1463,7 @@
         },
         {
           "name": "live_tests_ai_answers::an_answer_cut_short_keeps_its_costs_and_leaves_nothing_behind",
-          "estimated_seconds": 8.1
+          "estimated_seconds": 12.3
         },
         {
           "name": "live_tests_ai_answers::an_answer_stays_with_its_shop_its_person_and_their_work",

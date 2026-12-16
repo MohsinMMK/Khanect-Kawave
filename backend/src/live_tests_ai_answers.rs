@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use sqlx::PgPool;
+use sqlx::{Connection, PgPool};
 use tokio::sync::Semaphore;
 
 use crate::ai::AiConfig;
@@ -32,6 +32,8 @@ const SHOP_NAME: &str = "Corniche Phones";
 const MARYAM: &str = "Maryam Al-Thani";
 const ABDULLAH: &str = "محمد عبد الله";
 const SUPPLIER: &str = "Gulf Traders";
+const CUT_SHORT: &str = "This answer was cut short, so something may be missing.";
+const CUT_SHORT_ARABIC: &str = "توقفت هذه الإجابة قبل نهايتها، وقد ينقصها شيء.";
 
 enum Step {
     Text(&'static str),
@@ -41,8 +43,10 @@ enum Step {
     Gate,
     Silence,
     Cut,
+    /// The provider ends the turn here, for this reason.
+    Ends(&'static str),
 }
-use Step::{Call, Cut, Gate, Long, Silence, Text};
+use Step::{Call, Cut, Ends, Gate, Long, Silence, Text};
 
 enum Turn {
     Say(Vec<Step>),
@@ -184,6 +188,13 @@ fn written(step: &Step) -> Option<String> {
     }
 }
 
+fn ending(steps: &[Step]) -> Option<&'static str> {
+    steps.iter().find_map(|step| match step {
+        Ends(reason) => Some(*reason),
+        _ => None,
+    })
+}
+
 fn responses_pieces(steps: Vec<Step>, round: usize) -> Vec<Piece> {
     let event = |value: Value| {
         Piece::Send(format!(
@@ -257,7 +268,7 @@ fn responses_pieces(steps: Vec<Step>, round: usize) -> Vec<Piece> {
             Gate => pieces.push(Piece::Gate),
             Silence => pieces.push(Piece::Silence),
             Cut => pieces.push(Piece::Cut),
-            Text(_) | Long(_) => {}
+            Text(_) | Long(_) | Ends(_) => {}
         }
     }
     if !text.is_empty() && output.is_empty() {
@@ -266,9 +277,20 @@ fn responses_pieces(steps: Vec<Step>, round: usize) -> Vec<Piece> {
             json!({"type": "response.output_item.done", "output_index": 0, "item": message(&text)}),
         ));
     }
-    pieces.push(event(
-        json!({"type": "response.completed", "response": response("completed", json!(output))}),
-    ));
+    pieces.push(event(match ending(&steps) {
+        None => {
+            json!({"type": "response.completed", "response": response("completed", json!(output))})
+        }
+        Some(reason) => {
+            let mut response = response("incomplete", json!(output));
+            let reason = match reason {
+                "length" => "max_output_tokens",
+                other => other,
+            };
+            response["incomplete_details"] = json!({"reason": reason});
+            json!({"type": "response.incomplete", "response": response})
+        }
+    }));
     pieces
 }
 
@@ -306,10 +328,10 @@ fn chat_pieces(steps: Vec<Step>, round: usize) -> Vec<Piece> {
             Gate => pieces.push(Piece::Gate),
             Silence => pieces.push(Piece::Silence),
             Cut => pieces.push(Piece::Cut),
-            Text(_) | Long(_) => {}
+            Text(_) | Long(_) | Ends(_) => {}
         }
     }
-    let reason = if calls == 0 { "stop" } else { "tool_calls" };
+    let reason = ending(&steps).unwrap_or(if calls == 0 { "stop" } else { "tool_calls" });
     pieces.push(delta(json!({}), json!(reason)));
     pieces.push(chunk(
         json!([]),
@@ -911,6 +933,15 @@ async fn every_failure_gives_the_question_back_and_says_which() {
         (vec![Say(vec![Text("Half a"), Silence])], "ai_too_slow"),
         (vec![Say(vec![])], "ai_empty"),
         (vec![Say(vec![Text(" \n ")])], "ai_empty"),
+        // Cut before it began, and cut after words that are no answer yet.
+        (vec![Say(vec![Ends("length")])], "ai_empty"),
+        (
+            vec![
+                Say(vec![Text("Let me look."), Call("sales_today", json!({}))]),
+                Say(vec![Ends("content_filter")]),
+            ],
+            "ai_empty",
+        ),
         (
             // Looks things up for ever: four rounds, then no answer.
             (0..5)
@@ -956,7 +987,8 @@ async fn every_failure_gives_the_question_back_and_says_which() {
     let (event, done) = events.last().unwrap();
     assert_eq!(event, "done");
     let text = done["message"]["text"].as_str().unwrap();
-    assert_eq!(text.chars().count(), 4000);
+    assert_eq!(text.chars().count(), 3900 + 2 + CUT_SHORT.chars().count());
+    assert!(text.ends_with(&format!("ن\n\n{CUT_SHORT}")));
     assert_eq!(told(&events), text);
     assert_eq!(done["message"]["lookups"], json!([]));
     assert_eq!(room.answered().await, 1);
@@ -997,6 +1029,14 @@ async fn every_failure_gives_the_question_back_and_says_which() {
         assert_eq!(body["reasoning_effort"], "high");
         assert!(body.get("safety_identifier").is_none());
     }
+    // The same on the other stream, cut by the provider.
+    let cut = vec![Say(vec![Text("First,"), Ends("length")])];
+    let (_, events) = room.whole("Who owes us?", cut).await;
+    assert_eq!(said(&events), format!("First,\n\n{CUT_SHORT}"));
+    let cut = vec![Say(vec![Ends("length")])];
+    let (_, events) = room.whole("Who owes us?", cut).await;
+    failed(&events, "ai_empty");
+    room.ai.asked();
     for (status, code, stop, key) in [
         (401, "invalid_request_error", "ai_key_refused", "refused"),
         (
@@ -1433,10 +1473,8 @@ async fn an_answer_stays_with_its_shop_its_person_and_their_work() {
     room.events(&theirs, &stranger.cookies).await;
     let sent = room.ai.asked();
     let found = results(&sent[1].1);
-    assert_eq!(
-        (&found[0]["count"], &found[1]["count"]),
-        (&json!(0), &json!(0))
-    );
+    assert_eq!(found[0]["result"], "not found");
+    assert_eq!(found[1]["count"], 0);
     // Not a customer there, so the name is only words this person typed.
     assert!(sent[0].1.to_string().contains(MARYAM));
 
@@ -1472,6 +1510,177 @@ async fn an_answer_stays_with_its_shop_its_person_and_their_work() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// Who a name leads to, and that no name leaves with the next question.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn a_name_leads_only_to_its_own_money_and_stays_here() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let room = room(&db, Duration::from_secs(60)).await;
+    room.seed().await;
+    let me = &room.owner.cookies;
+    sqlx::raw_sql(
+        "UPDATE parties SET legal_name = 'Pearl Holding WLL', contact_name = 'Huda Nasser'
+             WHERE id = 'ask-maryam';
+         UPDATE parties SET display_name = 'Al', legal_name = 'Two Branches WLL'
+             WHERE id = 'ask-abdullah';
+         INSERT INTO parties(id,display_name,legal_name,is_customer,is_supplier,is_active)
+             VALUES('ask-zero','Maryam',NULL,TRUE,FALSE,TRUE),
+                   ('ask-zubara','Zubara','Two Branches WLL',TRUE,FALSE,TRUE),
+                   ('ask-signs','Smith Bros. & Sons',NULL,TRUE,FALSE,TRUE);",
+    )
+    .execute(room.pool())
+    .await
+    .unwrap();
+    let who_owes = |name: &str| Call("who_owes", json!({"name": name}));
+    let question = "What do maryam, Huda Nasser, Pearl Holding WLL, two branches wll and \
+                    Smith Bros. & Sons (5512.3456) owe?";
+    let (asked, events) = room
+        .whole(
+            question,
+            vec![
+                Say(vec![
+                    who_owes("[[C1]]"),
+                    who_owes("[[C2]]"),
+                    who_owes("[[C3]]"),
+                    who_owes("[[C4]]"),
+                    who_owes("thani"),
+                    who_owes("Nobody Here"),
+                    who_owes("[[C99]]"),
+                    Call("who_owes", json!({})),
+                ]),
+                Say(vec![Text(
+                    "[[C6]]: 75.25\n[[C1]] owes 0. [[C5]]s, [[C3]] and [[S1]].",
+                )]),
+            ],
+        )
+        .await;
+    let sent = room.ai.asked();
+    for (_, body) in &sent {
+        let body = body.to_string();
+        for name in [
+            "aryam", "Huda", "Pearl", "ranches", "Smith", "5512", "Zubara",
+        ] {
+            assert!(!body.contains(name), "{name} in {body}");
+        }
+    }
+    let found = results(&sent[1].1);
+    let wanted = [
+        // The customer with this name owes nothing. Another one's 150.50 is
+        // not theirs.
+        ("0.00", "whole name", 1),
+        ("150.50", "name of the contact person", 1),
+        ("150.50", "whole name", 1),
+        // A legal name that two customers share.
+        ("75.25", "whole legal name", 2),
+        ("150.50", "part of the name", 1),
+    ];
+    for (found, (owed, by, names)) in found.iter().zip(wanted) {
+        assert_eq!(found["total_owed"], owed, "{found}");
+        assert_eq!(found["matched_by"], by, "{found}");
+        assert_eq!(found["names_found"], names, "{found}");
+        assert_eq!(found["note"].is_string(), by.starts_with("part"), "{found}");
+    }
+    for found in &found[5..7] {
+        assert_eq!(found["result"], "not found", "{found}");
+        assert!(found.get("total_owed").is_none(), "{found}");
+    }
+    assert_eq!(found[7]["count"], 2);
+    assert_eq!(found[7]["rows"][1]["customer"], "[[C6]]");
+    assert_eq!(
+        told(&events),
+        "Al: 75.25\nMaryam owes 0. Smith Bros. & Sons s, Maryam Al-Thani and S1."
+    );
+
+    // Renamed since: the answer still holds the old names.
+    for (id, name) in [("ask-abdullah", "Doha Cables"), ("ask-signs", "Smith")] {
+        let body = json!({"display_name": name, "is_customer": true, "is_supplier": false});
+        call(
+            &room.router,
+            Method::PATCH,
+            &format!("/api/parties/{id}"),
+            body,
+            Some(me),
+        )
+        .await
+        .ok();
+    }
+    let more = room.ask_more(&asked.chat, "And Al Wakra?", me).await;
+    assert_eq!(said(&room.events(&more, me).await), "Ready.");
+    let body = room.ai.asked()[0].1.to_string();
+    for name in ["Al:", "aryam", "Smith", "Bros", "Cables"] {
+        assert!(!body.contains(name), "{name} in {body}");
+    }
+    // Typed, two letters are a word.
+    assert!(body.contains("And Al Wakra?"), "{body}");
+
+    // Three answers look things up at once while the books are held: two wait
+    // in the database and one waits here, so the till still gets a connection.
+    let other = fixture(
+        &room.state,
+        &room.shop,
+        "second@example.com",
+        CanonicalRole::Admin,
+    )
+    .await;
+    let options = room.pool().connect_options();
+    let mut held = sqlx::PgConnection::connect_with(&options).await.unwrap();
+    let look = || Say(vec![Gate, Call("who_owes", json!({}))]);
+    room.ai.plays(vec![look(), look(), look()]);
+    let mut asked = Vec::new();
+    for who in [me, me, &other.cookies] {
+        asked.push((room.ask("Who owes us?", who).await, who));
+    }
+    room.ai.until_asked(3).await;
+    sqlx::raw_sql("BEGIN; LOCK TABLE subledger_entries IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut held)
+        .await
+        .unwrap();
+    room.ai.gate.add_permits(3);
+    let waiting = "SELECT count(*) FROM pg_locks
+                   WHERE NOT granted AND relation = 'subledger_entries'::regclass";
+    let mut seen = 0_i64;
+    for _ in 0..50 {
+        seen = sqlx::query_scalar(waiting)
+            .fetch_one(&mut held)
+            .await
+            .unwrap();
+        if seen >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let still: i64 = sqlx::query_scalar(waiting)
+        .fetch_one(&mut held)
+        .await
+        .unwrap();
+    assert_eq!((seen, still), (2, 2));
+    let till = tokio::time::timeout(Duration::from_secs(1), room.pool().acquire()).await;
+    drop(till.expect("a free connection").unwrap());
+    // Stopped, but the database is still at its look-up: the place stays taken
+    // until that connection is free again.
+    let (stopped, who) = asked.remove(0);
+    let reply = room.post(&stopped.path("/stop"), json!({}), who).await.ok();
+    assert_eq!(reply["answer"]["code"], "ai_stopped");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let still: i64 = sqlx::query_scalar(waiting)
+        .fetch_one(&mut held)
+        .await
+        .unwrap();
+    assert_eq!(still, 2);
+    let till = tokio::time::timeout(Duration::from_secs(1), room.pool().acquire()).await;
+    drop(till.expect("still a free connection").unwrap());
+    sqlx::raw_sql("ROLLBACK").execute(&mut held).await.unwrap();
+    for (asked, who) in &asked {
+        assert_eq!(said(&room.events(asked, who).await), "Ready.");
+    }
+    for (_, body) in &room.ai.asked()[3..] {
+        assert_eq!(results(body)[0]["count"], 2, "nobody waited too long");
+    }
+    room.assert_quiet().await;
 }
 
 /// An answer that ends early still says what its finished rounds used, and
@@ -1542,6 +1751,44 @@ async fn an_answer_cut_short_keeps_its_costs_and_leaves_nothing_behind() {
     assert_eq!((status.as_str(), code), ("answered", None));
     assert_eq!(spent, one_round);
     room.ai.asked();
+
+    // Stopped in its first round: what it used is not known, which is not 0.
+    room.ai.plays(vec![Say(vec![Text("So far"), Silence])]);
+    let asked = room.ask("How are sales?", owner).await;
+    let mut listening = room.listen(&asked, owner).await;
+    listening.next().await.unwrap();
+    room.post(&asked.path("/stop"), json!({}), owner).await.ok();
+    let (status, _, _, spent) = used(asked.question).await;
+    assert_eq!((status.as_str(), spent), ("answered", [None; 4]));
+    room.ai.asked();
+
+    // Full: no more words, but its usage is still waited for. When that never
+    // comes the answer is kept, and its usage is not known.
+    for (end, wanted) in [(Text("more"), one_round), (Silence, [None; 4])] {
+        let turns = vec![Say(vec![Long(3800), Long(400), end])];
+        let (asked, events) = room.whole("How are sales?", turns).await;
+        assert!(said(&events).ends_with(CUT_SHORT));
+        assert_eq!(told(&events), said(&events));
+        let (status, code, _, spent) = used(asked.question).await;
+        assert_eq!((status.as_str(), code), ("answered", None));
+        assert_eq!(spent, wanted);
+        room.ai.asked();
+    }
+
+    // Cut by the provider: never shown as the whole answer.
+    for (question, reason, sentence) in [
+        ("How are sales?", "length", CUT_SHORT),
+        ("كيف المبيعات اليوم؟", "content_filter", CUT_SHORT_ARABIC),
+    ] {
+        let turns = vec![Say(vec![Text("1,"), Text(" 2,"), Ends(reason)])];
+        let (asked, events) = room.whole(question, turns).await;
+        assert_eq!(said(&events), format!("1, 2,\n\n{sentence}"));
+        assert_eq!(told(&events), said(&events));
+        let (status, code, _, spent) = used(asked.question).await;
+        assert_eq!((status.as_str(), code), ("answered", None));
+        assert_eq!(spent, one_round);
+        room.ai.asked();
+    }
     room.assert_quiet().await;
 
     // Our own code breaks off in the middle of an answer.

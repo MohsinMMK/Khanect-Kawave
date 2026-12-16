@@ -2,13 +2,14 @@
 //! sees on a screen, through the same read as that screen, in its own
 //! read-only transaction. Names leave here as codes only.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use chrono::NaiveDate;
+use futures_util::StreamExt;
 // Rig's own `tool` module does not pass this one on.
 use rig::__core::tool::args_schema;
 use rig::completion::ToolAnnotations;
@@ -19,9 +20,10 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool, Row};
+use tokio::sync::Semaphore;
 
-use super::names::{Coder, Kind, plain, unbracket};
+use super::names::{Coder, Kind, plain, unbracket, written};
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::daily_money::{DueQueueRow, due_queue_on};
 use crate::domain::home_summary::home_summary_on;
@@ -60,7 +62,8 @@ struct DaysArgs {
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "rig::schemars")]
 struct OwedArgs {
-    /// Only names with this in them: a code such as [[C1]], or part of a name.
+    /// The one customer or supplier asked about: a code such as [[C1]] exactly as it is written, or
+    /// part of a name. Always give it when the question is about one name.
     name: Option<String>,
     /// Only money that is past its due date.
     overdue_only: Option<bool>,
@@ -72,6 +75,8 @@ pub(crate) struct Desk {
     book: Book,
     user: AuthUser,
     coder: Arc<Mutex<Coder>>,
+    /// The places all answers of this shop read through.
+    reads: Arc<Semaphore>,
     left: AtomicUsize,
 }
 
@@ -130,11 +135,13 @@ impl LookUp {
             }
             Self::WhoOwes => {
                 "Customers who owe the shop money now, largest first, with the part that is past \
-                 its due date."
+                 its due date. With a name, matched_by says which name fitted and names_found how \
+                 many have it: 0 owed then means that they owe nothing."
             }
             Self::WhatWeOwe => {
                 "Suppliers the shop owes money to now, largest first, with the part that is past \
-                 its due date."
+                 its due date. With a name, matched_by says which name fitted and names_found how \
+                 many have it: 0 owed then means that they are owed nothing."
             }
             Self::LowStock => {
                 "Items at or below their reorder level, with what is in stock and on order. Only \
@@ -177,19 +184,26 @@ pub(crate) fn offered(user: &AuthUser, can_read: &[String]) -> Vec<LookUp> {
 }
 
 impl Desk {
-    pub(crate) fn new(pool: PgPool, book: Book, user: AuthUser, coder: Arc<Mutex<Coder>>) -> Self {
+    pub(crate) fn new(
+        pool: PgPool,
+        book: Book,
+        user: AuthUser,
+        coder: Arc<Mutex<Coder>>,
+        reads: Arc<Semaphore>,
+    ) -> Self {
         Self {
             pool,
             book,
             user,
             coder,
+            reads,
             left: AtomicUsize::new(MAX_LOOKUPS),
         }
     }
 
     /// What the AI reads. A failure never says why: the words of a database
     /// error could hold a record.
-    async fn answer(&self, look_up: LookUp, args: Value) -> Value {
+    async fn answer(self: Arc<Self>, look_up: LookUp, args: Value) -> Value {
         let allowed = self
             .left
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
@@ -198,10 +212,23 @@ impl Desk {
         if allowed.is_err() {
             return json!({"result": "No more look-ups. Answer from what you have."});
         }
-        let work = with_book(self.book, self.look(look_up, args));
+        // Waiting for a place is not part of the look-up's own time.
+        let Ok(place) = self.reads.clone().acquire_owned().await else {
+            return not_available();
+        };
+        // A task of its own: the database goes on after nobody waits any more,
+        // and the place is taken for as long as the connection is.
+        let work = tokio::spawn(with_book(self.book, async move {
+            let _place = place;
+            self.look(look_up, args).await
+        }));
         match tokio::time::timeout(LOOKUP_TIMEOUT, work).await {
-            Ok(Ok(found)) => found,
-            Ok(Err(error)) => {
+            Ok(Ok(Ok(found))) => found,
+            Ok(Err(_)) => {
+                tracing::error!(look_up = look_up.name(), "An AI look-up broke off");
+                not_available()
+            }
+            Ok(Ok(Err(error))) => {
                 tracing::warn!(
                     look_up = look_up.name(),
                     code = error.code,
@@ -319,24 +346,34 @@ impl Desk {
         args: Value,
         entry_kind: &str,
     ) -> Result<Value, AppError> {
+        // A code is a whole name. Words may be part of one.
+        let code = args["name"].as_str().and_then(|name| {
+            lock(&self.coder)
+                .whole_code(name)
+                .map(|n| n.map(str::to_owned))
+        });
         let Some(args) = self.args::<OwedArgs>(args) else {
             return Ok(wrong_args());
         };
         let overdue_only = args.overdue_only.unwrap_or(false);
-        let wanted = args.name.map(|name| plain(&name)).filter(|n| !n.is_empty());
-        let parties = by_party(due_queue_on(conn, entry_kind).await?, overdue_only)?;
-        let exact = wanted
-            .as_ref()
-            .is_some_and(|wanted| parties.iter().any(|party| plain(&party.name) == *wanted));
-        let parties: Vec<Party> = parties
-            .into_iter()
-            .filter(|party| match &wanted {
-                None => true,
-                // A whole name means that party, not every longer name.
-                Some(wanted) if exact => plain(&party.name) == *wanted,
-                Some(wanted) => plain(&party.name).contains(wanted.as_str()),
-            })
-            .collect();
+        let wanted = match (code, args.name) {
+            (Some(None), _) => return Ok(no_such_name()),
+            (Some(Some(name)), _) => Some((name, true)),
+            (None, Some(name)) if !name.trim().is_empty() => Some((name, false)),
+            (None, _) => None,
+        };
+        let asked_for = match wanted {
+            None => None,
+            Some((name, whole)) => match Named::find(conn, &name, whole).await? {
+                Some(named) => Some(named),
+                None => return Ok(no_such_name()),
+            },
+        };
+        let mut rows = due_queue_on(conn, entry_kind).await?;
+        if let Some(named) = &asked_for {
+            rows.retain(|row| named.ids.contains(&row.party_id));
+        }
+        let parties = by_party(rows, overdue_only)?;
         let (who, kind) = if entry_kind == "receivable" {
             ("customer", Kind::Customer)
         } else {
@@ -355,7 +392,7 @@ impl Desk {
                 })
             })
             .collect();
-        Ok(json!({
+        let mut found = json!({
             "currency": self.book.currency(),
             "only_past_due": overdue_only,
             "count": parties.len(),
@@ -363,7 +400,18 @@ impl Desk {
             "total_past_due": money_string(parties.iter().map(|party| party.past_due).sum()),
             "shown": rows.len(),
             "rows": rows,
-        }))
+        });
+        if let Some(named) = asked_for {
+            found["matched_by"] = json!(named.by.as_str());
+            found["names_found"] = json!(named.ids.len());
+            if named.by.is_part() {
+                found["note"] = json!(
+                    "Nobody has exactly this name. These only have it as a part of theirs: say so, \
+                     and say whose money it is."
+                );
+            }
+        }
+        Ok(found)
     }
 
     async fn low_stock(&self, conn: &mut PgConnection) -> Result<Value, AppError> {
@@ -382,7 +430,7 @@ impl Desk {
                     "item": unbracket(&item.product_name),
                     "variant": unbracket(&item.variant_name),
                     "code": unbracket(&item.sku),
-                    "unit": item.base_unit_symbol,
+                    "unit": unbracket(&item.base_unit_symbol),
                     "in_stock": item.on_hand,
                     "on_order": item.outstanding_quantity,
                     "reorder_level": item.reorder_point,
@@ -419,12 +467,125 @@ impl Desk {
     }
 }
 
+/// Not the same as a party that owes nothing.
+fn no_such_name() -> Value {
+    json!({
+        "result": "not found",
+        "reason": "No customer or supplier has this name. Say that you did not find the name, \
+                   never that nothing is owed.",
+    })
+}
+
 fn not_available() -> Value {
     json!({"result": "not available"})
 }
 
 fn wrong_args() -> Value {
     json!({"result": "not available", "reason": "The values given could not be read."})
+}
+
+/// How a name in a question fits a saved one, the best first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum MatchedBy {
+    /// With its signs too.
+    Exactly,
+    Name,
+    LegalName,
+    Contact,
+    PartOfName,
+    PartOfLegalName,
+    PartOfContact,
+}
+
+impl MatchedBy {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Exactly | Self::Name => "whole name",
+            Self::LegalName => "whole legal name",
+            Self::Contact => "name of the contact person",
+            Self::PartOfName => "part of the name",
+            Self::PartOfLegalName => "part of the legal name",
+            Self::PartOfContact => "part of the contact person's name",
+        }
+    }
+
+    fn is_part(self) -> bool {
+        self >= Self::PartOfName
+    }
+
+    fn of(wanted: &Wanted, display: &str, legal: &str, contact: &str) -> Option<Self> {
+        let names = [display, legal, contact].map(plain);
+        let same = |name: &String| !wanted.plain.is_empty() && *name == wanted.plain;
+        let part = |name: &String| {
+            !wanted.whole && !wanted.plain.is_empty() && name.contains(&wanted.plain)
+        };
+        [
+            (written(display) == wanted.written, Self::Exactly),
+            (same(&names[0]), Self::Name),
+            (same(&names[1]), Self::LegalName),
+            (same(&names[2]), Self::Contact),
+            (part(&names[0]), Self::PartOfName),
+            (part(&names[1]), Self::PartOfLegalName),
+            (part(&names[2]), Self::PartOfContact),
+        ]
+        .into_iter()
+        .find_map(|(fits, by)| fits.then_some(by))
+    }
+}
+
+struct Wanted {
+    written: String,
+    plain: String,
+    /// Only a whole name fits.
+    whole: bool,
+}
+
+/// The parties a question names, whether or not they have anything open.
+struct Named {
+    by: MatchedBy,
+    ids: HashSet<String>,
+}
+
+impl Named {
+    /// Only the best fit counts: the party with this name before one with a
+    /// longer name, so nobody gets another party's debt.
+    async fn find(
+        conn: &mut PgConnection,
+        name: &str,
+        whole: bool,
+    ) -> Result<Option<Self>, AppError> {
+        let wanted = Wanted {
+            written: written(name),
+            plain: plain(name),
+            whole,
+        };
+        let mut best: Option<Self> = None;
+        let mut rows =
+            sqlx::query("SELECT id, display_name, legal_name, contact_name FROM parties")
+                .fetch(conn);
+        while let Some(row) = rows.next().await {
+            let row = row?;
+            let (legal, contact): (Option<&str>, Option<&str>) =
+                (row.try_get("legal_name")?, row.try_get("contact_name")?);
+            let by = MatchedBy::of(
+                &wanted,
+                row.try_get("display_name")?,
+                legal.unwrap_or_default(),
+                contact.unwrap_or_default(),
+            );
+            let Some(by) = by else { continue };
+            if best.as_ref().is_none_or(|best| by < best.by) {
+                best = Some(Self {
+                    by,
+                    ids: HashSet::new(),
+                });
+            }
+            if let Some(best) = best.as_mut().filter(|best| best.by == by) {
+                best.ids.insert(row.try_get("id")?);
+            }
+        }
+        Ok(best)
+    }
 }
 
 struct Party {
@@ -470,6 +631,41 @@ fn by_party(rows: Vec<DueQueueRow>, overdue_only: bool) -> Result<Vec<Party>, Ap
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_best_fit_of_a_name_is_told_from_the_rest() {
+        let by = |name: &str, whole: bool, party: [&str; 3]| {
+            let wanted = Wanted {
+                written: written(name),
+                plain: plain(name),
+                whole,
+            };
+            MatchedBy::of(&wanted, party[0], party[1], party[2])
+        };
+        let trading = ["Ahmed Ali Trading", "Gulf Foods WLL", "Maryam Al-Thani"];
+        assert_eq!(by("Ahmed Ali", true, trading), None);
+        let part = by("Ahmed Ali", false, trading);
+        assert_eq!(part, Some(MatchedBy::PartOfName));
+        assert!(part.unwrap().is_part());
+        for (name, wanted) in [
+            ("ahmed  ali trading", MatchedBy::Exactly),
+            ("Ahmed Ali-Trading", MatchedBy::Name),
+            ("gulf foods wll", MatchedBy::LegalName),
+            ("Maryam Al Thani", MatchedBy::Contact),
+        ] {
+            assert_eq!(by(name, true, trading), Some(wanted), "{name}");
+            assert!(!wanted.is_part());
+        }
+        assert_eq!(
+            by("foods", false, trading),
+            Some(MatchedBy::PartOfLegalName)
+        );
+        assert_eq!(by("maryam", false, trading), Some(MatchedBy::PartOfContact));
+        // A name of signs only is a name, and an empty field fits nothing.
+        assert_eq!(by("***", true, ["***", "", ""]), Some(MatchedBy::Exactly));
+        assert_eq!(by("***", false, ["---", "", ""]), None);
+        assert_eq!(by("A+", true, ["A-", "", ""]), Some(MatchedBy::Name));
+    }
 
     #[test]
     fn parameters_are_plain_schemas() {

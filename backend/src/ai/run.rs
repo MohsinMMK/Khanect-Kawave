@@ -4,7 +4,7 @@
 //! answer or giving it back: once, on every path.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -12,18 +12,20 @@ use rig::agent::{
     AgentBuilder, AgentHook, HookContext, InvalidToolCallAction, InvalidToolCallContext,
     MultiTurnStreamItem,
 };
-use rig::completion::{Effort, GenerationOptions, PromptError};
+use rig::completion::{Effort, FinishReason, GenerationOptions, PromptError};
+use rig::error::ProviderError;
 use rig::message::Message;
 use rig::providers::openai::extension::OpenAiOptions;
 use rig::streaming::{Item, StreamEvent};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
-use tokio::sync::{OwnedSemaphorePermit, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
+use tokio::time::Instant;
 
 use super::ledger::{self, Access, Held, Spent};
 use super::lookups::{self, Desk, MAX_ROUNDS};
 use super::models::{answer_model, log_stop, stop_of_run};
-use super::names::{Coder, Restorer};
+use super::names::{Coder, Restored, Restorer};
 use super::{AiConfig, Provider, StopCode};
 use crate::auth::extract::AuthUser;
 use crate::domain::agents::{self, Agent, Outcome, Person};
@@ -33,8 +35,20 @@ use crate::money::{Book, with_book};
 
 /// The longest answer, in characters, after names are put back.
 pub(crate) const ANSWER_MAX: usize = 4000;
+/// The last of those are kept for the sentence of an answer that was cut.
+const WORDS_MAX: usize = ANSWER_MAX - 100;
+/// Said at the end of an answer that was cut, so that a list of debts with
+/// its end missing never reads as the whole list.
+const CUT_SHORT: &str = "This answer was cut short, so something may be missing.";
+const CUT_SHORT_ARABIC: &str = "توقفت هذه الإجابة قبل نهايتها، وقد ينقصها شيء.";
 /// Room for thinking and for a full answer in any script.
 const MAX_TOKENS: u64 = 16_000;
+/// How long a full answer waits to hear what it used.
+const USAGE_WAIT: Duration = Duration::from_secs(10);
+/// How many of a shop's connections its answers may read with at once. A shop
+/// pool has `TENANT_POOL_MAX` (3), and one must stay free for a sale.
+const READS_PER_SHOP: u32 = 2;
+const _: () = assert!(READS_PER_SHOP < crate::tenancy::TENANT_POOL_MAX);
 /// A finished answer is worth more than one try to save it.
 const SAVE_TRIES: u32 = 4;
 
@@ -113,11 +127,25 @@ type Key = (String, String);
 #[derive(Default)]
 pub(crate) struct Answers {
     runs: Mutex<HashMap<Key, Arc<Run>>>,
+    /// `READS_PER_SHOP` places for each shop with an answer being written.
+    reads: Mutex<HashMap<String, Weak<Semaphore>>>,
 }
 
 impl Answers {
     fn runs(&self) -> MutexGuard<'_, HashMap<Key, Arc<Run>>> {
         self.runs.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The places every answer of this shop reads through, while one is kept.
+    fn reads_of(&self, shop: &str) -> Arc<Semaphore> {
+        let mut reads = self.reads.lock().unwrap_or_else(PoisonError::into_inner);
+        reads.retain(|_, places| places.strong_count() > 0);
+        if let Some(places) = reads.get(shop).and_then(Weak::upgrade) {
+            return places;
+        }
+        let places = Arc::new(Semaphore::new(READS_PER_SHOP as usize));
+        reads.insert(shop.to_owned(), Arc::downgrade(&places));
+        places
     }
 
     fn find(&self, user: &AuthUser, question_id: &str) -> Option<Arc<Run>> {
@@ -220,6 +248,8 @@ pub(crate) struct Said {
 struct Written {
     text: String,
     characters: usize,
+    /// No more words fit. It is the answer, whatever happens after.
+    full: bool,
     spent: Spent,
 }
 
@@ -244,6 +274,7 @@ pub(crate) fn start(
         stop: watch::Sender::new(false),
     });
     let key = (shop_of(&user).to_owned(), question.id.clone());
+    let reads = answers.reads_of(&key.0);
     answers.runs().insert(key.clone(), run.clone());
     let listed = Listed {
         answers: answers.clone(),
@@ -252,7 +283,7 @@ pub(crate) fn start(
     };
     tokio::spawn(with_book(
         book,
-        answer(listed, config, user, pool, book, question),
+        answer(listed, config, user, pool, book, question, reads),
     ));
 }
 
@@ -263,6 +294,7 @@ async fn answer(
     pool: PgPool,
     book: Book,
     question: Question,
+    reads: Arc<Semaphore>,
 ) {
     let question = Arc::new(question);
     let page = Page::default();
@@ -279,6 +311,7 @@ async fn answer(
             pool.clone(),
             book,
             question.clone(),
+            reads,
         ),
     ));
     let ended = tokio::select! {
@@ -315,6 +348,7 @@ async fn settle(
     let text = written.text.trim();
     let stop = match ended {
         Ok(()) if text.is_empty() => Some(StopCode::Empty),
+        _ if written.full && !text.is_empty() => None,
         // What was written before the person stopped it is their answer.
         Err(StopCode::Stopped) if !text.is_empty() => None,
         ended => ended.err(),
@@ -369,6 +403,12 @@ impl AgentHook for NotOffered {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Cut {
+    Before,
+    AfterWords,
+}
+
 /// Asks the AI and writes its answer on `page`, telling the readers.
 async fn write(
     run: Arc<Run>,
@@ -378,21 +418,21 @@ async fn write(
     pool: PgPool,
     book: Book,
     question: Arc<Question>,
+    reads: Arc<Semaphore>,
 ) -> Result<(), StopCode> {
     let access = &question.held.access;
     let agent = &question.agent;
-    let typed: Vec<&str> = [
-        &agent.name,
-        &agent.job,
-        &agent.instructions,
-        &agent.always_know,
-        &question.text,
-    ]
-    .into_iter()
-    .chain(question.earlier.iter().map(|said| &said.text))
-    .map(String::as_str)
-    .collect();
-    let (mut coder, today) = read_names(&pool, &typed).await.map_err(|error| {
+    let place = reads.clone().acquire_owned().await;
+    // A task of its own, for the reason in `Desk::answer`.
+    let names = tokio::spawn({
+        let (pool, question) = (pool.clone(), question.clone());
+        async move {
+            let _place = place;
+            read_names(&pool, &question).await
+        }
+    });
+    let names = names.await.unwrap_or_else(|_| Err(AppError::unavailable()));
+    let (mut coder, today) = names.map_err(|error| {
         tracing::warn!(
             code = error.code,
             "names could not be read for an AI answer"
@@ -405,17 +445,17 @@ async fn write(
         .earlier
         .iter()
         .map(|said| {
-            let text = coder.hide(&said.text);
             if said.by_person {
-                Message::user(text)
+                Message::user(coder.hide(&said.text))
             } else {
-                Message::assistant(text)
+                Message::assistant(coder.hide_answer(&said.text))
             }
         })
         .collect();
     let asked = coder.hide(&question.text);
+    let cut_short = cut_short(&asked);
     let coder = Arc::new(Mutex::new(coder));
-    let desk = Arc::new(Desk::new(pool, book, user.clone(), coder.clone()));
+    let desk = Arc::new(Desk::new(pool, book, user.clone(), coder.clone(), reads));
 
     let Some(model) = answer_model(&config, access.provider, &access.model, &access.key) else {
         log_stop(access, None, StopCode::ServiceDown);
@@ -450,13 +490,44 @@ async fn write(
     // Calls by the AI's own id, in the order the readers are told.
     let mut calls: Vec<(String, &'static str)> = Vec::new();
     let mut new_round = false;
-    while let Some(item) = items.next().await {
-        let item = item.map_err(|error| stopped(access, &error))?;
+    // Where this round's words start in the answer.
+    let mut round_start = 0;
+    // The last call was cut by the provider, after words of its own or before.
+    let mut cut: Option<Cut> = None;
+    // Set when the answer is full: only its usage is still waited for.
+    let mut last_wait: Option<Instant> = None;
+    loop {
+        let next = match last_wait {
+            None => items.next().await,
+            Some(until) => match tokio::time::timeout_at(until, items.next()).await {
+                Ok(next) => next,
+                // What this call used stays unknown.
+                Err(_) => return Ok(()),
+            },
+        };
+        let Some(item) = next else { break };
+        let item = match item {
+            Ok(item) => item,
+            Err(_) if last_wait.is_some() => return Ok(()),
+            Err(error) => {
+                return match (&error, cut) {
+                    (PromptError::Provider(ProviderError::Response(_)), Some(Cut::AfterWords)) => {
+                        end_early(&run, &page, cut_short);
+                        Ok(())
+                    }
+                    // What earlier rounds wrote was not the answer yet.
+                    (PromptError::Provider(ProviderError::Response(_)), Some(Cut::Before)) => {
+                        Err(StopCode::Empty)
+                    }
+                    _ => Err(stopped(access, &error)),
+                };
+            }
+        };
         match item {
             MultiTurnStreamItem::StreamAssistantItem(Item::Event(StreamEvent::Text {
                 text,
                 ..
-            })) => {
+            })) if last_wait.is_none() => {
                 let text = restorer.push(&text, &lookups::lock(&coder));
                 #[cfg(test)]
                 if config
@@ -466,13 +537,15 @@ async fn write(
                     panic!("an answer that breaks off, for a test");
                 }
                 if !put(&run, &page, &text, &mut new_round) {
-                    return Ok(());
+                    end_early(&run, &page, cut_short);
+                    last_wait = Some(Instant::now() + USAGE_WAIT);
                 }
             }
             MultiTurnStreamItem::ToolExecutionStarted { tool_call } => {
                 let asked_for = offered
                     .iter()
                     .find(|look_up| look_up.name() == tool_call.function.name.as_str());
+                cut = None;
                 if let Some(look_up) = asked_for {
                     let name = look_up.name();
                     let mut written = lock(&page);
@@ -501,13 +574,33 @@ async fn write(
             // The end of a round. A code never goes on in the next one.
             MultiTurnStreamItem::CompletionCall(call) => {
                 lock(&page).spent.add_usage(&call.usage);
-                let rest = restorer.finish(&lookups::lock(&coder));
-                if !put(&run, &page, &rest, &mut new_round) {
+                if last_wait.is_some() {
                     return Ok(());
                 }
+                let rest = restorer.finish(&lookups::lock(&coder));
+                if !put(&run, &page, &rest, &mut new_round) {
+                    end_early(&run, &page, cut_short);
+                    return Ok(());
+                }
+                let written = lock(&page);
+                let words = written.text[round_start..].trim();
+                let reason = call.finish_reason.as_ref();
+                cut = reason
+                    .is_some_and(FinishReason::truncated_output)
+                    .then_some(if words.is_empty() {
+                        Cut::Before
+                    } else {
+                        Cut::AfterWords
+                    });
+                round_start = written.text.len();
                 new_round = true;
             }
-            MultiTurnStreamItem::FinalResponse(_) => return Ok(()),
+            MultiTurnStreamItem::FinalResponse(_) => {
+                if cut.is_some() {
+                    end_early(&run, &page, cut_short);
+                }
+                return Ok(());
+            }
             _ => {}
         }
     }
@@ -529,36 +622,93 @@ fn stopped(access: &Access, error: &PromptError) -> StopCode {
 }
 
 /// Adds words to the answer and tells the readers. `false` when it is full.
-fn put(run: &Run, page: &Page, text: &str, new_round: &mut bool) -> bool {
+/// A name that was put back is never cut in two: the next question would not
+/// know half of it.
+fn put(run: &Run, page: &Page, words: &Restored, new_round: &mut bool) -> bool {
     let mut written = lock(page);
-    let mut text: String = text
-        .chars()
-        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
-        .collect();
+    if written.full {
+        return false;
+    }
+    let text = words.text.as_str();
     if text.is_empty() {
         return true;
     }
     // Words before a look-up and words after it are two paragraphs.
-    if std::mem::take(new_round) && !written.text.is_empty() {
-        text.insert_str(0, "\n\n");
-    }
-    let room = ANSWER_MAX - written.characters;
-    let end = text
+    let apart = std::mem::take(new_round) && !written.text.is_empty();
+    let lead = if apart { "\n\n" } else { "" };
+    let room = WORDS_MAX.saturating_sub(written.characters + lead.len());
+    let mut end = text
         .char_indices()
         .nth(room)
         .map_or(text.len(), |(at, _)| at);
-    let full = end < text.len();
-    text.truncate(end);
-    written.characters += text.chars().count();
-    written.text.push_str(&text);
-    drop(written);
-    if !text.is_empty() {
-        run.tell(Event::Text(text));
+    if let Some(value) = words
+        .values
+        .iter()
+        .find(|value| value.start < end && end < value.end)
+    {
+        end = value.start;
     }
-    !full
+    written.full = end < text.len();
+    let fits = !written.full;
+    add(run, written, &format!("{lead}{}", &text[..end]));
+    fits
 }
 
-async fn read_names(pool: &PgPool, typed: &[&str]) -> Result<(Coder, chrono::NaiveDate), AppError> {
+/// Says that the answer ends before its time. There is always room for it.
+fn end_early(run: &Run, page: &Page, sentence: &str) {
+    let mut written = lock(page);
+    written.full = true;
+    if written.text.trim().is_empty() {
+        return;
+    }
+    add(run, written, &format!("\n\n{sentence}"));
+}
+
+fn add(run: &Run, mut written: MutexGuard<'_, Written>, text: &str) {
+    written.characters += text.chars().count();
+    written.text.push_str(text);
+    drop(written);
+    if !text.is_empty() {
+        run.tell(Event::Text(text.to_owned()));
+    }
+}
+
+/// The sentence in the language of the question, by its letters. Names are
+/// codes in `asked`, so they do not decide it.
+fn cut_short(asked: &str) -> &'static str {
+    let arabic = asked
+        .chars()
+        .filter(|c| matches!(c, '\u{620}'..='\u{64a}'))
+        .count();
+    let latin = asked.chars().filter(char::is_ascii_alphabetic).count();
+    if arabic > latin {
+        CUT_SHORT_ARABIC
+    } else {
+        CUT_SHORT
+    }
+}
+
+async fn read_names(
+    pool: &PgPool,
+    question: &Question,
+) -> Result<(Coder, chrono::NaiveDate), AppError> {
+    let agent = &question.agent;
+    let mut typed: Vec<&str> = vec![
+        &agent.name,
+        &agent.job,
+        &agent.instructions,
+        &agent.always_know,
+        &question.text,
+    ];
+    let mut answers: Vec<&str> = Vec::new();
+    for said in &question.earlier {
+        let side = if said.by_person {
+            &mut typed
+        } else {
+            &mut answers
+        };
+        side.push(&said.text);
+    }
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION READ ONLY")
         .execute(&mut *tx)
@@ -567,7 +717,7 @@ async fn read_names(pool: &PgPool, typed: &[&str]) -> Result<(Coder, chrono::Nai
         .execute(&mut *tx)
         .await?;
     let today = business_date(&mut tx).await?;
-    let coder = Coder::read(&mut tx, typed).await?;
+    let coder = Coder::read(&mut tx, &typed, &answers).await?;
     tx.rollback().await?;
     Ok((coder, today))
 }
@@ -619,6 +769,15 @@ fn preamble(
          a figure."
             .into()
     });
+    if can_look {
+        lines.push(
+            "- When the question is about one customer or supplier, give their code to the look-up \
+             as its name, even when the code is in an earlier message. A name that is not found \
+             is not a name that owes nothing: say which of the two it is. When only a part of \
+             the name fitted, say so."
+                .into(),
+        );
+    }
     lines.extend(
         [
             "- You can only read. Never say that you changed, saved, sent, ordered or booked \
@@ -696,19 +855,59 @@ mod tests {
         assert!(after.is_none());
     }
 
+    fn words(text: &str) -> Restored {
+        Restored {
+            text: text.into(),
+            values: Vec::new(),
+        }
+    }
+
     #[test]
     fn an_answer_is_cut_between_characters_and_rounds_are_apart() {
         let (run, page) = (run(), Page::default());
         let mut new_round = false;
-        assert!(put(&run, &page, "قبل\u{0}", &mut new_round));
+        assert!(put(&run, &page, &words("قبل"), &mut new_round));
         new_round = true;
-        assert!(put(&run, &page, "", &mut new_round));
-        assert!(put(&run, &page, "بعد", &mut new_round));
+        assert!(put(&run, &page, &words(""), &mut new_round));
+        assert!(put(&run, &page, &words("بعد"), &mut new_round));
         assert_eq!(lock(&page).text, "قبل\n\nبعد");
-        assert!(!put(&run, &page, &"ن".repeat(ANSWER_MAX), &mut new_round));
-        assert_eq!(lock(&page).text.chars().count(), ANSWER_MAX);
-        assert!(!put(&run, &page, "more", &mut new_round));
-        assert_eq!(lock(&page).text.chars().count(), ANSWER_MAX);
+        let long = words(&"ن".repeat(ANSWER_MAX));
+        assert!(!put(&run, &page, &long, &mut new_round));
+        assert_eq!(lock(&page).text.chars().count(), WORDS_MAX);
+        assert!(!put(&run, &page, &words("more"), &mut new_round));
+        assert_eq!(lock(&page).text.chars().count(), WORDS_MAX);
+    }
+
+    #[test]
+    fn a_cut_answer_holds_whole_names_and_says_that_it_is_cut() {
+        let (run, page) = (run(), Page::default());
+        let mut coder = Coder::default();
+        coder.party(super::super::names::Kind::Customer, "Maryam Al-Thani");
+        let long = format!("{}[[C1]]", "n".repeat(WORDS_MAX - 8));
+        let restored = Restorer::default().push(&long, &coder);
+        assert!(!put(&run, &page, &restored, &mut false));
+        assert_eq!(lock(&page).text.trim_end(), "n".repeat(WORDS_MAX - 8));
+        // Nothing more fits, though a little room is left.
+        assert!(!put(&run, &page, &words("x"), &mut false));
+        for sentence in [CUT_SHORT, CUT_SHORT_ARABIC] {
+            assert!(WORDS_MAX + sentence.chars().count() + 2 <= ANSWER_MAX);
+        }
+        end_early(&run, &page, CUT_SHORT);
+        assert!(lock(&page).text.ends_with(CUT_SHORT));
+        assert_eq!(cut_short("كم على [[C1]]؟"), CUT_SHORT_ARABIC);
+        assert_eq!(cut_short("What does [[C1]] owe?"), CUT_SHORT);
+    }
+
+    #[tokio::test]
+    async fn the_answers_of_one_shop_share_two_places_to_read() {
+        let answers = Answers::default();
+        let (one, two) = (answers.reads_of("shop"), answers.reads_of("shop"));
+        let _both = one.try_acquire_many(READS_PER_SHOP).unwrap();
+        assert!(two.try_acquire().is_err());
+        assert!(answers.reads_of("another").try_acquire().is_ok());
+        assert_eq!(answers.reads.lock().unwrap().len(), 2);
+        assert!(answers.reads_of("shop").try_acquire().is_err());
+        assert_eq!(answers.reads.lock().unwrap().len(), 1, "nothing is kept");
     }
 
     #[test]
