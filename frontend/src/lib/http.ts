@@ -12,6 +12,8 @@ export class ApiRequestError extends Error {
   readonly fieldErrors: Readonly<Record<string, string>>
   readonly currentVersion: number | null
   readonly requestId: string | null
+  /** The answer's own facts, such as when an AI limit starts again. */
+  readonly details: Readonly<Record<string, unknown>>
 
   constructor(
     message: string,
@@ -21,6 +23,7 @@ export class ApiRequestError extends Error {
       fieldErrors?: Readonly<Record<string, string>>
       currentVersion?: number | null
       requestId?: string | null
+      details?: Readonly<Record<string, unknown>>
     } = {}
   ) {
     super(message)
@@ -30,6 +33,7 @@ export class ApiRequestError extends Error {
     this.fieldErrors = details.fieldErrors ?? {}
     this.currentVersion = details.currentVersion ?? null
     this.requestId = details.requestId ?? null
+    this.details = details.details ?? {}
   }
 }
 
@@ -69,6 +73,12 @@ export function serverRefusalReason(error: unknown): string | null {
   return reason ? reason : null
 }
 
+/**
+ * Every AI stop (`docs/specs/ai.md`, Stops) has a code of this shape. Nothing
+ * was saved or counted, whatever its status, 429 and 503 included.
+ */
+const isAiStop = (code: string) => code.startsWith("ai_")
+
 /** Exact application rejection pairs prove an initial command did not commit.
  * Callers must retain any earlier uncertainty even after a definite rejection.
  * Domain additions opt in by status; key mismatches always stay uncertain.
@@ -80,6 +90,7 @@ export function isDefiniteRejection(
   > = {}
 ): boolean {
   if (!(error instanceof ApiRequestError)) return false
+  if (isAiStop(error.code)) return true
   switch (error.code) {
     case "validation_failed":
     case "credit_reason_required":
@@ -218,14 +229,19 @@ function tryAgainError(body: unknown, status: number): ApiRequestError | null {
     return null
   const error = (body as ErrorEnvelope).error
   const code = error?.code
-  if (!code || !Object.hasOwn(RETRYABLE_UNAVAILABLE_MESSAGES, code)) return null
+  if (
+    !code ||
+    !(isAiStop(code) || Object.hasOwn(RETRYABLE_UNAVAILABLE_MESSAGES, code))
+  )
+    return null
   return new ApiRequestError(
     typeof error.message === "string" && error.message.trim()
       ? error.message
-      : RETRYABLE_UNAVAILABLE_MESSAGES[code],
+      : (RETRYABLE_UNAVAILABLE_MESSAGES[code] ?? GENERIC_FAILURE_MESSAGE),
     status,
     code,
     {
+      details: error.details,
       requestId: typeof error.request_id === "string" ? error.request_id : null,
     }
   )
@@ -261,6 +277,7 @@ function errorFromBody(body: unknown, status: number): ApiRequestError {
           : null,
       requestId:
         typeof details?.request_id === "string" ? details.request_id : null,
+      details: details?.details,
     })
   }
   if (typeof body === "string" && body.trim()) {

@@ -104,6 +104,7 @@ export function AgentComposer({
   agentName,
   onSend,
   pending = false,
+  answering = false,
   shortcut = false,
   autoFocus = false,
   inputRef,
@@ -130,6 +131,11 @@ export function AgentComposer({
    */
   onSend: (text: string, value: ComposerValue) => Promise<unknown>
   pending?: boolean
+  /**
+   * An answer is being written and the next question has to wait for it: the
+   * box takes words, Enter keeps them, and Stop stays in Send's place.
+   */
+  answering?: boolean
   shortcut?: boolean
   autoFocus?: boolean
   inputRef?: Ref<HTMLElement>
@@ -153,7 +159,7 @@ export function AgentComposer({
 
   function send(next: ComposerValue) {
     const text = messageText(next)
-    if (!text || pending) return
+    if (!text || pending || answering) return
     onSend(text, next).then(
       // From what is in the box by now: the person may have typed on, even in
       // another place of the same chat.
@@ -217,7 +223,7 @@ export function AgentComposer({
           triggers={triggers}
           onQueryChange={onQueryChange}
           onAction={onAction}
-          submitDisabled={pending}
+          submitDisabled={pending || answering}
           submitOnEnter="desktop"
           // A name still being looked up is never sent by a quick Enter.
           submitOnEmptySuggestions={!loading}
@@ -271,7 +277,11 @@ export function AgentComposer({
               <TriggerButtons triggers={triggers} />
             </ComposerActionGroup>
             <ComposerActionGroup align="end">
-              <SendButton pending={pending} onStop={onStop} />
+              <SendButton
+                pending={pending}
+                answering={answering}
+                onStop={onStop}
+              />
             </ComposerActionGroup>
           </ComposerActions>
           {triggers.length > 0 ? (
@@ -288,17 +298,22 @@ export function AgentComposer({
   )
 }
 
-/** Stop while an answer is written and the box is empty; otherwise Send. */
+/**
+ * Stop while an answer is written and nothing can be sent: the box is empty,
+ * or the next question waits. Otherwise Send.
+ */
 function SendButton({
   pending,
+  answering,
   onStop,
 }: {
   pending: boolean
+  answering: boolean
   onStop?: () => void
 }) {
   const t = useT()
   const { isEmpty } = useComposerContext()
-  if (onStop && isEmpty)
+  if (onStop && (isEmpty || answering))
     return <ChatStopButton label={t("agents.composer.stop")} onClick={onStop} />
   return (
     <ComposerSubmit

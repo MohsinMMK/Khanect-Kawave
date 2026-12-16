@@ -73,7 +73,7 @@ import { useAgentsMessages } from "./use-agents-messages"
 const TITLE_ID = "agent-chat-panel-title"
 
 /**
- * A finished conversation to look at while no AI is connected. Development
+ * A finished conversation to look at where there is no AI. Development
  * only: production builds drop this import and the menu row that opens it.
  */
 const AgentExampleChat = import.meta.env.DEV

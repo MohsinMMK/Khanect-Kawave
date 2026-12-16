@@ -157,6 +157,8 @@ export const settingsMoreAr: Record<keyof typeof settingsMoreEn, string> = {
   "settings.sectionHint.tags":
     "تجمع الوسوم السجلات في الجداول والقوائم والمرشحات.",
   "settings.sectionHint.agents": "المساعدون وما يقرؤونه.",
+  "settings.sectionHint.ai":
+    "من يدفع مقابل إجابات الذكاء الاصطناعي في هذا المتجر.",
   "settings.sectionHint.warranty": "مدة ضماناتك الافتراضية.",
   "settings.sectionHint.quickKeys": "أزرار للأصناف الأكثر مبيعًا.",
   "settings.sectionHint.tables": "مخطط طاولاتك.",

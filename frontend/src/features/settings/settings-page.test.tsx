@@ -392,6 +392,7 @@ describe("Settings pages", () => {
         "Sidebar",
         "Custom fields",
         "Tags",
+        "AI",
         "Agents",
         "Warranty",
         "Quick keys",

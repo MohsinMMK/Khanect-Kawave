@@ -5,10 +5,9 @@ import { keys } from "@/lib/query-keys"
 import type { Job } from "@/lib/types"
 
 /**
- * The shop's agents (`docs/api.md`, Agents). No AI is connected yet (owner
- * decision, 12 Dec 2026): a sent message is saved and the server answers
- * with one fixed reply. Every response shape the contract leaves open is
- * read here and nowhere else.
+ * The shop's agents (`docs/api.md`, Agents) and their chats
+ * (`docs/specs/ai.md`, Routes). Sending saves the question; the answer is
+ * read from its own stream.
  */
 
 export type AgentModel = "fast" | "balanced" | "thorough"
@@ -68,11 +67,23 @@ export type AgentMessage = {
   role: "user" | "assistant"
   text: string
   created_at: string
+  /** What an answer looked up, by name; absent on older answers. */
+  lookups?: string[]
 }
+
+/** The state of a chat's last question while it has no saved answer. */
+export type AgentAnswerState =
+  | { question_id: string; state: "writing" }
+  | { question_id: string; state: "failed"; code: string }
+
+/** The shop's questions are almost used up; only an owner is told. */
+export type AgentQuestionsLow = { left: number; resets_at: string | null }
 
 export type AgentChatDetail = {
   chat: AgentChatSummary
   messages: AgentMessage[]
+  answer?: AgentAnswerState | null
+  low?: AgentQuestionsLow | null
 }
 
 /** What Create agent and the agent's settings send. */

@@ -14,8 +14,8 @@ import {
   agentChatsKey,
   sendAgentMessage,
   startAgentChat,
+  withMessages,
   type AgentChatDetail,
-  type AgentMessage,
 } from "./agents-api"
 
 /** A message and where it was sent from, whatever is on screen by the end. */
@@ -35,8 +35,13 @@ export type SavedMessage = Pick<Sending, "agentId" | "visit"> & {
   started: boolean
 }
 
-/** Whether the same message may go through when it is tried again. */
+/**
+ * Whether the same message may go through when it is tried again. An AI stop
+ * has its own words and buttons (`agent-stops.ts`), whatever its status.
+ */
 export function canTryAgain(error: unknown): boolean {
+  if (error instanceof ApiRequestError && error.code.startsWith("ai_"))
+    return false
   return (
     !(error instanceof ApiRequestError) ||
     error.status === 0 ||
@@ -79,22 +84,27 @@ export function useAgentMessage({
     chatId
   )
   const { mutateAsync } = useBusinessMutation({
-    mutationFn: async ({ agentId, chatId, text, key }: Sending) =>
+    mutationFn: ({ agentId, chatId, text, key }: Sending) =>
       chatId
-        ? { chatId, messages: await sendAgentMessage(chatId, text, key) }
+        ? sendAgentMessage(chatId, text, key)
         : startAgentChat(agentId, text, key),
     onSuccess: (saved, { draft, agentId, chatId, text, visit }) => {
       draft.startKeys.sent()
       draft.addKeys.sent()
-      const savedId = "chat" in saved ? saved.chat.id : saved.chatId
+      const savedId = saved.chat.id
       // What the server saved is shown at once. The message is saved, so a
       // reload that fails after this is not a failed send.
-      if ("chat" in saved)
-        queryClient.setQueryData(agentChatKey(savedId), saved)
+      if (!chatId) queryClient.setQueryData(agentChatKey(savedId), saved)
       else {
         queryClient.setQueryData<AgentChatDetail>(
           agentChatKey(savedId),
-          (current) => current && withMessages(current, saved.messages)
+          (current) =>
+            current && {
+              ...withMessages(current, saved.messages),
+              chat: saved.chat,
+              answer: saved.answer ?? null,
+              low: saved.low ?? null,
+            }
         )
         void queryClient.invalidateQueries({ queryKey: agentChatKey(savedId) })
       }
@@ -134,8 +144,11 @@ export function useAgentMessage({
       changeDraft(draft, {
         outgoing: { id: key, text, state: "failed", error },
       })
-      // What was refused is out of date on this screen: read it again.
-      if (chatId && isNotFound(error))
+      // What was refused is out of date on this screen: read it again. The
+      // last answer may also be on its way from another tab.
+      const pending =
+        error instanceof ApiRequestError && error.code === "ai_answer_pending"
+      if (chatId && (pending || isNotFound(error)))
         void queryClient.invalidateQueries({ queryKey: agentChatKey(chatId) })
       else if (!canTryAgain(error))
         void queryClient.invalidateQueries({
@@ -174,17 +187,5 @@ export function useAgentMessage({
     pending: outgoing?.state === "sending",
     /** There is no internet, so the message goes once it is back. */
     waiting,
-  }
-}
-
-/** The chat with these messages at its end, each one once. */
-function withMessages(
-  chat: AgentChatDetail,
-  added: readonly AgentMessage[]
-): AgentChatDetail {
-  const known = new Set(chat.messages.map(({ id }) => id))
-  return {
-    ...chat,
-    messages: [...chat.messages, ...added.filter(({ id }) => !known.has(id))],
   }
 }

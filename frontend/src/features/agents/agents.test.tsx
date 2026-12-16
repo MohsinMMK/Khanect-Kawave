@@ -35,9 +35,7 @@ import { AgentsPage } from "./agents-page"
 import { ChatHistoryPage } from "./chat-history-page"
 import { CreateAgentDialog } from "./create-agent-dialog"
 
-const SHOWN_REPLY = "This agent isn't connected yet. Your message is saved."
-const FIXED_REPLY =
-  "The Shop helper isn't connected yet. Your message is saved."
+const REPLY = "Two customers owe you money."
 
 /** A small stand-in for the agents endpoints, kept in memory. */
 const server = vi.hoisted(() => ({
@@ -52,16 +50,51 @@ const server = vi.hoisted(() => ({
 
 vi.mock("@/lib/http", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/http")>()
-  const reply = (text: string, at: string): AgentMessage[] => [
-    { id: `m-${at}-u`, role: "user", text, created_at: at },
-    { id: `m-${at}-a`, role: "assistant", text: FIXED_REPLY, created_at: at },
-  ]
+  let made = 0
+  const message = (role: AgentMessage["role"], text: string): AgentMessage => ({
+    id: `m-${(made += 1)}`,
+    role,
+    text,
+    created_at: new Date().toISOString(),
+  })
   const summary = ({ messages, ...chat }: (typeof server.chats)[number]) => ({
     ...chat,
     message_count: messages.length,
   })
+  /** The last question waits for its answer until the stream is read. */
+  const detail = (chat: (typeof server.chats)[number]) => {
+    const last = chat.messages.at(-1)
+    return {
+      chat: summary(chat),
+      messages: [...chat.messages],
+      answer:
+        last?.role === "user"
+          ? { question_id: last.id, state: "writing" as const }
+          : null,
+      low: null,
+    }
+  }
   return {
     ...actual,
+    apiStream: vi.fn(async (path: string) => {
+      const id = path.split("/")[3]
+      const chat = server.chats.find((entry) => entry.id === id)!
+      const saved = message("assistant", REPLY)
+      chat.messages.push(saved)
+      const rest = [
+        new TextEncoder().encode(
+          `event: done\ndata: ${JSON.stringify({ message: saved, chat: summary(chat), low: null })}\n\n`
+        ),
+      ]
+      return {
+        getReader: () => ({
+          read: async () => {
+            const value = rest.shift()
+            return { done: value === undefined, value }
+          },
+        }),
+      }
+    }),
     apiRequest: vi.fn(
       async (
         method: string,
@@ -111,26 +144,22 @@ vi.mock("@/lib/http", async (importOriginal) => {
             agent_id: String(options.body?.agent_id),
             title: text,
             last_message_at: at,
-            message_count: 2,
+            message_count: 1,
             favourite: false,
-            messages: reply(text, at),
+            messages: [message("user", text)],
           }
           server.chats.unshift(chat)
-          return { chat: summary(chat), messages: chat.messages }
+          return detail(chat)
         }
         const one = /^\/api\/agent-chats\/([^/]+)(\/messages)?$/.exec(
           url.pathname
         )
         const chat = one && server.chats.find((entry) => entry.id === one[1])
-        if (chat && method === "GET" && !one?.[2])
-          return { chat: summary(chat), messages: chat.messages }
+        if (chat && method === "GET" && !one?.[2]) return detail(chat)
         if (chat && method === "POST" && one?.[2]) {
-          const added = reply(
-            String(options.body?.text),
-            new Date().toISOString()
-          )
-          chat.messages.push(...added)
-          return { chat: summary(chat), messages: added }
+          const added = message("user", String(options.body?.text))
+          chat.messages.push(added)
+          return { ...detail(chat), messages: [added] }
         }
         throw new actual.ApiRequestError("Not found", 404, "not_found")
       }
@@ -333,7 +362,7 @@ describe("Agents page", () => {
     expect(screen.queryByRole("alert")).toBeNull()
   })
 
-  it("greets the person and sends a message that opens beside the page with the saved reply", async () => {
+  it("greets the person and sends a message that opens beside the page with its answer", async () => {
     const user = userEvent.setup()
     renderApp()
     expect(
@@ -348,7 +377,7 @@ describe("Agents page", () => {
     })
     const log = await within(panel).findByRole("log")
     expect(within(log).getByText("Best sellers this week")).toBeInTheDocument()
-    expect(within(log).getByText(SHOWN_REPLY)).toBeInTheDocument()
+    expect(await within(log).findByText(REPLY)).toBeInTheDocument()
     expect(server.requests).toContainEqual(
       expect.objectContaining({
         method: "POST",
@@ -570,7 +599,9 @@ describe("Agents page", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/sales"))
     expect(screen.getByText("Sales body")).toBeInTheDocument()
     const panel = screen.getByRole("complementary", { name: /Shop helper/ })
-    expect(within(panel).getByText(SHOWN_REPLY)).toBeInTheDocument()
+    expect(
+      within(within(panel).getByRole("log")).getByText(REPLY)
+    ).toBeInTheDocument()
 
     await user.click(within(panel).getByRole("button", { name: "Close chat" }))
     await waitFor(() =>

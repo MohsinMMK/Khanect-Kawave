@@ -10,10 +10,10 @@ import type {
   AgentArea,
   AgentModel,
   AgentTone,
+  AgentAnswerState,
   AgentChatDetail,
   AgentChatFilter,
   AgentChatPage,
-  AgentChatSummary,
   AgentInput,
   AgentMessage,
   AgentsOverview,
@@ -152,7 +152,7 @@ export function fetchAgentChat(
  * so a message whose answer got lost is never saved twice; `sent` forgets it,
  * and the same words sent later are a new message.
  */
-export function messageKeys(prefix: "agent-chat" | "agent-message") {
+export function messageKeys(prefix: string) {
   let last: { message: string; key: string } | null = null
   return {
     keyFor(message: string): string {
@@ -167,45 +167,77 @@ export function messageKeys(prefix: "agent-chat" | "agent-message") {
 }
 
 /**
- * Starts a chat with its first message; the answer holds both messages. Pass
- * the same `key` to try the same message again.
+ * Starts a chat with its first question; its answer is read from its stream.
+ * Pass the same `key` to try the same message again.
  */
-export async function startAgentChat(
+export function startAgentChat(
   agentId: string,
   text: string,
   key: string = newIdempotencyKey("agent-chat")
 ): Promise<AgentChatDetail> {
-  const answer = await apiRequest<
-    AgentChatDetail | (AgentChatSummary & { messages?: AgentMessage[] })
-  >("POST", "/api/agent-chats", {
-    body: {
-      agent_id: agentId,
-      text,
-      idempotency_key: key,
-    },
+  return apiRequest<AgentChatDetail>("POST", "/api/agent-chats", {
+    body: { agent_id: agentId, text, idempotency_key: key },
   })
-  if ("chat" in answer) return answer
-  return { chat: answer, messages: answer.messages ?? [] }
 }
 
 /**
- * Adds a message to a chat; the answer holds the two new messages. Pass the
- * same `key` to try the same message again.
+ * Adds a question to a chat. `messages` holds that question alone, or with
+ * its answer when the same `key` was used before.
  */
-export async function sendAgentMessage(
+export function sendAgentMessage(
   chatId: string,
   text: string,
   key: string = newIdempotencyKey("agent-message")
-): Promise<AgentMessage[]> {
-  const answer = await apiRequest<{ messages?: AgentMessage[] }>(
+): Promise<AgentChatDetail> {
+  return apiRequest<AgentChatDetail>(
     "POST",
     `/api/agent-chats/${encodeURIComponent(chatId)}/messages`,
     {
       body: { text, idempotency_key: key },
     }
   )
-  // Saved either way: the reload that follows shows what is missing here.
-  return answer.messages ?? []
+}
+
+/** The chat with these messages at its end, each one once. */
+export function withMessages(
+  chat: AgentChatDetail,
+  added: readonly AgentMessage[]
+): AgentChatDetail {
+  const known = new Set(chat.messages.map(({ id }) => id))
+  return {
+    ...chat,
+    messages: [...chat.messages, ...added.filter(({ id }) => !known.has(id))],
+  }
+}
+
+/** One question's answer: its stream, and where Retry and Stop are sent. */
+export const agentAnswerPath = (chatId: string, questionId: string) =>
+  `/api/agent-chats/${encodeURIComponent(chatId)}/answer/${encodeURIComponent(questionId)}`
+
+type AnswerReply = { answer: AgentAnswerState | null }
+
+/** Asks the same saved question again. */
+export function retryAgentAnswer(
+  chatId: string,
+  questionId: string
+): Promise<AnswerReply> {
+  return apiRequest<AnswerReply>(
+    "POST",
+    `${agentAnswerPath(chatId, questionId)}/retry`,
+    { body: {} }
+  )
+}
+
+/** Stops an answer; what is already written is saved. */
+export function stopAgentAnswer(
+  chatId: string,
+  questionId: string
+): Promise<AnswerReply> {
+  return apiRequest<AnswerReply>(
+    "POST",
+    `${agentAnswerPath(chatId, questionId)}/stop`,
+    { body: {} }
+  )
 }
 
 /** Turns a chat's favourite mark on or off. */

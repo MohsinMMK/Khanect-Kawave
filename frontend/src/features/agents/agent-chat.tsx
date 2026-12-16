@@ -18,9 +18,11 @@ import { ChatLoadingState } from "@/components/chat/chat-states"
 import { useChatScroll } from "@/components/chat/hooks/use-chat-scroll"
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
+import { aiDay, countOf } from "@/features/ai/ai-format"
 import { useMinWidth } from "@/hooks/use-min-width"
+import { useAuth } from "@/lib/auth"
 import { isNotFound, serverRefusalReason } from "@/lib/http"
-import { useT } from "@/lib/i18n/i18n"
+import { useLanguage, useT } from "@/lib/i18n/i18n"
 import { formatShopDay, shopDay, shopToday } from "@/lib/shop-time"
 import { toast } from "@/lib/toast"
 import { useBusinessMutation } from "@/lib/use-business-mutation"
@@ -47,7 +49,8 @@ import {
   moveDraft,
   type OutgoingMessage,
 } from "./agent-drafts"
-import { messageParts, type AgentPart } from "./agent-message-parts"
+import { liveParts, messageParts, type AgentPart } from "./agent-message-parts"
+import { stopOfAnswer, stopOfError } from "./agent-stops"
 import { AgentWelcome } from "./agent-welcome"
 import {
   agentChatKey,
@@ -56,21 +59,23 @@ import {
   setAgentChatFavourite,
   type Agent,
   type AgentMessage,
+  type AgentQuestionsLow,
 } from "./agents-api"
+import { useAgentAnswer } from "./use-agent-answer"
 import { useAgentComposerTriggers } from "./use-agent-composer-triggers"
 import {
   canTryAgain,
   useAgentMessage,
   useNotSentWords,
 } from "./use-agent-message"
+import { useAgentStops } from "./use-agent-stops"
 
 /**
  * One chat with an agent: the saved messages, newest at the bottom, and the
- * message box. With no chat yet, the first message starts one. No AI is
- * connected, so the agent's side is the reply the server saved; nothing
- * here pretends to think, read or draft. The parts that would (steps, to-do
- * lists, questions, OKs) are in `agent-message-parts.ts`, and the example
- * chat in development shows them.
+ * message box. With no chat yet, the first message starts one. A sent
+ * question is saved and its answer read while it is written
+ * (`use-agent-answer.ts`); one that could not be answered says why in its
+ * place (`agent-stops.ts`).
  */
 export function AgentConversation({
   agent,
@@ -104,6 +109,8 @@ export function AgentConversation({
     queryKey: agentChatKey(chatId ?? ""),
     queryFn: ({ signal }) => fetchAgentChat(chatId!, signal),
     enabled: Boolean(chatId),
+    // A question asked in another tab shows here once this one is in use.
+    refetchOnWindowFocus: "always",
   })
   const {
     send,
@@ -126,6 +133,16 @@ export function AgentConversation({
         moveDraft(drafts, saved.agentId, saved.chatId)
     },
   })
+  const owner = useAuth().user?.role === "owner"
+  const answer = useAgentAnswer(chatId, chat.data, owner)
+  const notAnswered = answer.failed
+    ? answer.failed.refused
+      ? stopOfError(answer.failed.refused, owner)
+      : stopOfAnswer(answer.failed.code, owner)
+    : null
+  const refused =
+    outgoing?.state === "failed" ? stopOfError(outgoing.error, owner) : null
+  const stops = useAgentStops([notAnswered, refused])
   const notSentWords = useNotSentWords()
   const [mentions, setMentions] = useState<readonly string[]>([])
   const suggestions = useAgentComposerTriggers({
@@ -136,12 +153,32 @@ export function AgentConversation({
   const messages: readonly AgentMessage[] = chat.data?.messages ?? []
   const gone = chatId !== null && isNotFound(chat.error)
   const loading = chatId !== null && chat.isPending
+  const answering = answer.writing !== null || answer.asking
+  const asked = messages.findLast(({ role }) => role === "user")
+  const atEnd = asked !== undefined && messages.at(-1) === asked
+  // What the person waited for here is said once, when all of it is there.
+  const [waitedFor, setWaitedFor] = useState<string | null>(null)
+  if (answer.writing && answer.writing !== waitedFor)
+    setWaitedFor(answer.writing)
+  const spoken =
+    answering || !asked || asked.id !== waitedFor
+      ? ""
+      : notAnswered
+        ? stops.words(notAnswered)
+        : atEnd
+          ? ""
+          : (messages.at(-1)?.text ?? "")
+  const low = owner ? (chat.data?.low ?? null) : null
   const welcome = layout === "panel" && chatId === null && !outgoing
   // A reload that fails leaves the chat that is already on screen.
   const ready = !loading && !gone && !(chat.isError && !chat.data) && !welcome
   const scroll = useChatScroll({
     active: ready,
-    itemCount: messages.length + (outgoing ? 1 : 0),
+    itemCount:
+      messages.length +
+      (answering || notAnswered ? 1 : 0) +
+      (outgoing ? 1 : 0) +
+      (refused ? 1 : 0),
   })
 
   /** The person's own message always comes into view, however far up they read. */
@@ -185,46 +222,89 @@ export function AgentConversation({
         layout={layout}
         composer={
           gone ? null : (
-            <AgentComposer
-              agentName={agent.name}
-              value={value}
-              onValueChange={setValue}
-              onSend={(text, sent) => {
-                setMentions((known) => [...known, ...mentionedNames(sent)])
-                return sendAndShow(text)
-              }}
-              pending={pending}
-              inputRef={inputRef}
-              shortcut={shortcut}
-              autoFocus={autoFocus}
-              placeholder={
-                layout === "panel"
-                  ? t("agents.composer.panelPlaceholder")
-                  : undefined
-              }
-              {...suggestions}
-            />
+            <>
+              {low ? (
+                <QuestionsLow
+                  low={low}
+                  onOpen={() => stops.act("settings", () => undefined)}
+                />
+              ) : null}
+              <AgentComposer
+                agentName={agent.name}
+                value={value}
+                onValueChange={setValue}
+                onSend={(text, sent) => {
+                  setMentions((known) => [...known, ...mentionedNames(sent)])
+                  return sendAndShow(text)
+                }}
+                pending={pending}
+                answering={answering}
+                onStop={answer.writing ? answer.stop : undefined}
+                inputRef={inputRef}
+                shortcut={shortcut}
+                autoFocus={autoFocus}
+                placeholder={
+                  layout === "panel"
+                    ? t("agents.composer.panelPlaceholder")
+                    : undefined
+                }
+                {...suggestions}
+              />
+            </>
           )
         }
       >
         {outgoing?.state === "failed" ? (
           // Outside the messages, whose own live region would say it again.
           <p role="alert" className="sr-only">
-            {notSentWords(outgoing.error)}
+            {refused ? stops.words(refused) : notSentWords(outgoing.error)}
           </p>
         ) : null}
         {ready ? (
-          <AgentChatLog layout={layout} scroll={scroll}>
-            <Messages
-              agent={agent}
-              messages={messages}
-              mentions={mentions}
-              rows={rows}
-              outgoing={outgoing}
-              waiting={waiting}
-              onRetry={retry}
-            />
-          </AgentChatLog>
+          <>
+            <p role="status" className="sr-only">
+              {spoken}
+            </p>
+            <AgentChatLog layout={layout} scroll={scroll}>
+              <Messages
+                agent={agent}
+                messages={messages}
+                mentions={mentions}
+                rows={rows}
+                answer={
+                  !atEnd ? null : answering ? (
+                    <AgentAnswer
+                      agent={agent}
+                      parts={liveParts(answer.live, t)}
+                      busy
+                    />
+                  ) : notAnswered ? (
+                    <AgentAnswer
+                      agent={agent}
+                      parts={[stops.partOf(notAnswered)]}
+                      onErrorAction={(_, action) =>
+                        stops.act(action, answer.askAgain)
+                      }
+                    />
+                  ) : null
+                }
+                outgoing={outgoing}
+                refusal={
+                  outgoing && refused ? (
+                    <AgentAnswer
+                      agent={agent}
+                      parts={[stops.partOf(refused)]}
+                      onErrorAction={(_, action) =>
+                        stops.act(action, () => retry(outgoing.text))
+                      }
+                    />
+                  ) : null
+                }
+                waiting={waiting}
+                onRetry={retry}
+              />
+            </AgentChatLog>
+          </>
         ) : (
           <AgentChatBody layout={layout}>
             {welcome ? (
@@ -249,6 +329,32 @@ export function AgentConversation({
           </AgentChatBody>
         )}
       </AgentChatFrame>
+    </div>
+  )
+}
+
+/** The owner's questions are almost used up: how many, until when. */
+function QuestionsLow({
+  low,
+  onOpen,
+}: {
+  low: AgentQuestionsLow
+  onOpen: () => void
+}) {
+  const t = useT()
+  const language = useLanguage()
+  const questions = countOf(t, language, "agents.low.questions", low.left)
+  const date = aiDay(low.resets_at, language)
+  return (
+    <div className="flex items-center justify-between gap-2 px-1 text-xs text-warning-foreground">
+      <span>
+        {date
+          ? t("agents.low.leftUntil", { questions, date })
+          : t("agents.low.left", { questions })}
+      </span>
+      <Button type="button" variant="link" size="xs" onClick={onOpen}>
+        {t("agents.low.plan")}
+      </Button>
     </div>
   )
 }
@@ -281,16 +387,20 @@ function GoneChat({ onStartNew }: { onStartNew: () => void }) {
 }
 
 /**
- * The saved messages, with the day above each day's first one, then the one
- * on its way. It is one list, and a message keeps its row (`rows`) once it is
- * saved, so a screen reader hears it once.
+ * The saved messages, with the day above each day's first one, then the
+ * answer being written and the message on its way. It is one list, and a
+ * message keeps its row (`rows`) once it is saved, as an answer does under
+ * its question. A screen reader hears a person's message here once; the
+ * agent's side is said beside the list, when it is whole.
  */
 function Messages({
   agent,
   messages,
   mentions,
   rows,
+  answer,
   outgoing,
+  refusal,
   waiting,
   onRetry,
 }: {
@@ -298,7 +408,11 @@ function Messages({
   messages: readonly AgentMessage[]
   mentions: readonly string[]
   rows: Readonly<Record<string, string>>
+  /** The last question's answer as it is written, or why there is none. */
+  answer: ReactNode
   outgoing: OutgoingMessage | null
+  /** Why AI did not take the message on its way. */
+  refusal: ReactNode
   waiting: boolean
   onRetry: (text: string) => void
 }) {
@@ -309,7 +423,13 @@ function Messages({
     const before = messages[index - 1]
     const newDay = day !== null && day !== shopDay(before?.created_at)
     return (
-      <Fragment key={rows[message.id] ?? message.id}>
+      <Fragment
+        key={
+          message.role === "assistant" && before?.role === "user"
+            ? `answer-${before.id}`
+            : (rows[message.id] ?? message.id)
+        }
+      >
         {newDay ? (
           // A line of the chat: pinned to the top it would cover the words.
           <ChatDatePill className="static">
@@ -324,21 +444,30 @@ function Messages({
         ) : null}
         {message.role === "user" ? (
           <PersonRow
-            parts={messageParts(message, t("agents.chat.fixedReply"))}
+            parts={messageParts(message, t)}
             sentAt={message.created_at}
             mentions={mentions}
           />
         ) : (
-          <AgentAnswer
-            agent={agent}
-            parts={messageParts(message, t("agents.chat.fixedReply"))}
-            sentAt={message.created_at}
-            mentions={mentions}
-          />
+          <div aria-live="off">
+            <AgentAnswer
+              agent={agent}
+              parts={messageParts(message, t)}
+              sentAt={message.created_at}
+              mentions={mentions}
+            />
+          </div>
         )}
       </Fragment>
     )
   })
+  if (answer)
+    list.push(
+      <Fragment key={`answer-${messages.at(-1)?.id}`}>
+        {null}
+        <div aria-live="off">{answer}</div>
+      </Fragment>
+    )
   if (outgoing)
     list.push(
       <Fragment key={outgoing.id}>
@@ -346,11 +475,18 @@ function Messages({
         <PersonRow
           parts={[{ type: "text", text: outgoing.text }]}
           outgoing={outgoing}
+          refused={Boolean(refusal)}
           waiting={waiting}
           mentions={mentions}
           onRetry={() => onRetry(outgoing.text)}
         />
       </Fragment>
+    )
+  if (refusal)
+    list.push(
+      <div key="refusal" aria-live="off">
+        {refusal}
+      </div>
     )
   return list
 }
@@ -361,6 +497,7 @@ function PersonRow({
   sentAt,
   mentions,
   outgoing,
+  refused = false,
   waiting = false,
   onRetry,
 }: {
@@ -369,12 +506,14 @@ function PersonRow({
   mentions: readonly string[]
   /** Not saved yet. */
   outgoing?: OutgoingMessage
+  /** AI did not take it, and the note under it says why and what to do. */
+  refused?: boolean
   waiting?: boolean
   onRetry?: () => void
 }) {
   const t = useT()
   const failed = outgoing?.state === "failed"
-  const reason = failed ? serverRefusalReason(outgoing.error) : null
+  const reason = failed && !refused ? serverRefusalReason(outgoing.error) : null
   return (
     <div
       className="flex flex-col gap-1"
@@ -384,7 +523,7 @@ function PersonRow({
       <PersonMessage
         parts={parts}
         sentAt={sentAt}
-        state={waiting ? undefined : outgoing?.state}
+        state={waiting || refused ? undefined : outgoing?.state}
         mentions={mentions}
         onRetry={failed && canTryAgain(outgoing.error) ? onRetry : undefined}
       />

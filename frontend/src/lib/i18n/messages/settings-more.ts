@@ -166,6 +166,7 @@ export const settingsMoreEn = {
   "settings.sectionHint.tags":
     "Tags group records in tables, lists and filters.",
   "settings.sectionHint.agents": "Helpers and what they read.",
+  "settings.sectionHint.ai": "Who pays for this shop's AI answers.",
   "settings.sectionHint.warranty": "How long your warranties last by default.",
   "settings.sectionHint.quickKeys": "Buttons for the items you sell most.",
   "settings.sectionHint.tables": "Your floor plan of tables.",

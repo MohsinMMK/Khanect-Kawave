@@ -4,10 +4,13 @@ import {
   ArrowRight01Icon,
   CheckmarkCircle02Icon,
   CircleIcon,
+  Clock01Icon,
   File01Icon,
   Image01Icon,
   LinkSquare02Icon,
   Route01Icon,
+  Search01Icon,
+  SparklesIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Link } from "@tanstack/react-router"
@@ -95,6 +98,7 @@ import type {
   AgentSourcesPart,
   AgentSuggestion,
   AgentTable,
+  AgentTracePart,
   AgentTraceStep,
 } from "./agent-message-parts"
 import { useAgentLink } from "./use-agent-move"
@@ -150,13 +154,7 @@ function PartView({
         />
       )
     case "trace":
-      return (
-        <Trace>
-          {part.steps.map((step) => (
-            <TraceStep key={step.id} step={step} />
-          ))}
-        </Trace>
-      )
+      return <TracePart part={part} />
     case "plan":
       return <PlanPart part={part} />
     case "records":
@@ -207,6 +205,30 @@ function PartView({
         />
       ) : null
   }
+}
+
+function TracePart({ part }: { part: AgentTracePart }) {
+  const steps = part.steps.map((step) => (
+    <TraceStep key={step.id} step={step} />
+  ))
+  if (!part.summary) return <Trace>{steps}</Trace>
+  return (
+    <Trace>
+      <TraceCollapsible>
+        <TraceCollapsibleTrigger>
+          <TraceLine>
+            <TraceIcon>
+              <HugeiconsIcon icon={Search01Icon} aria-hidden="true" />
+            </TraceIcon>
+            <TraceTitle>{part.summary}</TraceTitle>
+          </TraceLine>
+        </TraceCollapsibleTrigger>
+        <TraceCollapsibleContent>
+          <div className="flex flex-col gap-2">{steps}</div>
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
+    </Trace>
+  )
 }
 
 function PartIcon({ name }: { name: AgentPartIcon }) {
@@ -740,6 +762,14 @@ function SourceLine({
   )
 }
 
+const ERROR_ICONS = {
+  stopped: Alert02Icon,
+  waiting: Clock01Icon,
+  off: SparklesIcon,
+  unavailable: Alert02Icon,
+} as const satisfies Record<NonNullable<AgentErrorPart["look"]>, unknown>
+
+/** What stopped and what to do next, on a quiet grey block. */
 function ErrorPart({
   part,
   onAction,
@@ -747,44 +777,46 @@ function ErrorPart({
   part: AgentErrorPart
   onAction?: (actionId: string) => void
 }) {
-  const line = (
-    <TraceLine status="error">
-      <TraceIcon>
-        <HugeiconsIcon icon={Alert02Icon} aria-hidden="true" />
-      </TraceIcon>
-      <TraceTitle>{part.title}</TraceTitle>
-    </TraceLine>
-  )
+  const look = part.look ?? "stopped"
   return (
-    <div className="flex flex-col gap-3">
-      <Trace>
+    <Item variant="muted" size="sm" data-slot="agent-error" data-look={look}>
+      <ItemMedia variant="icon" className="self-start">
+        <span
+          // As tall as the title's line, so the icon sits beside it.
+          className={cn(
+            "flex h-5 items-center",
+            look === "stopped" ? "text-destructive" : "text-muted-foreground"
+          )}
+        >
+          <HugeiconsIcon icon={ERROR_ICONS[look]} aria-hidden="true" />
+        </span>
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <p dir="auto" className="text-sm font-medium">
+          {part.title}
+        </p>
         {part.detail ? (
-          <TraceCollapsible defaultOpen>
-            <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
-            <TraceCollapsibleContent>
-              <ChatMessageText text={part.detail} />
-            </TraceCollapsibleContent>
-          </TraceCollapsible>
-        ) : (
-          line
-        )}
-      </Trace>
-      {onAction && part.actions?.length ? (
-        <div className="flex flex-wrap gap-2">
-          {part.actions.map((action) => (
-            <Button
-              key={action.id}
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => onAction(action.id)}
-            >
-              {action.label}
-            </Button>
-          ))}
-        </div>
-      ) : null}
-    </div>
+          <p dir="auto" className="text-xs text-muted-foreground">
+            {part.detail}
+          </p>
+        ) : null}
+        {onAction && part.actions?.length ? (
+          <div className="flex flex-wrap gap-2 pt-2">
+            {part.actions.map((action, index) => (
+              <Button
+                key={action.id}
+                type="button"
+                variant={index === 0 ? "default" : "outline"}
+                size="sm"
+                onClick={() => onAction(action.id)}
+              >
+                {action.label}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+      </ItemContent>
+    </Item>
   )
 }
 

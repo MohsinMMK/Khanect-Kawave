@@ -30,8 +30,10 @@ import { AgentComposer } from "./agent-composer"
 import { composerValue, focusBoxEnd, joinWords } from "./agent-composer-text"
 import { carryWords, draftOf, moveDraft } from "./agent-drafts"
 import { AgentMark } from "./agent-mark"
+import { AgentMessageParts } from "./agent-message-parts-view"
 import { PART_ICONS } from "./agent-part-icons"
 import { AgentSettingsSheet } from "./agent-settings-sheet"
+import { stopOfError } from "./agent-stops"
 import { EXAMPLE_QUESTIONS } from "./agent-suggestions"
 import {
   agentChatKey,
@@ -49,6 +51,7 @@ import { CreateAgentDialog } from "./create-agent-dialog"
 import { useAgentComposerTriggers } from "./use-agent-composer-triggers"
 import { useAgentGreeting } from "./use-agent-greeting"
 import { useAgentMessage, useNotSentWords } from "./use-agent-message"
+import { useAgentStops } from "./use-agent-stops"
 
 type OpenTarget = { agent?: string; chat?: string; replace?: boolean }
 
@@ -57,8 +60,7 @@ const PREVIOUS_CHATS = 5
 
 /**
  * Home › Agents (owner approval, 12 Dec 2026): ask the shop's agents and
- * read their chats. Nothing here is AI yet: a message is saved and the
- * agent's side is the server's fixed reply.
+ * read their chats.
  */
 export function AgentsPage({
   agentId,
@@ -373,6 +375,10 @@ function AskAgent({
           moveDraft(drafts, agentId, chatId)
       },
     })
+  const owner = useAuth().user?.role === "owner"
+  const refused =
+    outgoing?.state === "failed" ? stopOfError(outgoing.error, owner) : null
+  const stops = useAgentStops([refused])
   function takeWords(): ComposerValue {
     // Leaving the box first ends a word a phone's keyboard still composes.
     if (document.activeElement instanceof HTMLElement)
@@ -406,9 +412,6 @@ function AskAgent({
         {agent.job ? (
           <p className="max-w-md text-sm text-muted-foreground">{agent.job}</p>
         ) : null}
-        <p className="max-w-md text-xs text-balance text-muted-foreground">
-          {t("agents.notConnected")}
-        </p>
         <AgentComposer
           agentName={agent.name}
           value={value}
@@ -419,7 +422,21 @@ function AskAgent({
           inputRef={box}
           {...suggestions}
         />
-        {outgoing?.state === "failed" ? (
+        {refused ? (
+          <div className="w-full text-start">
+            <p role="alert" className="sr-only">
+              {stops.words(refused)}
+            </p>
+            <AgentMessageParts
+              parts={[stops.partOf(refused)]}
+              onErrorAction={(_, action) =>
+                stops.act(action, () => {
+                  send(outgoing!.text).catch(() => undefined)
+                })
+              }
+            />
+          </div>
+        ) : outgoing?.state === "failed" ? (
           <Alert variant="destructive" className="text-start">
             <AlertDescription>
               <span dir="auto">{notSentWords(outgoing.error)}</span>

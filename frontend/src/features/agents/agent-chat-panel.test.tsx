@@ -83,6 +83,7 @@ vi.mock("@/lib/http", async (importOriginal) => {
       created_at: chat.last_message_at,
     },
   ]
+  const STOPPED = { question_id: "m1", state: "failed", code: "ai_empty" }
   return {
     ...actual,
     apiRequest: vi.fn(async (method: string, path: string) => {
@@ -92,7 +93,7 @@ vi.mock("@/lib/http", async (importOriginal) => {
         if (server.failSave)
           throw new actual.ApiRequestError("No", 500, "internal")
         await new Promise<void>((resolve) => (server.finishSave = resolve))
-        return { chat, messages: CHAT_MESSAGES }
+        return { chat, messages: CHAT_MESSAGES, answer: STOPPED, low: null }
       }
       if (pathname === "/api/agents")
         return {
@@ -103,7 +104,7 @@ vi.mock("@/lib/http", async (importOriginal) => {
       if (pathname === "/api/agent-chats")
         return { chats: [chat], next_cursor: null }
       if (pathname === "/api/agent-chats/chat-1")
-        return { chat, messages: CHAT_MESSAGES }
+        return { chat, messages: CHAT_MESSAGES, answer: STOPPED, low: null }
       throw new actual.ApiRequestError("Not found", 404, "not_found")
     }),
   }

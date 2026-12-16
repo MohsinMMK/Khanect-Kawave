@@ -8,6 +8,7 @@ import {
 import { useOptionalAppearance } from "@/lib/appearance-context"
 
 import type { agentsEn } from "./messages/agents"
+import type { aiEn } from "./messages/ai-en"
 import type { calendarEn } from "./messages/calendar-en"
 import { consoleAr, consoleEn } from "./messages/console"
 import type { consolePagesEn } from "./messages/console-pages-en"
@@ -56,6 +57,7 @@ type LazyKey =
   | keyof typeof homePageEn
   | keyof typeof dashboardEn
   | keyof typeof agentsEn
+  | keyof typeof aiEn
   | keyof typeof onboardingTourEn
 
 /** Both languages of one screen catalog carry every English key. */
@@ -109,6 +111,10 @@ const LAZY_MESSAGES = {
     en: () => import("./messages/agents").then((module) => module.agentsEn),
     ar: () => import("./messages/agents").then((module) => module.agentsAr),
   },
+  ai: {
+    en: () => import("./messages/ai-en").then((module) => module.aiEn),
+    ar: () => import("./messages/ai-ar").then((module) => module.aiAr),
+  },
   onboarding: {
     en: () =>
       import("./messages/onboarding-tour").then(
@@ -126,6 +132,7 @@ const LAZY_MESSAGES = {
   home: LazyCatalog<typeof homePageEn>
   dashboard: LazyCatalog<typeof dashboardEn>
   agents: LazyCatalog<typeof agentsEn>
+  ai: LazyCatalog<typeof aiEn>
   onboarding: LazyCatalog<typeof onboardingTourEn>
 }
 

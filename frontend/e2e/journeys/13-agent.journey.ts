@@ -34,7 +34,9 @@ async function ensureAgent(page: Page): Promise<void> {
   await expect(create).toBeHidden()
 }
 
-test("the agent stays open beside the page and keeps its chat", async ({
+// This runtime has no AI (no key and no plan), so every question is refused
+// with `ai_off` and nothing is saved. Answers are covered by the unit tests.
+test("the agent stays open beside the page and says when AI is off", async ({
   page,
 }) => {
   await ensureAgent(page)
@@ -55,23 +57,30 @@ test("the agent stays open beside the page and keeps its chat", async ({
   await page.keyboard.type(text)
   await page.keyboard.press("Enter")
   const log = agent.getByRole("log")
-  await expect(log.getByText(text)).toBeVisible()
-  await expect(log.getByText(/isn't connected yet/)).toBeVisible()
+  await expect(log.getByText("AI is off for this shop")).toBeVisible()
+  await expectAccessible(page)
 
-  // Unsent words wait for their chat while another one is open.
-  await box.click()
-  await page.keyboard.type("Half a thought")
-  await agent.getByRole("button", { name: "New chat" }).click()
-  await expect(box).not.toContainText("Half a thought")
-  await agent
-    .getByRole("button", { name: new RegExp(text.replace("?", "\\?")) })
-    .click()
-  await expect(box).toContainText("Half a thought")
+  // The words stay in the box, ready to send once AI is on.
+  await expect(box).toContainText(text)
+  const answer = await page.request.get("/api/agent-chats")
+  const { chats } = (await answer.json()) as {
+    chats: ReadonlyArray<{ title: string }>
+  }
+  expect(chats.some(({ title }) => title.includes(text))).toBe(false)
 
-  // It stays open on another page, with the same chat.
+  // It stays open on another page, with the same words.
   await sidebarLink(page, "Invoices").click()
   await expect(page).toHaveURL(/\/invoices/)
-  await expect(log.getByText(text)).toBeVisible()
+  await expect(box).toContainText(text)
+
+  // The owner's way out is the AI settings page.
+  await log.getByRole("button", { name: "Set up AI" }).click()
+  await expect(page).toHaveURL(/\/settings\/ai/)
+  const choices = page
+    .getByRole("main")
+    .getByRole("radiogroup", { name: "AI comes from" })
+  await expect(choices.getByRole("radio", { name: /^Off/ })).toBeChecked()
+  await expect(agent).toBeVisible()
 })
 
 test("browser Back asks before it drops a half-typed customer", async ({

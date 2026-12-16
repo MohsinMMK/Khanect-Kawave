@@ -16,6 +16,7 @@ import {
   RestaurantTableIcon,
   Shield01Icon,
   SidebarLeftIcon,
+  SparklesIcon,
   StoreLocation01Icon,
   Tag01Icon,
   Task01Icon,
@@ -97,6 +98,7 @@ export const SECTION_OPTIONS: SectionOption[] = [
   option("sidebar", "sidebar", "Customise", SidebarLeftIcon),
   option("custom-fields", "customFields", "Customise", PropertyEditIcon),
   option("tags", "tags", "Customise", Tag01Icon),
+  option("ai", "ai", "Customise", SparklesIcon),
   option("agents", "agents", "Customise", AiMagicIcon),
   option("warranty", "warranty", "Customise", Shield01Icon),
   option("quick-keys", "quickKeys", "Customise", GridViewIcon),
@@ -164,6 +166,7 @@ export function useSettingsSections() {
         section.value === "custom-fields" ||
         section.value === "tags" ||
         section.value === "agents" ||
+        section.value === "ai" ||
         section.value === "activity" ||
         section.value === "trash"
       )

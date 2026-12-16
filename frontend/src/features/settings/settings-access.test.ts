@@ -15,6 +15,7 @@ const ALL: SettingsSection[] = [
   "capabilities",
   "system",
   "readiness",
+  "ai",
 ]
 
 function visible(
@@ -28,6 +29,13 @@ function visible(
 }
 
 describe("settingsSectionVisible", () => {
+  it("shows who pays for AI to the owner alone", () => {
+    expect(visible("owner")).toContain("ai")
+    const every = ["member_manage", "business_configure", "schema_manage"]
+    expect(visible("accountant", every)).not.toContain("ai")
+    expect(visible("cashier", every)).not.toContain("ai")
+  })
+
   it("keeps every section for an owner and hides warranty only when its capability is off", () => {
     expect(visible("owner")).toEqual(ALL)
     expect(visible("owner", [])).toEqual(ALL)

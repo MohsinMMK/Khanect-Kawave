@@ -9,6 +9,8 @@ import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 
+import { translate, type Translate } from "@/lib/i18n/i18n"
+
 import {
   messageParts,
   type AgentPart,
@@ -41,6 +43,8 @@ const QUESTION: AgentPart = {
   ],
 }
 
+const t: Translate = (key, values) => translate("en", key, values)
+
 describe("AgentMessageParts", () => {
   it("shows a saved message as one text part, never as HTML", () => {
     const text = '<img src=x onerror="alert(1)"> **hello**\nsecond line'
@@ -51,7 +55,7 @@ describe("AgentMessageParts", () => {
         text,
         created_at: "2026-12-16T09:00:00Z",
       },
-      "Not connected"
+      t
     )
     expect(parts).toEqual([{ type: "text", text }])
     const { container } = renderParts([...parts])
@@ -62,12 +66,61 @@ describe("AgentMessageParts", () => {
   it("replaces only the agent's fixed reply, never what a person wrote", () => {
     const text = "The Shop helper isn't connected yet. Your message is saved."
     const saved = { id: "m1", text, created_at: "2026-12-16T09:00:00Z" }
-    expect(
-      messageParts({ ...saved, role: "assistant" }, "Not connected")
-    ).toEqual([{ type: "text", text: "Not connected" }])
-    expect(messageParts({ ...saved, role: "user" }, "Not connected")).toEqual([
+    expect(messageParts({ ...saved, role: "assistant" }, t)).toEqual([
+      {
+        type: "text",
+        text: "This agent isn't connected yet. Your message is saved.",
+      },
+    ])
+    expect(messageParts({ ...saved, role: "user" }, t)).toEqual([
       { type: "text", text },
     ])
+  })
+
+  it("keeps what a saved answer looked up under one closed line", async () => {
+    const user = userEvent.setup()
+    renderParts([
+      ...messageParts(
+        {
+          id: "m1",
+          role: "assistant",
+          text: "QAR 900.00 today.",
+          created_at: "2026-12-16T09:00:00Z",
+          lookups: ["sales_today", "sales_today", "who_owes", "new_kind"],
+        },
+        t
+      ),
+    ])
+    expect(screen.queryByText("Looked at today's sales")).toBeNull()
+    await user.click(
+      screen.getByRole("button", { name: "Looked at your records" })
+    )
+    // Each look-up once, and one this app does not know in plain words.
+    expect(screen.getAllByText("Looked at today's sales")).toHaveLength(1)
+    expect(screen.getByText("Looked at who owes you")).toBeInTheDocument()
+    expect(screen.queryByText(/new_kind/)).toBeNull()
+  })
+
+  it("draws a stop as a grey block with no coloured edge", () => {
+    const { container } = renderParts(
+      [
+        {
+          type: "error",
+          id: "ai_off",
+          look: "off",
+          title: "AI is off for this shop",
+          actions: [
+            { id: "settings", label: "Set up AI" },
+            { id: "again", label: "Try again" },
+          ],
+        },
+      ],
+      { onErrorAction: vi.fn() }
+    )
+    const block = container.querySelector('[data-slot="agent-error"]')!
+    expect(block.className).toMatch(/border-transparent/)
+    expect(block.className).not.toMatch(/(border|ring|outline)-(primary|dest)/)
+    expect(screen.getAllByRole("button")).toHaveLength(2)
   })
 
   it("shows a mentioned name as a chip and leaves other names alone", () => {

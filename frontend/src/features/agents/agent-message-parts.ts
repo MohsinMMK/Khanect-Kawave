@@ -1,12 +1,15 @@
 import type { LinkProps } from "@tanstack/react-router"
 
+import type { Translate } from "@/lib/i18n/i18n"
+
 import type { AgentMessage } from "./agents-api"
+import type { LiveAnswer } from "./use-agent-answer"
 
 /**
  * What an agent's message is made of. Every part is plain data: the words are
  * already written in the reader's language, and nothing in it is HTML or a
- * function, so a saved answer can hold the same parts one day. A saved message
- * is one text part today (`messageParts`).
+ * function. A saved message is its text, after what it looked up
+ * (`messageParts`).
  */
 export type AgentPart =
   | AgentTextPart
@@ -63,6 +66,8 @@ export type AgentTraceStep = {
 export type AgentTracePart = {
   type: "trace"
   steps: readonly AgentTraceStep[]
+  /** Folds the steps under this one line, closed until it is opened. */
+  summary?: string
 }
 
 export type AgentPlanStep = {
@@ -167,6 +172,11 @@ export type AgentSourcesPart = {
 export type AgentErrorPart = {
   type: "error"
   id: string
+  /**
+   * What the picture says: something broke (the default, in red), it waits
+   * for a date or a person, AI is off, or it is away for now.
+   */
+  look?: "stopped" | "waiting" | "off" | "unavailable"
   title: string
   detail?: string
   actions?: readonly { id: string; label: string }[]
@@ -201,22 +211,105 @@ export type AgentPartHandlers = {
 }
 
 /**
- * What the server saves as the agent's side until an AI is connected
- * (`ASSISTANT_REPLY`, `backend/src/domain/agents.rs`): always English, and it
- * names an agent the shop may not have.
+ * What the server saved as the agent's side before answers came from an AI:
+ * always English, and it names an agent the shop may not have. Old chats
+ * still hold it.
  */
 const SAVED_FIXED_REPLY =
   "The Shop helper isn't connected yet. Your message is saved."
 
+/** Each look-up's icon; one this app does not know yet gets its own words. */
+const LOOKUP_ICONS = {
+  sales_today: "reports",
+  sales_by_day: "reports",
+  who_owes: "customers",
+  what_we_owe: "supplier",
+  low_stock: "stock",
+  other: "file",
+} as const satisfies Record<string, AgentPartIcon>
+
+/** One look-up as a step, such as "Looked at today's sales". */
+export function lookupStep(
+  id: string,
+  name: string,
+  t: Translate,
+  running = false
+): AgentTraceStep {
+  const known = (
+    Object.hasOwn(LOOKUP_ICONS, name) ? name : "other"
+  ) as keyof typeof LOOKUP_ICONS
+  return {
+    id,
+    title: t(`agents.lookup.${running ? "running" : "done"}.${known}`),
+    icon: LOOKUP_ICONS[known],
+    ...(running ? { state: "running" as const } : {}),
+  }
+}
+
+/** What an answer looked up, folded under one line. */
+const lookedUp = (
+  steps: readonly AgentTraceStep[],
+  t: Translate
+): AgentTracePart[] =>
+  steps.length > 0
+    ? [{ type: "trace", summary: t("agents.answer.looked"), steps }]
+    : []
+
 /**
- * A saved message is one text part: its text, as it was written. Only the
- * server's fixed reply is shown in the person's language instead.
+ * An answer while it is written: each look-up as it happens, then the words.
+ * It ends in the same parts `messageParts` makes of the saved answer.
+ */
+export function liveParts(
+  live: LiveAnswer | null,
+  t: Translate
+): readonly AgentPart[] {
+  const steps = (live?.lookups ?? []).map(({ id, name, running }) =>
+    lookupStep(id, name, t, running && !live?.text)
+  )
+  if (live?.text)
+    return [
+      ...lookedUp(steps, t),
+      { type: "text", text: live.text, streaming: true },
+    ]
+  const busy = steps.some(({ state }) => state === "running")
+  return [
+    {
+      type: "trace",
+      steps: busy
+        ? steps
+        : [
+            ...steps,
+            {
+              id: "working",
+              title: t("agents.answer.working"),
+              state: "running",
+            },
+          ],
+    },
+  ]
+}
+
+/**
+ * A saved message: what it looked up, closed, then its text as it was
+ * written. Only the old fixed reply is shown in the person's language.
  */
 export function messageParts(
   message: AgentMessage,
-  fixedReply: string
+  t: Translate
 ): readonly AgentPart[] {
-  const isFixedReply =
-    message.role === "assistant" && message.text === SAVED_FIXED_REPLY
-  return [{ type: "text", text: isFixedReply ? fixedReply : message.text }]
+  const assistant = message.role === "assistant"
+  const lookups = assistant ? [...new Set(message.lookups ?? [])] : []
+  return [
+    ...lookedUp(
+      lookups.map((name) => lookupStep(name, name, t)),
+      t
+    ),
+    {
+      type: "text",
+      text:
+        assistant && message.text === SAVED_FIXED_REPLY
+          ? t("agents.chat.fixedReply")
+          : message.text,
+    },
+  ]
 }

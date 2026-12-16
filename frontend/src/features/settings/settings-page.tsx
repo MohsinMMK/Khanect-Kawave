@@ -40,7 +40,7 @@ import {
 } from "@/lib/api"
 import { answerMove, isMoveAnswered } from "@/hooks/use-leave-guard"
 import { useAuth } from "@/lib/auth"
-import { useT, type MessageKey } from "@/lib/i18n/i18n"
+import { loadMessages, useT, type MessageKey } from "@/lib/i18n/i18n"
 import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole, isOwner } from "@/lib/roles"
@@ -126,6 +126,11 @@ const SettingsAgentsSection = lazy(() =>
     default: module.SettingsAgentsSection,
   }))
 )
+const SettingsAiSection = lazy(() =>
+  Promise.all([import("./settings-ai"), loadMessages("ai")]).then(
+    ([module]) => ({ default: module.SettingsAiSection })
+  )
+)
 
 /**
  * Pages that do not wait for shop settings: Profile comes from the session,
@@ -146,6 +151,7 @@ const PERSONAL_SECTIONS: ReadonlySet<SettingsSection> = new Set([
   "custom-fields",
   "tags",
   "agents",
+  "ai",
   "activity",
   "trash",
 ])
@@ -455,6 +461,8 @@ export function SettingsPage({
         return <TagsSection />
       case "agents":
         return <SettingsAgentsSection />
+      case "ai":
+        return <SettingsAiSection />
       case "activity":
         return <ActivityLogSection />
       case "trash":

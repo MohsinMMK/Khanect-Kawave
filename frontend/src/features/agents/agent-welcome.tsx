@@ -46,9 +46,6 @@ export function AgentWelcome({
           <p className="text-sm text-muted-foreground">
             {t("agents.welcome.text")}
           </p>
-          <p className="text-xs text-balance text-muted-foreground">
-            {t("agents.notConnected")}
-          </p>
         </div>
         <AgentSuggestionList
           tone="secondary"
