@@ -11,6 +11,7 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { DatabaseRegisterPage } from "@/components/database/database-register-page"
 import type { DatabaseLegacyLink } from "@/components/database/use-database-register-page"
 import { errorMessage } from "@/components/form-utils"
+import { HeldByAddress } from "@/components/held-by-address"
 import { useRecordAddMode } from "@/components/record-sheet-model"
 import { DiscardChangesDialog } from "@/components/leave-guard-dialog"
 import { UnsavedLeaveGuard } from "@/components/unsaved-leave-guard"
@@ -432,17 +433,23 @@ export function TransfersWorkspace({
     selectable.filter((location) => location.is_active).length < 2
   const transfer = detail.data
   const sheetOpen = selectedId !== null
-  // Opening or switching to another transfer clears what was typed for the
-  // last one. While a movement posts or its outcome is unknown, another
-  // transfer cannot open; closing still works.
+  // What was typed belongs to the transfer it was typed for: however that one
+  // is left (Close, another row, browser Back, a link), it starts empty next
+  // time. A movement being posted keeps its values for Try again.
+  const [typedFor, setTypedFor] = useState(selectedId)
+  if (typedFor !== selectedId && !postingLocked) {
+    setTypedFor(selectedId)
+    setLegQty({})
+    clearLossEntry()
+  }
+  // While a movement posts or its outcome is unknown, another transfer cannot
+  // open; closing still works.
   const guardTransfer =
     (write: (patch: Partial<TransferSearch>) => void) =>
     (patch: Partial<TransferSearch>) => {
       const next = patch.transfer
       if (next !== undefined && next !== search.transfer) {
         if (postingLocked) return
-        setLegQty({})
-        clearLossEntry()
         setActionError(null)
       }
       write(patch)
@@ -719,9 +726,11 @@ export function TransfersWorkspace({
         }}
       />
       {/* The open transfer (side peek or full page) asks as its Close does
-          when a link in the agent leads to another page. */}
+          when another row, browser Back or a link takes it away. */}
       {sheetOpen && transferDirty ? (
-        <UnsavedLeaveGuard unsaved isDiscarded={() => false} />
+        <HeldByAddress keys={["transfer"]}>
+          <UnsavedLeaveGuard unsaved replaceable isDiscarded={() => false} />
+        </HeldByAddress>
       ) : null}
     </DatabaseRegisterPage>
   )

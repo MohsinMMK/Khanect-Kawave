@@ -917,6 +917,7 @@ export function DatabasePeekPanel({
 }) {
   return (
     <aside
+      data-slot="database-peek"
       tabIndex={-1}
       data-closing={closing || undefined}
       className={cn(

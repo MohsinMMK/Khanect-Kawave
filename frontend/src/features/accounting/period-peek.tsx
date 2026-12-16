@@ -13,6 +13,7 @@ import {
   Link01Icon,
   MoreHorizontalIcon,
 } from "@hugeicons/core-free-icons"
+import { useAddFormReplaced } from "@/hooks/use-add-form-replaced"
 import { toast } from "@/lib/toast"
 
 import {
@@ -307,6 +308,12 @@ export function PeriodPeek({
     addClosed()
     resetAdd()
   }, [addGone, addClosed, resetAdd])
+  useAddFormReplaced({
+    recordId: periodId,
+    addMode: record.addMode,
+    saving: busy,
+    reset: resetAdd,
+  })
 
   // Open books is a property page in the same peek a saved period opens in,
   // so saving turns it into that period's page without a jump.

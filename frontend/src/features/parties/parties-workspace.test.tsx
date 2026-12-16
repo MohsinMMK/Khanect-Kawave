@@ -1349,6 +1349,38 @@ describe("Customers and Suppliers registers", () => {
     ).toBeInTheDocument()
   })
 
+  it("asks once before a row replaces a half-typed customer, and the next New is empty", async () => {
+    stubParties()
+    const user = userEvent.setup()
+    renderPartiesList()
+    const row = await screen.findByRole("button", {
+      name: "Open Fatima Al-Sabah",
+    })
+    const nameField = async () =>
+      within(
+        await screen.findByRole("complementary", { name: "Add customer" })
+      ).getByRole("textbox", { name: "Name" })
+    await user.click(screen.getByRole("button", { name: "New" }))
+    await user.type(await nameField(), "Corner Sto")
+
+    await user.click(row)
+    await screen.findByRole("alertdialog")
+    await user.click(screen.getByRole("button", { name: "Keep editing" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(await nameField()).toHaveValue("Corner Sto")
+
+    await user.click(row)
+    await screen.findByRole("alertdialog")
+    await user.click(screen.getByRole("button", { name: "Discard" }))
+    await screen.findByRole("complementary", {
+      name: peekName("Fatima Al-Sabah"),
+    })
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "New" }))
+    expect(await nameField()).toHaveValue("")
+  })
+
   it("keeps the add form and shows a rejected save", async () => {
     let answer = () => {}
     const held = new Promise<void>((resolve) => {

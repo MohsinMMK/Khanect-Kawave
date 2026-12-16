@@ -82,6 +82,19 @@ export function useLeaveGuard({
   }
 }
 
+const NOT_HELD: readonly string[] = []
+
+/** Whether one of `keys` has another value in the next address. */
+function changesAny(
+  keys: readonly string[],
+  current: object,
+  next: object
+): boolean {
+  const valueIn = (search: object, key: string) =>
+    JSON.stringify((search as Readonly<Record<string, unknown>>)[key] ?? null)
+  return keys.some((key) => valueIn(current, key) !== valueIn(next, key))
+}
+
 /** Lets a close or save made together with the move reach the screen. */
 const settled = () =>
   new Promise<void>((resolve) => {
@@ -92,24 +105,40 @@ const settled = () =>
  * `useLeaveGuard` for a sheet that closes itself. A save often closes the
  * sheet and moves on in one step, while the sheet still counts as unsaved,
  * so a move is only asked about when the edits are still there a moment
- * later. Only a move to another page asks, not a reload of the browser.
+ * later. A reload of the browser is not asked about.
+ *
+ * A move within the same page asks only when it would take the sheet away:
+ * it changes one of the address values in `heldBy`, and it is not the app's
+ * own close or save, which replaces the history entry. `replaceable` is for
+ * a sheet beside a page that still works, where a replace can also be
+ * another row taking its place.
  */
 export function useSettledLeaveGuard({
   isUnsaved,
   pathname,
+  heldBy = NOT_HELD,
+  replaceable = false,
 }: {
   /** Read live, both when the move starts and once it has settled. */
   isUnsaved: () => boolean
   pathname: string
+  /** The search keys that keep the sheet open on this page. */
+  heldBy?: readonly string[]
+  /** A replaced history entry can also drop the sheet's values. */
+  replaceable?: boolean
 }): LeaveGuard {
-  const latest = useRef({ isUnsaved, pathname })
+  const latest = useRef({ isUnsaved, pathname, heldBy, replaceable })
   useEffect(() => {
-    latest.current = { isUnsaved, pathname }
-  }, [isUnsaved, pathname])
+    latest.current = { isUnsaved, pathname, heldBy, replaceable }
+  }, [isUnsaved, pathname, heldBy, replaceable])
   const blocker = useBlocker({
-    shouldBlockFn: async ({ next }) => {
+    shouldBlockFn: async ({ action, current, next }) => {
       if (isMoveAnswered()) return false
-      if (next.pathname === latest.current.pathname) return false
+      const sheet = latest.current
+      if (next.pathname === sheet.pathname) {
+        if (action === "REPLACE" && !sheet.replaceable) return false
+        if (!changesAny(sheet.heldBy, current.search, next.search)) return false
+      }
       if (!latest.current.isUnsaved()) return false
       await settled()
       return latest.current.isUnsaved()

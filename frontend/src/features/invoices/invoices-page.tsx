@@ -10,6 +10,7 @@ import type {
   DatabaseRecordSlot,
   DatabaseRegisterPlace,
 } from "@/components/database/use-database-register-page"
+import { HeldByAddress } from "@/components/held-by-address"
 import { useRegisterRow } from "@/features/sales-documents/use-register-row"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
@@ -187,13 +188,15 @@ export function InvoicesPage({
       {place ? null : (
         <NewInvoiceDialog open={newOpen} onOpenChange={setNewOpen} />
       )}
-      <SaleReturnSheet
-        originalId={canReturn ? search.returnFor : undefined}
-        exchange={search.exchange}
-        onClose={() =>
-          onSearchChange({ returnFor: undefined, exchange: undefined })
-        }
-      />
+      <HeldByAddress keys={["returnFor", place?.pin ? "tab" : undefined]}>
+        <SaleReturnSheet
+          originalId={canReturn ? search.returnFor : undefined}
+          exchange={search.exchange}
+          onClose={() =>
+            onSearchChange({ returnFor: undefined, exchange: undefined })
+          }
+        />
+      </HeldByAddress>
     </div>
   )
 }

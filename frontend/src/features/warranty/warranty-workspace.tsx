@@ -17,6 +17,7 @@ import type {
   DatabaseRegisterPageOptions,
   DatabaseRegisterUrl,
 } from "@/components/database/use-database-register-page"
+import { HeldByAddress } from "@/components/held-by-address"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { passesServerRules } from "@/components/database/database-server-rules"
@@ -186,6 +187,13 @@ export function WarrantyWorkspace({
   const [addedId, setAddedId] = useState<string | null>(null)
   if (addedId && search.claim === addedId) setAddedId(null)
   const [savedRecord, setSavedRecord] = useState<ClaimRecord | null>(null)
+  // A claim note a link opened in place of the add form ends it, so leaving
+  // that claim does not bring the form back.
+  const [seenClaim, setSeenClaim] = useState(search.claim)
+  if (search.claim !== seenClaim) {
+    setSeenClaim(search.claim)
+    if (search.claim) setAdding(false)
+  }
 
   function resetClaim() {
     setAdding(false)
@@ -695,23 +703,25 @@ function WarrantyFrame({
     onSearchChange({ claim: undefined })
   }
   const claimSheet = claimHere ? (
-    <WarrantyClaimSheet
-      sheetLayout={claimLayout}
-      presentation={claimPageOpen ? "page" : "drawer"}
-      onBack={closeClaim}
-      claimId={claimId}
-      record={
-        loadedClaim ??
-        (claim.saved && claim.saved.claim.id === claimId
-          ? claim.saved
-          : undefined)
-      }
-      adding={claim.adding}
-      addStart={claim.addStart}
-      onClose={closeClaim}
-      onSwitch={(id) => onSearchChange({ claim: id })}
-      onAdded={claim.added}
-    />
+    <HeldByAddress keys={["claim"]}>
+      <WarrantyClaimSheet
+        sheetLayout={claimLayout}
+        presentation={claimPageOpen ? "page" : "drawer"}
+        onBack={closeClaim}
+        claimId={claimId}
+        record={
+          loadedClaim ??
+          (claim.saved && claim.saved.claim.id === claimId
+            ? claim.saved
+            : undefined)
+        }
+        adding={claim.adding}
+        addStart={claim.addStart}
+        onClose={closeClaim}
+        onSwitch={(id) => onSearchChange({ claim: id })}
+        onAdded={claim.added}
+      />
+    </HeldByAddress>
   ) : null
 
   const warrantyId = snapshotHere ? search.warranty : undefined
@@ -751,16 +761,20 @@ function WarrantyFrame({
     ) : null
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      {claimPageOpen ? claimSheet : null}
-      {snapshotPageOpen ? snapshotSheet : null}
-      <div hidden={claimPageOpen || snapshotPageOpen} className="min-w-0">
-        {children}
+    // Each register mounts its own frame, so half-typed forms (Record claim
+    // note, New warranty terms) do not survive a move to another one.
+    <HeldByAddress keys={["tab"]}>
+      <div className="flex min-w-0 flex-col gap-4">
+        {claimPageOpen ? claimSheet : null}
+        {snapshotPageOpen ? snapshotSheet : null}
+        <div hidden={claimPageOpen || snapshotPageOpen} className="min-w-0">
+          {children}
+        </div>
+        {claimPageOpen ? null : claimSheet}
+        {snapshotPageOpen ? null : snapshotSheet}
+        {termPeek}
+        {page.after}
       </div>
-      {claimPageOpen ? null : claimSheet}
-      {snapshotPageOpen ? null : snapshotSheet}
-      {termPeek}
-      {page.after}
-    </div>
+    </HeldByAddress>
   )
 }

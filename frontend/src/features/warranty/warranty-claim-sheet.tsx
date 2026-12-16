@@ -21,6 +21,7 @@ import {
   Task01Icon,
   WorkHistoryIcon,
 } from "@hugeicons/core-free-icons"
+import { useAddFormReplaced } from "@/hooks/use-add-form-replaced"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
@@ -425,6 +426,12 @@ export function WarrantyClaimSheet({
     active: addMode,
     start: addStart,
     onCreated: (created) => onAdded?.(created),
+  })
+  useAddFormReplaced({
+    recordId: claimId,
+    addMode,
+    saving: add.sheet.pending,
+    reset: add.reset,
   })
   const [heldRecord, setHeldRecord] = useState(record)
   if (

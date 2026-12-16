@@ -93,6 +93,7 @@
  */
 import type { ReactNode } from "react"
 
+import { HeldByAddress } from "@/components/held-by-address"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { ErrorAlert, PermissionAlert } from "@/components/query-state"
 import { RegisterEmpty } from "@/components/register-empty"
@@ -405,7 +406,20 @@ function DatabaseRegisterPageBody<
       />
     )
   }
-  const shownRecord = record ? record.render(page.slot) : null
+  const pinned = options.url?.pin
+  const shownRecord = record ? (
+    // The open record, the new record's form and the register itself (its
+    // pinned keys) all leave with their address value.
+    <HeldByAddress
+      keys={[
+        record.key,
+        newRecord?.key,
+        ...(pinned ? Object.keys(pinned) : []),
+      ]}
+    >
+      {record.render(page.slot)}
+    </HeldByAddress>
+  ) : null
 
   return (
     <div className="flex min-w-0 flex-col gap-4">

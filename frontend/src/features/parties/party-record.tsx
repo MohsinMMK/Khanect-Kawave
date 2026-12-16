@@ -25,6 +25,7 @@ import {
   useSheetLayout,
   type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
+import { useAddFormReplaced } from "@/hooks/use-add-form-replaced"
 import { fetchParty } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { isNotFound } from "@/lib/http"
@@ -182,6 +183,12 @@ export function PartySideSheet({
     addClosed()
     resetAdd()
   }, [addGone, addClosed, resetAdd])
+  useAddFormReplaced({
+    recordId: partyId,
+    addMode: record.addMode,
+    saving: add.sheet.pending,
+    reset: resetAdd,
+  })
 
   // The add form is a property page in the same peek a saved record opens
   // in, so saving turns it into that record's page without a jump.

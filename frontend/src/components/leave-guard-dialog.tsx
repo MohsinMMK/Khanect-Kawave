@@ -1,3 +1,5 @@
+import { useState, type ComponentProps } from "react"
+
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,11 +24,14 @@ export function DiscardChangesDialog({
   onKeepEditing,
   onDiscard,
   description,
+  finalFocus,
 }: {
   open: boolean
   onKeepEditing: () => void
   onDiscard: () => void
   description: string
+  /** Where the keyboard goes once the question closes. */
+  finalFocus?: ComponentProps<typeof AlertDialogContent>["finalFocus"]
 }) {
   const t = useT()
   return (
@@ -36,7 +41,7 @@ export function DiscardChangesDialog({
         if (!next) onKeepEditing()
       }}
     >
-      <AlertDialogContent size="sm">
+      <AlertDialogContent size="sm" finalFocus={finalFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{t("shell.discard.title")}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
@@ -58,10 +63,29 @@ export function DiscardChangesDialog({
   )
 }
 
+/** The element, unless it left the page or was only the page itself. */
+function focusable(element: Element | null): HTMLElement | null {
+  return element instanceof HTMLElement &&
+    element.isConnected &&
+    element !== document.body
+    ? element
+    : null
+}
+
+/** The sheet or side peek on top, which takes the keyboard as a whole. */
+function openSheet(): HTMLElement | null {
+  const sheets = document.querySelectorAll<HTMLElement>(
+    '[role="dialog"]:not([inert]), [data-slot="database-peek"]:not([inert])'
+  )
+  return sheets[sheets.length - 1] ?? null
+}
+
 /**
  * Confirmation shown when `useLeaveGuard` blocks an in-app navigation. It
  * asks the same question with the same buttons as a sheet closing over
- * unsaved changes (`FormSheet`).
+ * unsaved changes (`FormSheet`). Keep editing puts the keyboard back where it
+ * was when the move was blocked, or in the open sheet when that is gone (a
+ * command palette's search).
  */
 export function LeaveGuardDialog({
   guard,
@@ -71,11 +95,29 @@ export function LeaveGuardDialog({
   description?: string
 }) {
   const t = useT()
+  // Read while the question is first drawn, before it takes the focus.
+  const [from, setFrom] = useState<Element | null>(null)
+  const [asked, setAsked] = useState(false)
+  // Discard leaves the focus to the page it opens.
+  const [leaving, setLeaving] = useState(false)
+  if (guard.blocked !== asked) {
+    setAsked(guard.blocked)
+    if (guard.blocked) {
+      setFrom(document.activeElement)
+      setLeaving(false)
+    }
+  }
   return (
     <DiscardChangesDialog
       open={guard.blocked}
       onKeepEditing={guard.stay}
-      onDiscard={guard.leave}
+      onDiscard={() => {
+        setLeaving(true)
+        guard.leave()
+      }}
+      finalFocus={
+        leaving ? undefined : () => focusable(from) ?? openSheet() ?? true
+      }
       description={description ?? t("shell.discard.leaveDescription")}
     />
   )

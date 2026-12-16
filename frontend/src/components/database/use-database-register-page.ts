@@ -1133,6 +1133,14 @@ export function useDatabaseRegisterPage<
   const [localAdding, setLocalAdding] = useState(false)
   const [addedId, setAddedId] = useState<string | null>(null)
   if (addedId && openId === addedId) setAddedId(null)
+  // Another record taking the form's place ends New, so leaving that record
+  // does not bring the form back. (New itself is set just before the record
+  // it opened over leaves the address, so both being set is not enough.)
+  const [lastOpenId, setLastOpenId] = useState(openId)
+  if (openId !== lastOpenId) {
+    setLastOpenId(openId)
+    if (openId) setLocalAdding(false)
+  }
   const adding =
     canAdd &&
     (addKey ? Boolean(search[addKey as keyof S] || search.create) : localAdding)

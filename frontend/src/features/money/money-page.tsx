@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { ReceiptDollarIcon, Wallet01Icon } from "@hugeicons/core-free-icons"
 
+import { HeldByAddress } from "@/components/held-by-address"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type {
   WorkspaceToolbarMoreAction,
@@ -176,19 +177,21 @@ export function MoneyPage({
         <PaymentsRegister customerOnly={!books} {...registerProps} />
       )}
       {held ? (
-        <MoneyWorkspace
-          key={`${held.task}:${held.party ?? ""}`}
-          initialTab={held.task}
-          initialPartyId={held.party}
-          open={Boolean(search.task)}
-          onTaskClosed={() => {
-            if (search.task || search.party)
-              onSearchChange({ task: undefined, party: undefined })
-          }}
-          onCloseComplete={() => setHeld(null)}
-          onSaved={showSaved}
-          onTaskChange={openTask}
-        />
+        <HeldByAddress keys={["task", "party"]}>
+          <MoneyWorkspace
+            key={`${held.task}:${held.party ?? ""}`}
+            initialTab={held.task}
+            initialPartyId={held.party}
+            open={Boolean(search.task)}
+            onTaskClosed={() => {
+              if (search.task || search.party)
+                onSearchChange({ task: undefined, party: undefined })
+            }}
+            onCloseComplete={() => setHeld(null)}
+            onSaved={showSaved}
+            onTaskChange={openTask}
+          />
+        </HeldByAddress>
       ) : null}
     </Tabs>
   )

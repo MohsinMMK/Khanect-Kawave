@@ -57,6 +57,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
+import { useAddFormReplaced } from "@/hooks/use-add-form-replaced"
 import { useIsMobile } from "@/hooks/use-mobile"
 import {
   fetchTradeIn,
@@ -185,6 +186,12 @@ export function TradeInSheet({
   const add = useTradeInAdd({
     active: record.addMode,
     onSaved: (view) => onSaved?.(view),
+  })
+  useAddFormReplaced({
+    recordId: tradeId,
+    addMode: record.addMode,
+    saving: add.sheet.pending,
+    reset: add.reset,
   })
   const page = presentation === "page"
   const viewId = record.viewId

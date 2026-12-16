@@ -25,6 +25,7 @@ import type {
   DatabaseLegacyLink,
   DatabaseRecordSlot,
 } from "@/components/database/use-database-register-page"
+import { HeldByAddress } from "@/components/held-by-address"
 import { PermissionAlert } from "@/components/query-state"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import type { WorkspaceToolbarMoreAction } from "@/components/workspace-toolbar"
@@ -210,6 +211,16 @@ type CatalogPageSearch = CatalogFilters & {
   open?: string
   create?: boolean
 }
+
+/**
+ * The address values that take each record sheet away, with its half-typed
+ * form: its own record and the ones it opened over. New item (`create`)
+ * starts the add form again.
+ */
+const BRAND_HELD_BY = ["brand"] as const
+const PRODUCT_HELD_BY = ["brand", "product"] as const
+const ITEM_HELD_BY = ["brand", "product", "item", "create"] as const
+const SERVICE_HELD_BY = ["service"] as const
 
 /** The register's records never use the shared Drawer or Full page choice. */
 const CATALOG_OPEN_LAYOUT_KEY = "kawave.catalog.open.layout.v1"
@@ -400,6 +411,18 @@ export function CatalogWorkspace({
   const [addedItemId, setAddedItemId] = useState<string | undefined>()
   const [addingBrand, setAddingBrand] = useState(false)
   const [addedBrandId, setAddedBrandId] = useState<string | undefined>()
+  // An item or brand a link opened in place of the add form ends it, so
+  // leaving that record does not bring the form back.
+  const [seenItem, setSeenItem] = useState(records.item)
+  if (records.item !== seenItem) {
+    setSeenItem(records.item)
+    if (records.item) setAddingItem(false)
+  }
+  const [seenBrand, setSeenBrand] = useState(records.brand)
+  if (records.brand !== seenBrand) {
+    setSeenBrand(records.brand)
+    if (records.brand) setAddingBrand(false)
+  }
   const [categorySheetOpen, setCategorySheetOpen] = useState(false)
   // A saved category has no record; its row stays marked instead.
   const [addedCategoryId, setAddedCategoryId] = useState<string | undefined>()
@@ -1344,100 +1367,106 @@ export function CatalogWorkspace({
         : registerNav
 
   const itemSheetOf = (registerNav?: CatalogPeekNav) => (
-    <CatalogItemSheet
-      itemId={itemSheetId}
-      variants={variantList}
-      products={productList}
-      loading={catalogLoading}
-      onClose={closeItem}
-      adding={canWrite && addingItem}
-      addRequest={addRequest}
-      onAdded={(saved) => {
-        setAddingItem(false)
-        setAddedItemId(saved.variant.id)
-        changeRecords({ item: saved.variant.id })
-      }}
-      onServiceAdded={(serviceId) => changeRecords({ service: serviceId })}
-      onOpenModelFamily={() => {
-        setAddingItem(false)
-        setModelFamilyOpen(true)
-      }}
-      canWrite={canWrite}
-      canViewSuppliers={books}
-      canSetCost={user?.role === "owner"}
-      canReceiveStock={canReceiveStock}
-      onManagePricing={(variantId) => openPricing(variantId)}
-      onAddVariant={(productId) => requestAdd({ productId })}
-      onPrintLabels={(productId, variantId) =>
-        openLabels({ productId, variantId })
-      }
-      sheetLayout={itemSheetLayout}
-      presentation={pageLevel === "item" ? "page" : "drawer"}
-      onBack={() => pageBack(closeItem)}
-      nav={itemNav(registerNav)}
-    />
+    <HeldByAddress keys={ITEM_HELD_BY}>
+      <CatalogItemSheet
+        itemId={itemSheetId}
+        variants={variantList}
+        products={productList}
+        loading={catalogLoading}
+        onClose={closeItem}
+        adding={canWrite && addingItem}
+        addRequest={addRequest}
+        onAdded={(saved) => {
+          setAddingItem(false)
+          setAddedItemId(saved.variant.id)
+          changeRecords({ item: saved.variant.id })
+        }}
+        onServiceAdded={(serviceId) => changeRecords({ service: serviceId })}
+        onOpenModelFamily={() => {
+          setAddingItem(false)
+          setModelFamilyOpen(true)
+        }}
+        canWrite={canWrite}
+        canViewSuppliers={books}
+        canSetCost={user?.role === "owner"}
+        canReceiveStock={canReceiveStock}
+        onManagePricing={(variantId) => openPricing(variantId)}
+        onAddVariant={(productId) => requestAdd({ productId })}
+        onPrintLabels={(productId, variantId) =>
+          openLabels({ productId, variantId })
+        }
+        sheetLayout={itemSheetLayout}
+        presentation={pageLevel === "item" ? "page" : "drawer"}
+        onBack={() => pageBack(closeItem)}
+        nav={itemNav(registerNav)}
+      />
+    </HeldByAddress>
   )
   const productSheetOf = (registerNav?: CatalogPeekNav) => (
-    <CatalogProductSheet
-      productId={records.product}
-      products={productSummaries}
-      loading={catalogLoading}
-      onClose={closeProduct}
-      canWrite={canWrite}
-      onOpenItem={(itemId) => {
-        setAddingItem(false)
-        setAddedItemId(undefined)
-        openRecords({ item: itemId }, itemSheetLayout.fullPage)
-      }}
-      onAddItem={(productId) => requestAdd({ productId })}
-      onPrintLabels={(productId) => openLabels({ productId })}
-      sheetLayout={productSheetLayout}
-      presentation={pageLevel === "product" ? "page" : "drawer"}
-      onBack={() => pageBack(closeProduct)}
-      nav={productNav(registerNav)}
-      covered={Boolean(itemSheetId)}
-      nested={
-        productHost && pageLevel !== "item" ? itemSheetOf(registerNav) : null
-      }
-    />
+    <HeldByAddress keys={PRODUCT_HELD_BY}>
+      <CatalogProductSheet
+        productId={records.product}
+        products={productSummaries}
+        loading={catalogLoading}
+        onClose={closeProduct}
+        canWrite={canWrite}
+        onOpenItem={(itemId) => {
+          setAddingItem(false)
+          setAddedItemId(undefined)
+          openRecords({ item: itemId }, itemSheetLayout.fullPage)
+        }}
+        onAddItem={(productId) => requestAdd({ productId })}
+        onPrintLabels={(productId) => openLabels({ productId })}
+        sheetLayout={productSheetLayout}
+        presentation={pageLevel === "product" ? "page" : "drawer"}
+        onBack={() => pageBack(closeProduct)}
+        nav={productNav(registerNav)}
+        covered={Boolean(itemSheetId)}
+        nested={
+          productHost && pageLevel !== "item" ? itemSheetOf(registerNav) : null
+        }
+      />
+    </HeldByAddress>
   )
   const brandSheetOf = (registerNav?: CatalogPeekNav) => (
-    <CatalogBrandSheet
-      brandId={brandSheetId}
-      brands={brandList}
-      products={productSummaries}
-      loading={brands.isPending || catalogLoading}
-      onClose={closeAllRecords}
-      adding={canWrite && addingBrand}
-      onAdded={(brand: Brand) => {
-        setAddingBrand(false)
-        setAddedBrandId(brand.id)
-        changeRecords({ brand: brand.id })
-      }}
-      canWrite={canWrite}
-      onOpenProduct={(productId) => {
-        setAddingItem(false)
-        setAddedItemId(undefined)
-        openRecords(
-          { product: productId, item: undefined },
-          productSheetLayout.fullPage
-        )
-      }}
-      onAddProduct={(brand) => requestAdd({ brand: brandTemplate(brand) })}
-      sheetLayout={brandSheetLayout}
-      presentation={pageLevel === "brand" ? "page" : "drawer"}
-      onBack={() => pageBack(closeAllRecords)}
-      nav={productHost || itemSheetId ? undefined : registerNav}
-      covered={productHost || Boolean(itemSheetId)}
-      nested={
-        brandHost && pageLevel !== "product" && pageLevel !== "item" ? (
-          <>
-            {productSheetOf(registerNav)}
-            {productHost ? null : itemSheetOf(registerNav)}
-          </>
-        ) : null
-      }
-    />
+    <HeldByAddress keys={BRAND_HELD_BY}>
+      <CatalogBrandSheet
+        brandId={brandSheetId}
+        brands={brandList}
+        products={productSummaries}
+        loading={brands.isPending || catalogLoading}
+        onClose={closeAllRecords}
+        adding={canWrite && addingBrand}
+        onAdded={(brand: Brand) => {
+          setAddingBrand(false)
+          setAddedBrandId(brand.id)
+          changeRecords({ brand: brand.id })
+        }}
+        canWrite={canWrite}
+        onOpenProduct={(productId) => {
+          setAddingItem(false)
+          setAddedItemId(undefined)
+          openRecords(
+            { product: productId, item: undefined },
+            productSheetLayout.fullPage
+          )
+        }}
+        onAddProduct={(brand) => requestAdd({ brand: brandTemplate(brand) })}
+        sheetLayout={brandSheetLayout}
+        presentation={pageLevel === "brand" ? "page" : "drawer"}
+        onBack={() => pageBack(closeAllRecords)}
+        nav={productHost || itemSheetId ? undefined : registerNav}
+        covered={productHost || Boolean(itemSheetId)}
+        nested={
+          brandHost && pageLevel !== "product" && pageLevel !== "item" ? (
+            <>
+              {productSheetOf(registerNav)}
+              {productHost ? null : itemSheetOf(registerNav)}
+            </>
+          ) : null
+        }
+      />
+    </HeldByAddress>
   )
   /**
    * The open brand, product and item as side peeks beside the register,
@@ -1462,24 +1491,26 @@ export function CatalogWorkspace({
     )
   }
   const serviceSheetOf = (registerNav?: CatalogPeekNav) => (
-    <CatalogServiceSheet
-      nav={registerNav}
-      serviceId={records.service}
-      services={services.data ?? []}
-      loading={services.isPending}
-      loadError={services.error}
-      onRetryLoad={() => void services.refetch()}
-      retrying={services.isFetching}
-      canWrite={canWrite}
-      onClose={closeService}
-      onManagePricing={() => {
-        closeService()
-        openPricing(null)
-      }}
-      sheetLayout={serviceSheetLayout}
-      presentation={pageLevel === "service" ? "page" : "drawer"}
-      onBack={() => pageBack(closeService)}
-    />
+    <HeldByAddress keys={SERVICE_HELD_BY}>
+      <CatalogServiceSheet
+        nav={registerNav}
+        serviceId={records.service}
+        services={services.data ?? []}
+        loading={services.isPending}
+        loadError={services.error}
+        onRetryLoad={() => void services.refetch()}
+        retrying={services.isFetching}
+        canWrite={canWrite}
+        onClose={closeService}
+        onManagePricing={() => {
+          closeService()
+          openPricing(null)
+        }}
+        sheetLayout={serviceSheetLayout}
+        presentation={pageLevel === "service" ? "page" : "drawer"}
+        onBack={() => pageBack(closeService)}
+      />
+    </HeldByAddress>
   )
 
   return (

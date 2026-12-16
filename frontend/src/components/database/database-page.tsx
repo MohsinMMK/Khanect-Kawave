@@ -405,6 +405,7 @@ export function DatabasePeek({
       />
       {dirty && !closing ? (
         <UnsavedLeaveGuard
+          replaceable
           unsaved={!closeDisabled}
           isDiscarded={() => discardedRef.current}
         />

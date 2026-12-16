@@ -7,6 +7,7 @@ import { SidebarProvider } from "@/components/ui/sidebar"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   useBlocker,
+  createBrowserHistory,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -14,7 +15,7 @@ import {
   RouterProvider,
   Outlet,
 } from "@tanstack/react-router"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -38,6 +39,8 @@ vi.mock("@/lib/auth", () => ({
 }))
 
 afterEach(() => {
+  addressHistory?.destroy()
+  addressHistory = undefined
   authMock.user = { id: "u1", username: "books", role: "accountant" }
   vi.unstubAllGlobals()
 })
@@ -86,7 +89,16 @@ function TestPostingBoundary() {
   return <Outlet />
 }
 
-function renderWorkspace(initialEntry = "/transfers") {
+/** Only a real history asks before Back; a memory one just goes. */
+let addressHistory: ReturnType<typeof createBrowserHistory> | undefined
+function browserHistory(path: string) {
+  window.history.replaceState(null, "", path)
+  addressHistory = createBrowserHistory()
+  return addressHistory
+}
+
+/** `addressed` keeps the open transfer in the address, as the route does. */
+function renderWorkspace(initialEntry = "/transfers", addressed = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -97,16 +109,29 @@ function renderWorkspace(initialEntry = "/transfers") {
     // Mirrors routes/_app/transfers.tsx so ?create=true reaches the workspace.
     validateSearch: (
       search: Record<string, unknown>
-    ): { create?: boolean } => ({
+    ): { create?: boolean; transfer?: string } => ({
       create:
         search.create === true || search.create === "true" ? true : undefined,
+      transfer:
+        typeof search.transfer === "string" ? search.transfer : undefined,
     }),
     component: function TransfersPage() {
-      const { create } = pageRoute.useSearch()
+      const { create, transfer } = pageRoute.useSearch()
       return (
         <QueryClientProvider client={queryClient}>
           <SidebarProvider>
-            <TransfersWorkspace createRequested={create} />
+            <TransfersWorkspace
+              createRequested={create}
+              {...(addressed && {
+                search: { transfer },
+                onSearchChange: (patch) =>
+                  void router.navigate({
+                    to: "/transfers",
+                    search: { transfer: patch.transfer },
+                    replace: true,
+                  }),
+              })}
+            />
           </SidebarProvider>
         </QueryClientProvider>
       )
@@ -119,7 +144,9 @@ function renderWorkspace(initialEntry = "/transfers") {
   })
   const router = createRouter({
     routeTree: rootRoute.addChildren([pageRoute, awayRoute]),
-    history: createMemoryHistory({ initialEntries: [initialEntry] }),
+    history: addressed
+      ? browserHistory(initialEntry)
+      : createMemoryHistory({ initialEntries: [initialEntry] }),
   })
   return Object.assign(render(<RouterProvider router={router} />), {
     router,
@@ -704,6 +731,62 @@ describe("TransfersWorkspace", () => {
     void router.navigate({ to: "/reports" })
     await waitFor(() => expect(router.state.location.pathname).toBe("/reports"))
     expect(screen.queryByRole("alertdialog")).toBeNull()
+  })
+
+  it("asks once when Back or another row takes a typed quantity away, then starts empty", async () => {
+    const current = { ...draftTransfer(), status: "dispatched" }
+    const other = { ...current, id: "tr-2", note: "second" }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (init?.method === "POST") throw new Error("Must not move stock")
+        if (input.endsWith("/api/variants")) return json(VARIANTS)
+        if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
+        if (input.endsWith("/api/inventory/transfers"))
+          return json([current, other])
+        if (input.endsWith("/api/inventory/transfers/tr-1"))
+          return json(current)
+        if (input.endsWith("/api/inventory/transfers/tr-2")) return json(other)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    const { router } = renderWorkspace("/transfers", true)
+    const show = (transfer: string) =>
+      act(() => router.navigate({ to: "/transfers", search: { transfer } }))
+    const quantity = () => screen.findByLabelText("Quantity to move for Cable")
+    const answer = async (name: string) => {
+      await user.click(await screen.findByRole("button", { name }))
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    }
+    await screen.findAllByRole("button", { name: OPEN_ROW })
+    await show("tr-1")
+    await user.type(await quantity(), "1")
+
+    act(() => window.history.back())
+    await answer("Keep editing")
+    expect(await quantity()).toHaveValue("1")
+    expect(router.state.location.search).toEqual({ transfer: "tr-1" })
+
+    act(() => window.history.back())
+    await answer("Discard")
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Quantity to move for Cable")).toBeNull()
+    )
+    // Forward shows the same transfer again: nothing typed comes back.
+    act(() => window.history.forward())
+    expect(await quantity()).toHaveValue("")
+
+    // Both lines share an id here, so a carried value would show.
+    await user.type(await quantity(), "2")
+    void router.navigate({
+      to: "/transfers",
+      search: { transfer: "tr-2" },
+      replace: true,
+    })
+    await answer("Discard")
+    expect(router.state.location.search).toEqual({ transfer: "tr-2" })
+    expect(await quantity()).toHaveValue("")
   })
 
   it("checks the draft before saving and sends only complete lines", async () => {

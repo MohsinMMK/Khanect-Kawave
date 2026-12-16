@@ -565,6 +565,31 @@ describe("DatabaseRegisterPage, a list loaded whole", () => {
     expect(shownSearch.thing).toBe("t3")
   })
 
+  it("ends New when another record takes its place, also after that one closes", async () => {
+    const user = userEvent.setup()
+    renderRegister()
+    await row("Alpha")
+    await user.click(screen.getByRole("button", { name: "New" }))
+    await screen.findByRole("complementary", { name: "New thing" })
+    await user.click(await row("Alpha"))
+    const alpha = await screen.findByRole("complementary", {
+      name: "Alpha, thing page",
+    })
+    await user.click(within(alpha).getByRole("button", { name: "Close" }))
+    await waitFor(() => expect(shownSearch.thing).toBeUndefined())
+    expect(
+      screen.queryByRole("complementary", { name: "New thing" })
+    ).toBeNull()
+
+    // New over an open record still opens the form.
+    await user.click(await row("Alpha"))
+    await screen.findByRole("complementary", { name: "Alpha, thing page" })
+    await user.click(screen.getByRole("button", { name: "New" }))
+    expect(
+      await screen.findByRole("complementary", { name: "New thing" })
+    ).toBeInTheDocument()
+  })
+
   it("has no New for someone who may not add", async () => {
     renderRegister({ canAdd: false })
     await row("Alpha")

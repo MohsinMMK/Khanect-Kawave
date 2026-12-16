@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
+  createBrowserHistory,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -44,6 +45,8 @@ vi.mock("@/components/ui/sidebar", () => ({
 }))
 
 afterEach(() => {
+  addressHistory?.destroy()
+  addressHistory = undefined
   authMock.user = { id: "u1", username: "books", role: "accountant" }
   vi.unstubAllGlobals()
 })
@@ -150,7 +153,16 @@ async function openCount(user: ReturnType<typeof userEvent.setup>, index = 0) {
   await user.click(next)
 }
 
-function renderWorkspace() {
+/** Only a real history asks before Back; a memory one just goes. */
+let addressHistory: ReturnType<typeof createBrowserHistory> | undefined
+function browserHistory(path: string) {
+  window.history.replaceState(null, "", path)
+  addressHistory = createBrowserHistory()
+  return addressHistory
+}
+
+/** `addressed` keeps the open count in the address, as the route does. */
+function renderWorkspace(addressed = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -158,17 +170,38 @@ function renderWorkspace() {
   const pageRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/stocktakes",
-    component: () => (
-      <QueryClientProvider client={queryClient}>
-        <StocktakesWorkspace />
-      </QueryClientProvider>
-    ),
+    validateSearch: (
+      search: Record<string, unknown>
+    ): { stocktake?: string } => ({
+      stocktake:
+        typeof search.stocktake === "string" ? search.stocktake : undefined,
+    }),
+    component: function StocktakesPage() {
+      const search = pageRoute.useSearch()
+      return (
+        <QueryClientProvider client={queryClient}>
+          <StocktakesWorkspace
+            {...(addressed && {
+              search,
+              onSearchChange: (patch) =>
+                void router.navigate({
+                  to: "/stocktakes",
+                  search: { stocktake: patch.stocktake },
+                  replace: true,
+                }),
+            })}
+          />
+        </QueryClientProvider>
+      )
+    },
   })
   const router = createRouter({
     routeTree: rootRoute.addChildren([pageRoute]),
-    history: createMemoryHistory({ initialEntries: ["/stocktakes"] }),
+    history: addressed
+      ? browserHistory("/stocktakes")
+      : createMemoryHistory({ initialEntries: ["/stocktakes"] }),
   })
-  return render(<RouterProvider router={router} />)
+  return Object.assign(render(<RouterProvider router={router} />), { router })
 }
 
 describe("StocktakesWorkspace", () => {
@@ -357,6 +390,57 @@ describe("StocktakesWorkspace", () => {
     expect(approve).toBeDisabled()
     await user.click(approve)
     expect(approvals).toHaveLength(0)
+  })
+
+  it("asks once when browser Back would drop a typed count, then starts from the saved one", async () => {
+    const saved = detail({
+      lines: [{ ...detail().lines[0], counted_quantity: "8" }],
+    })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/stocktakes"))
+          return json([summary({ counted_lines: 1 })])
+        if (input.endsWith("/api/stocktakes/stocktake-1")) return json(saved)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    const { router } = renderWorkspace(true)
+    const name = "Counted quantity for Counter product · Quantity stock (QTY-1)"
+    const startCounting = async () => {
+      const next = await screen.findByRole("button", {
+        name: "Continue counting",
+      })
+      await waitFor(() => expect(next).toBeEnabled())
+      await user.click(next)
+      return screen.findByLabelText(name)
+    }
+    await screen.findAllByRole("button", { name: /^Open Counter check/ })
+    await act(() =>
+      router.navigate({
+        to: "/stocktakes",
+        search: { stocktake: "stocktake-1" },
+      })
+    )
+    const count = await startCounting()
+    await user.clear(count)
+    await user.type(screen.getByLabelText(name), "9")
+
+    act(() => window.history.back())
+    await user.click(
+      await screen.findByRole("button", { name: "Keep editing" })
+    )
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(screen.getByLabelText(name)).toHaveValue("9")
+
+    act(() => window.history.back())
+    await user.click(await screen.findByRole("button", { name: "Discard" }))
+    await waitFor(() => expect(screen.queryByLabelText(name)).toBeNull())
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+
+    act(() => window.history.forward())
+    expect(await startCounting()).toHaveValue("8")
   })
 
   it("closes without asking when a typed count is set back to the saved one", async () => {

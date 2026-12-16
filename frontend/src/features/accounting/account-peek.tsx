@@ -69,6 +69,7 @@ import {
 import { FieldDescription } from "@/components/ui/field"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
+import { useAddFormReplaced } from "@/hooks/use-add-form-replaced"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { createAccount, fetchAccounts } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
@@ -162,6 +163,12 @@ export function AccountPeek({
     addClosed()
     resetAdd()
   }, [addGone, addClosed, resetAdd])
+  useAddFormReplaced({
+    recordId: accountId,
+    addMode: record.addMode,
+    saving: add.pending,
+    reset: resetAdd,
+  })
 
   const missing = (
     <QueryGate
