@@ -201,7 +201,8 @@ export function stopPart(
       return part(
         "waiting",
         t("agents.stop.busy.title"),
-        t("agents.stop.tryLater"),
+        // It can be one person's questions of the last ten minutes.
+        t("agents.stop.busy.text"),
         again
       )
     case "ai_stopped":

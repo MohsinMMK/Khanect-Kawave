@@ -102,6 +102,13 @@ describe("stops", () => {
       expect(labels(code, true)).toEqual(["Try again"])
   })
 
+  it("asks for a few minutes when too many questions came in", () => {
+    expect(part("ai_busy", false)).toMatchObject({
+      title: "Too many questions right now",
+      detail: "Wait a few minutes, then try again.",
+    })
+  })
+
   it("says when questions come back, with their number once it is known", () => {
     expect(part("ai_limit_reached", true).detail).toBe(
       "You get more on 1 January."

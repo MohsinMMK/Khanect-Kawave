@@ -732,7 +732,12 @@ describe("A shop’s AI", () => {
     const calls = mockApi({
       "GET /api/console/auth/me": () => json({ operator: OPERATOR }),
       "GET /api/console/shops/b-1/ai": () => json(ai()),
-      "POST /api/console/shops/b-1/ai/payments/pay-1/reverse": () => json({}),
+      "POST /api/console/shops/b-1/ai/payments/pay-1/reverse": () =>
+        json({
+          payment_id: "pay-10",
+          reverses_payment_id: "pay-1",
+          moved: [],
+        }),
     })
     renderAt(<ShopAi businessId="b-1" shopName="Corner Mobiles" />)
     // Only the payment that still stands can be reversed.
@@ -748,6 +753,7 @@ describe("A shop’s AI", () => {
     expect(
       within(dialog).getByText(/The questions this payment gave Corner Mobiles/)
     ).toBeInTheDocument()
+    expect(within(dialog).queryByText(/move forward/)).not.toBeInTheDocument()
     await user.type(within(dialog).getByLabelText("Reason"), "Wrong amount")
     await user.click(
       within(dialog).getByRole("button", { name: "Reverse payment" })
@@ -759,6 +765,68 @@ describe("A shop’s AI", () => {
       reason: "Wrong amount",
       idempotency_key: expect.any(String),
     })
+  })
+
+  it("says that a later plan moves forward, then its new dates", async () => {
+    const user = userEvent.setup()
+    const later = { ...PAYMENT, id: "pay-2", plan_name: "Large" }
+    const now = ai()
+    mockApi({
+      "GET /api/console/auth/me": () => json({ operator: OPERATOR }),
+      "GET /api/console/shops/b-1/ai": () =>
+        json({
+          ...now,
+          time_zone: "Asia/Qatar",
+          allowances: [
+            ...now.allowances,
+            {
+              ...running,
+              id: "al-3",
+              plan_name: "Large",
+              used: 0,
+              starts_at: running.ends_at,
+              ends_at: fromNow(40),
+              payment_id: "pay-2",
+            },
+          ],
+          payments: [...now.payments, later],
+        }),
+      "POST /api/console/shops/b-1/ai/payments/pay-1/reverse": () =>
+        json({
+          payment_id: "pay-10",
+          reverses_payment_id: "pay-1",
+          moved: [
+            {
+              payment_id: "pay-2",
+              starts_at: "2026-12-17T05:00:00Z",
+              ends_at: "2027-01-17T05:00:00Z",
+            },
+          ],
+        }),
+    })
+    renderAt(<ShopAi businessId="b-1" shopName="Corner Mobiles" />)
+    await user.click(
+      await screen.findByRole("button", { name: /^Standard.* actions$/ })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Reverse payment" })
+    )
+    const dialog = await screen.findByRole("dialog")
+    expect(
+      within(dialog).getByText(/Plans paid for after this one move forward/)
+    ).toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText("Reason"), "Wrong amount")
+    await user.click(
+      within(dialog).getByRole("button", { name: "Reverse payment" })
+    )
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Payment reversed.",
+        expect.objectContaining({
+          description: "Large now runs 17 Dec 2026 to 17 Jan 2027.",
+        })
+      )
+    )
   })
 
   it("gives free questions for a number of days", async () => {

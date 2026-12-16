@@ -60,7 +60,8 @@ vi.mock("@/components/business-switcher", () => ({
   },
 }))
 vi.mock("@/components/create-shop-dialog", () => ({
-  CreateShopDialog: () => null,
+  CreateShopDialog: ({ open }: { open: boolean }) =>
+    open ? <div role="dialog" aria-label="Add a shop" /> : null,
 }))
 vi.mock("@tanstack/react-router", () => ({ Link: () => null }))
 
@@ -107,6 +108,22 @@ describe("SidebarShopMenu", () => {
     expect(branch).toHaveTextContent("A")
     const waiting = within(menu).getByRole("menuitemradio", { name: /Lusail/ })
     expect(waiting).toHaveTextContent("Owner · Waiting")
+  })
+
+  it("opens the Add shop form, which loads when first chosen", async () => {
+    const user = userEvent.setup()
+    render(
+      <SidebarProvider>
+        <SidebarShopMenu role="owner" onNavigate={vi.fn()} />
+      </SidebarProvider>
+    )
+    await user.click(
+      screen.getByRole("button", { name: /^Shop menu for Doha Mobile,/ })
+    )
+    await user.click(await screen.findByRole("menuitem", { name: "Add shop" }))
+    expect(
+      await screen.findByRole("dialog", { name: "Add a shop" })
+    ).toBeInTheDocument()
   })
 
   it("ignores the current shop and asks before switching to another", async () => {

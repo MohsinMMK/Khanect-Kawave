@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { lazy, Suspense, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import {
   Add01Icon,
@@ -15,7 +15,6 @@ import {
   useBusinessChoices,
 } from "@/components/business-choices"
 import { SwitchShopDialog } from "@/components/business-switcher"
-import { CreateShopDialog } from "@/components/create-shop-dialog"
 import { ErrorAlert } from "@/components/query-state"
 import { ShopMark } from "@/components/shop-mark"
 import {
@@ -41,6 +40,12 @@ import { useT } from "@/lib/i18n/i18n"
 import { jobLabel } from "@/lib/jobs"
 import type { Job } from "@/lib/types"
 
+const CreateShopDialog = lazy(() =>
+  import("@/components/create-shop-dialog").then((module) => ({
+    default: module.CreateShopDialog,
+  }))
+)
+
 /**
  * The shop's row at the top of the sidebar panel: logo or initial, name and
  * the person's role, or the mark alone when the sidebar is closed. Its menu lists the person's shops when there is more
@@ -65,7 +70,8 @@ export function SidebarShopMenu({
   const auth = useAuth()
   const folded = useSidebarFolded()
   const [switchTo, setSwitchTo] = useState<string | null>(null)
-  const [creating, setCreating] = useState(false)
+  // Null until Add shop is first chosen, when its form is downloaded.
+  const [creating, setCreating] = useState<boolean | null>(null)
   const managed = auth.user?.identity?.kind === "managed"
   const business = auth.user?.current_business
   const name =
@@ -244,11 +250,13 @@ export function SidebarShopMenu({
           businessId={switchTo}
           onClose={() => setSwitchTo(null)}
         />
-        {managed && business ? (
-          <CreateShopDialog
-            open={creating}
-            onClose={() => setCreating(false)}
-          />
+        {managed && business && creating !== null ? (
+          <Suspense fallback={null}>
+            <CreateShopDialog
+              open={creating}
+              onClose={() => setCreating(false)}
+            />
+          </Suspense>
         ) : null}
       </SidebarMenuItem>
     </SidebarMenu>

@@ -13,6 +13,7 @@ import {
   aiPlanPrice,
   aiPlanTerms,
   aiQuestionsLeft,
+  aiReversalMoves,
   aiReversedIds,
   aiShopRows,
   aiStatusLabel,
@@ -138,6 +139,106 @@ describe("Console AI terms", () => {
       "2027-02-28T09:00:00.000Z",
       "2027-03-31T09:00:00.000Z",
     ])
+  })
+
+  // The cases of the server's own test (`backend/src/ai/plans.rs`).
+  const day = (n: number) => Date.UTC(2027, 0, 1) + n * 86_400_000
+  const month = (id: string, from: number, to: number) =>
+    allowance({
+      id: `${id}-${from}`,
+      payment_id: id,
+      starts_at: iso(day(from)),
+      ends_at: iso(day(to)),
+    })
+
+  it("follows only the plan that runs now, without a gap", () => {
+    const until = (months: ConsoleAiAllowance[], now: number) => {
+      const end = aiPaidUntil(months, day(now))
+      return end === null ? null : (end - day(0)) / 86_400_000
+    }
+    const joined = [month("c", 60, 90), month("b", 30, 60), month("a", 0, 30)]
+    expect(until(joined, 10)).toBe(90)
+    expect(until(joined, 30)).toBe(90)
+    expect(until(joined, 90)).toBeNull()
+    const gap = [month("a", 0, 30), month("far", 31, 60)]
+    expect(until(gap, 10)).toBe(30)
+    expect(until(gap, 30)).toBeNull()
+    expect(until([month("far", 31, 60)], 10)).toBeNull()
+    // A long term runs beside a short one; the next waits for both.
+    expect(until([month("long", 0, 90), month("short", 5, 35)], 10)).toBe(90)
+  })
+
+  it("starts now when the only paid term has not started", () => {
+    const now = day(10)
+    const far = month("far", 31, 61)
+    const { starts, ends } = aiTermDates({
+      kind: "plan",
+      months: 1,
+      start: "after_current",
+      allowances: [far],
+      now,
+      timeZone: "UTC",
+    })
+    expect([iso(starts), iso(ends)]).toEqual([
+      "2027-01-11T00:00:00.000Z",
+      "2027-02-11T00:00:00.000Z",
+    ])
+  })
+
+  it("counts from the running plan’s first start, beside a shorter one", () => {
+    const plan = (
+      payment_id: string,
+      starts_at: string,
+      ends_at: string
+    ): ConsoleAiAllowance =>
+      allowance({ id: starts_at, payment_id, starts_at, ends_at })
+    const { starts, ends } = aiTermDates({
+      kind: "plan",
+      months: 6,
+      start: "after_current",
+      allowances: [
+        plan("long", "2027-01-31T09:00:00Z", "2027-02-28T09:00:00Z"),
+        plan("long", "2027-02-28T09:00:00Z", "2027-03-31T09:00:00Z"),
+        plan("short", "2027-02-01T10:00:00Z", "2027-03-01T10:00:00Z"),
+      ],
+      now: at("2027-02-10T08:00:00Z"),
+      timeZone: "UTC",
+    })
+    expect([iso(starts), iso(ends)]).toEqual([
+      "2027-03-31T09:00:00.000Z",
+      "2027-09-30T09:00:00.000Z",
+    ])
+  })
+
+  it("knows when a reversal moves later plans forward", () => {
+    const [first, second, third] = [
+      month("a", 0, 30),
+      month("b", 30, 60),
+      month("c", 60, 90),
+    ]
+    const all = [third, second, first]
+    const moves = (
+      id: string,
+      now: number,
+      allowances: ConsoleAiAllowance[] = all
+    ) => aiReversalMoves(allowances, id, day(now))
+    expect(moves("a", 10)).toBe(true)
+    expect(moves("b", 10)).toBe(true)
+    expect(moves("c", 10)).toBe(false)
+    // The month after it has started, so it and what joins it stay.
+    expect(moves("a", 30)).toBe(false)
+    // Another plan runs up to the same day, so there is no gap.
+    expect(moves("a", 10, [...all, month("beside", 5, 35)])).toBe(false)
+    expect(moves("a", 10, [...all, month("beside", 5, 25)])).toBe(true)
+    // A pack or a payment already reversed gives no plan months.
+    expect(moves("extra", 10)).toBe(false)
+    expect(
+      moves("a", 10, [
+        { ...first, cancelled_at: iso(day(5)) },
+        second,
+        { ...month("extra", 0, 365), source: "extra" },
+      ])
+    ).toBe(false)
   })
 
   it("takes paid days from plan months that still stand", () => {

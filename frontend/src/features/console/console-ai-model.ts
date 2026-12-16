@@ -253,23 +253,100 @@ export function addAiMonths(
   return Date.parse(shopWallToUtc(to, timeZone)) + (instant % 60_000)
 }
 
-/** When the plan time already paid for ends, or null when none is left. */
+/** The plan months that still stand, in the order they start. */
+function standingMonths(
+  allowances: readonly ConsoleAiAllowance[],
+  now: number
+): ConsoleAiAllowance[] {
+  const at = Date.parse
+  return allowances
+    .filter(
+      (item) =>
+        item.source === "plan" && !item.cancelled_at && at(item.ends_at) > now
+    )
+    .sort(
+      (a, b) =>
+        at(a.starts_at) - at(b.starts_at) || at(a.ends_at) - at(b.ends_at)
+    )
+}
+
+/**
+ * The last month of the plan that runs now, through every month that follows
+ * without a gap, or null when nothing runs. `months` are `standingMonths`.
+ */
+function lastJoined(
+  months: readonly ConsoleAiAllowance[],
+  now: number
+): ConsoleAiAllowance | null {
+  let last: ConsoleAiAllowance | null = null
+  let end = now
+  for (const month of months) {
+    if (Date.parse(month.starts_at) > end) break
+    if (Date.parse(month.ends_at) > end) {
+      last = month
+      end = Date.parse(month.ends_at)
+    }
+  }
+  return last
+}
+
+/** When the plan that runs now ends with all that follows it, or null. */
 export function aiPaidUntil(
   allowances: readonly ConsoleAiAllowance[],
   now: number
 ): number | null {
-  const last = allowances
-    .filter(
-      (allowance) => allowance.source === "plan" && !allowance.cancelled_at
-    )
-    .reduce((end, allowance) => Math.max(end, Date.parse(allowance.ends_at)), 0)
-  return last > now ? last : null
+  const last = lastJoined(standingMonths(allowances, now), now)
+  return last && Date.parse(last.ends_at)
 }
 
 /**
- * The time a payment recorded now would pay for. A term that follows on
- * keeps counting from the first day of the ones before it, so a plan bought
- * on the 31st is back on the 31st after a short month.
+ * Whether reversing this payment moves plans paid after it forward, as the
+ * server closes the gap: each one that has not started begins when the one
+ * before it ends, or now.
+ */
+export function aiReversalMoves(
+  allowances: readonly ConsoleAiAllowance[],
+  paymentId: string,
+  now: number
+): boolean {
+  const reversed = allowances
+    .filter(
+      (item) =>
+        item.source === "plan" &&
+        !item.cancelled_at &&
+        item.payment_id === paymentId
+    )
+    .map((item) => Date.parse(item.starts_at))
+  if (reversed.length === 0) return false
+  const from = Math.min(...reversed)
+  const months = standingMonths(allowances, now).filter(
+    (month) => month.payment_id !== paymentId
+  )
+  const stays = new Set(
+    months
+      .filter((month) => {
+        const starts = Date.parse(month.starts_at)
+        return starts <= now || starts < from
+      })
+      .map((month) => month.payment_id)
+  )
+  for (const month of months) {
+    if (stays.has(month.payment_id)) continue
+    // A term's first month starts it; the rest of them come later still.
+    const before = months.filter((item) => stays.has(item.payment_id))
+    const last = lastJoined(before, now)
+    if (Date.parse(month.starts_at) > (last ? Date.parse(last.ends_at) : now))
+      return true
+    stays.add(month.payment_id)
+  }
+  return false
+}
+
+/**
+ * The time a payment recorded now would pay for. A term that follows the
+ * running plan keeps counting from that plan's first start, so one bought on
+ * the 31st is back on the 31st after a short month; with none running it
+ * starts now.
  */
 export function aiTermDates({
   kind,
@@ -288,17 +365,20 @@ export function aiTermDates({
 }): { starts: number; ends: number } {
   if (kind === "extra")
     return { starts: now, ends: addAiMonths(now, AI_EXTRA_MONTHS, timeZone) }
-  const starts = start === "after_current" ? aiPaidUntil(allowances, now) : null
-  if (starts === null)
-    return { starts: now, ends: addAiMonths(now, months, timeZone) }
-  // Back through the months that follow one another to the first of them.
+  const last =
+    start === "after_current"
+      ? lastJoined(standingMonths(allowances, now), now)
+      : null
+  if (!last) return { starts: now, ends: addAiMonths(now, months, timeZone) }
+  // Back through the months that follow one another to the first of them,
+  // cancelled ones included: a reversal leaves the count as it was.
   const startOf = new Map(
     allowances
       .filter((allowance) => allowance.source === "plan")
       .map((item) => [Date.parse(item.ends_at), Date.parse(item.starts_at)])
   )
-  let first = starts
-  let passed = 0
+  let first = Date.parse(last.starts_at)
+  let passed = 1
   for (
     let before = startOf.get(first);
     before !== undefined && before < first;
@@ -307,7 +387,10 @@ export function aiTermDates({
     first = before
     passed += 1
   }
-  return { starts, ends: addAiMonths(first, passed + months, timeZone) }
+  return {
+    starts: Date.parse(last.ends_at),
+    ends: addAiMonths(first, passed + months, timeZone),
+  }
 }
 
 /** The last day questions can be used: an end is the first moment after. */

@@ -31,6 +31,7 @@ import {
   aiPlainAmount,
   aiPlanPrice,
   aiPlanTerms,
+  aiReversalMoves,
   aiReversedIds,
   aiTermDates,
   aiTypedAmount,
@@ -50,6 +51,7 @@ import {
   type ConsoleAiPayment,
   type ConsoleAiPaymentWrite,
   type ConsoleAiPlan,
+  type ConsoleAiReversed,
   type ConsoleShopAi,
   type ConsoleTableAction,
 } from "./console-api"
@@ -719,6 +721,8 @@ function PaymentFields({
   )
 }
 
+const MOVED_TOAST_MS = 12_000
+
 const REVERSE_WORDS = aiActionWords(
   "console.ai.reverse.title",
   "console.ai.reverse.description",
@@ -728,31 +732,64 @@ const REVERSE_WORDS = aiActionWords(
 
 /**
  * Correct a mistyped payment: the payment stays on record, a reversal is
- * added and the questions it gave stop from that moment.
+ * added and the questions it gave stop from that moment. Plans paid after it
+ * that have not started move forward: said before, with the new dates after.
  */
 export function AiReverseDialog({
   shop,
   payment,
+  ai,
+  timeZone,
   onClose,
 }: {
   shop: AiActionShop
   payment: ConsoleAiPayment | null
+  ai: ConsoleShopAi
+  /** The shop's own, which its plan months follow. */
+  timeZone: string
   onClose: () => void
 }) {
-  const { t } = useConsoleWords()
+  const { t, language } = useConsoleWords()
   const refresh = useRefreshAi()
+  const now = useNow()
+  const moves = payment
+    ? aiReversalMoves(ai.allowances, payment.id, now)
+    : false
   // Keeps its words while the dialog closes.
-  const [shown, setShown] = useState(payment)
-  if (payment && payment !== shown) setShown(payment)
-  const amount = shown ? aiAmount(shown.amount, shown.currency) : ""
+  const [shown, setShown] = useState({ payment, moves })
+  if (payment && (payment !== shown.payment || moves !== shown.moves))
+    setShown({ payment, moves })
+  const amount = shown.payment
+    ? aiAmount(shown.payment.amount, shown.payment.currency)
+    : ""
+
+  /** "Standard now runs 17 Dec 2026 to 16 Jan 2027.", one for each plan moved. */
+  const movedWords = (moved: ConsoleAiReversed["moved"]) =>
+    moved
+      .map((term) =>
+        t("console.ai.reverse.moved", {
+          plan:
+            ai.payments.find((item) => item.id === term.payment_id)
+              ?.plan_name ?? t("console.ai.kind.plan"),
+          start: formatConsoleDate(term.starts_at, language, timeZone),
+          end: aiLastDay(term.ends_at, language, timeZone),
+        })
+      )
+      .join(" ")
 
   async function run(action: ConsoleTableAction) {
     if (!payment) return
-    await sendOrReread(
+    const { moved } = await sendOrReread(
       () => reverseConsoleAiPayment(shop.business_id, payment.id, action),
       refresh
     )
-    toast.success(t("console.ai.reverse.done"))
+    if (moved.length > 0)
+      toast.success(t("console.ai.reverse.done"), {
+        description: movedWords(moved),
+        // Dates take longer to read than one short line.
+        duration: MOVED_TOAST_MS,
+      })
+    else toast.success(t("console.ai.reverse.done"))
     onClose()
     await refresh()
   }
@@ -761,7 +798,10 @@ export function AiReverseDialog({
     <ConsoleActionDialog
       words={REVERSE_WORDS}
       title={t(REVERSE_WORDS.title, { amount })}
-      description={t(REVERSE_WORDS.description, { name: shop.shop_name })}
+      description={[
+        t(REVERSE_WORDS.description, { name: shop.shop_name }),
+        ...(shown.moves ? [t("console.ai.reverse.moves")] : []),
+      ].join(" ")}
       open={payment !== null}
       onOpenChange={(value) => {
         if (!value) onClose()

@@ -241,6 +241,8 @@ function ShopAiView({
           <AiReverseDialog
             shop={shop}
             payment={reversing}
+            ai={ai}
+            timeZone={shopZone}
             onClose={() => setReversing(null)}
           />
         </>

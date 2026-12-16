@@ -1,3 +1,6 @@
+import type { QueryClient } from "@tanstack/react-query"
+import { notFound, redirect } from "@tanstack/react-router"
+
 import { ApiRequestError, apiRequest } from "@/lib/http"
 
 import type {
@@ -9,8 +12,9 @@ import type { ConsoleActivityFilter } from "./console-route-search"
 
 /**
  * What the Console routes check before anything else loads: the operator and
- * how a failed read answers. The rest of the API stays in `console-api`, which
- * re-exports these.
+ * how a failed read answers. The routes import it on demand, so a shop's
+ * first page never downloads it. The rest of the API stays in `console-api`,
+ * which re-exports these.
  */
 
 /**
@@ -61,4 +65,32 @@ export const fetchConsoleMe = (signal?: AbortSignal) =>
 /** No Console session: the sign-in page shows. */
 export function consoleSignedOut(error: unknown): boolean {
   return error instanceof ApiRequestError && error.status === 401
+}
+
+/** Reads the operator afresh, before a Console address opens. */
+const readOperator = (client: QueryClient) =>
+  client.fetchQuery({
+    queryKey: consoleKeys.me,
+    queryFn: ({ signal }) => fetchConsoleMe(signal),
+    staleTime: 0,
+  })
+
+/** Lets only a live Console session through (`routes/console.tsx`). */
+export async function requireConsole(client: QueryClient): Promise<void> {
+  try {
+    await readOperator(client)
+  } catch (error) {
+    if (consoleSignedOut(error)) throw redirect({ to: "/console/sign-in" })
+    if (consoleGone(error)) throw notFound()
+    throw error
+  }
+}
+
+/** A live Console session skips the sign-in page. */
+export async function skipConsoleSignIn(client: QueryClient): Promise<void> {
+  const signedIn = await readOperator(client).then(
+    () => true,
+    () => false
+  )
+  if (signedIn) throw redirect({ to: "/console" })
 }

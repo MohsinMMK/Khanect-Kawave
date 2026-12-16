@@ -1169,6 +1169,9 @@ export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
   "console.ai.reverse.title": "عكس الدفعة بمبلغ {amount}؟",
   "console.ai.reverse.description":
     "تتوقف الآن الأسئلة التي منحتها هذه الدفعة لمتجر {name}، وتُلغى الأيام اللاحقة المدفوعة بها. لا يمكن التراجع عن ذلك. لتصحيح خطأ، اعكسها ثم سجّل الدفعة الصحيحة.",
+  "console.ai.reverse.moves":
+    "تتقدم الخطط المدفوعة بعد هذه وتبدأ في وقت أقرب، فلا يخسر المتجر أي يوم منها. سترى التواريخ الجديدة.",
+  "console.ai.reverse.moved": "{plan}: تسري الآن من {start} إلى {end}.",
   "console.ai.reverse.submit": "عكس الدفعة",
   "console.ai.reverse.done": "عُكست الدفعة.",
   "console.ai.gift.title": "منح أسئلة لمتجر {name}",

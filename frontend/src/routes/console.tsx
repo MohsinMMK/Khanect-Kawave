@@ -1,16 +1,5 @@
-import {
-  Outlet,
-  createFileRoute,
-  notFound,
-  redirect,
-} from "@tanstack/react-router"
+import { Outlet, createFileRoute } from "@tanstack/react-router"
 
-import {
-  consoleGone,
-  consoleKeys,
-  consoleSignedOut,
-  fetchConsoleMe,
-} from "@/features/console/console-me"
 import { ConsolePageFrame } from "@/features/console/console-page-frame"
 import { loadMessages } from "@/lib/i18n/i18n"
 
@@ -22,19 +11,10 @@ import { loadMessages } from "@/lib/i18n/i18n"
  * nothing here.
  */
 export const Route = createFileRoute("/console")({
-  beforeLoad: async ({ context }) => {
-    try {
-      await (context.authQueryClient ?? context.queryClient).fetchQuery({
-        queryKey: consoleKeys.me,
-        queryFn: ({ signal }) => fetchConsoleMe(signal),
-        staleTime: 0,
-      })
-    } catch (error) {
-      if (consoleSignedOut(error)) throw redirect({ to: "/console/sign-in" })
-      if (consoleGone(error)) throw notFound()
-      throw error
-    }
-  },
+  beforeLoad: ({ context }) =>
+    import("@/features/console/console-me").then((guard) =>
+      guard.requireConsole(context.authQueryClient ?? context.queryClient)
+    ),
   // Console text loads with the page, in the saved language only; its
   // Profile and Security pages share the Settings words.
   loader: () =>

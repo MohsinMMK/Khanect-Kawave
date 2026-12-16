@@ -1179,6 +1179,9 @@ export const consolePagesEn = {
   "console.ai.reverse.title": "Reverse the payment of {amount}?",
   "console.ai.reverse.description":
     "The questions this payment gave {name} stop now, and later days it paid for are cancelled. This can’t be undone. To correct a mistake, reverse it and then record the right payment.",
+  "console.ai.reverse.moves":
+    "Plans paid for after this one move forward and start sooner, so the shop loses none of their days. You will see the new dates.",
+  "console.ai.reverse.moved": "{plan} now runs {start} to {end}.",
   "console.ai.reverse.submit": "Reverse payment",
   "console.ai.reverse.done": "Payment reversed.",
   "console.ai.gift.title": "Give {name} questions",

@@ -42,12 +42,12 @@ export function aiActionWords(
  * rereads the page before the sheet shows the refusal: the next opening
  * then starts from what is saved now.
  */
-export async function sendOrReread(
-  send: () => Promise<unknown>,
+export async function sendOrReread<T>(
+  send: () => Promise<T>,
   reread: () => Promise<unknown>
-): Promise<void> {
+): Promise<T> {
   try {
-    await send()
+    return await send()
   } catch (error) {
     if (error instanceof ApiRequestError && error.status === 409) void reread()
     throw error

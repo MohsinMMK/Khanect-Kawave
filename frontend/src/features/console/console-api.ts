@@ -607,13 +607,20 @@ export const recordConsoleAiPayment = (
     body: { ...payment, ...action },
   })
 
+/** A reversal, and the plans paid later that it moved, with their new dates. */
+export type ConsoleAiReversed = {
+  payment_id: string
+  reverses_payment_id: string
+  moved: { payment_id: string; starts_at: string; ends_at: string }[]
+}
+
 /** Cancels from now what the payment gave; the payment itself stays. */
 export const reverseConsoleAiPayment = (
   businessId: string,
   paymentId: string,
   action: ConsoleTableAction
 ) =>
-  apiRequest<unknown>(
+  apiRequest<ConsoleAiReversed>(
     "POST",
     shopPath(
       businessId,
