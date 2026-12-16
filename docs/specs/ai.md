@@ -25,7 +25,7 @@ Each shop has one payer, kept in `ai_settings.payer`:
 - An allowance is a number of questions with a start and an end. A paid plan of 1, 6 or 12 months gives one allowance per month; month *n* starts at the plan's start + *n* months, always counted from the first start (a plan bought on the 31st resets on the last day of a short month and on the 31st again after it). Unused questions do not roll over.
 - Extra questions are one allowance of 12 months. A gift from Kawave is one allowance with its own end.
 - A question takes from the active plan allowance that ends soonest, then from a gift, then from extra questions. Extra questions and gifts work without a plan.
-- Paying again while a plan runs starts the new term when the current one ends, unless the operator starts it at once.
+- Paying again while a plan runs starts the new term when that plan ends, after any terms that already join it without a gap; with no plan running it starts now. The operator may also start it at once.
 - At zero only AI answers stop. Nothing else in the shop changes.
 - Limits the owner may set: most questions one person asks in a period, and, with an own key, most questions the shop asks in a month. The period is the active plan month for `kawave` and the calendar month in the shop's time zone for `own_key`.
 - Fixed protection: one question at a time in a chat, 2 at a time per person, 3 per shop, 8 on the server, 30 taken per person in 10 minutes whatever became of them, and a daily ceiling (UTC day) for all shops together on Kawave's key that the operator sets. Failed and stopped questions count towards the last two.
@@ -41,7 +41,7 @@ Each shop has one payer, kept in `ai_settings.payer`:
 
 The minute sweep releases rows held for more than 5 minutes (an answer is cut off at 2 minutes). Startup releases every held row: the server is one process, so nobody is still answering.
 
-Lock order everywhere: chat row, then `ai_settings`, then `ai_service` (Kawave questions only), then plan, payment, allowance and usage rows.
+Lock order everywhere: chat row, then `ai_settings`, then plan, payment, allowance and usage rows. A question on Kawave AI locks `ai_service` last, right before the daily count and its own row, so a refused question never makes another shop wait.
 
 ## Control migration 0026
 
@@ -59,7 +59,7 @@ All in `kawave_control`, so a shop's export never holds a key.
 | `ai_keys` | one per shop: provider, sealed key, last four characters, who, when, last check, `ok`, `refused` or `no_credit` |
 | `ai_notices` | which owner emails were already queued |
 
-- A mistyped payment is corrected with a reversal, which cancels its allowances from that moment. Terms paid after it that have not started move forward, so a shop is never left with a paid plan that starts later than it should. A payment is never changed or deleted; a payment is reversed once; a reversal cannot be reversed.
+- A mistyped payment is corrected with a reversal, which cancels its allowances from that moment. Terms paid after it that have not started move forward, so a shop is never left with a paid plan that starts later than it should: their months are cancelled and given again, counted from the running plan's first start, or from now when none runs. A payment is never changed or deleted; a payment is reversed once; a reversal cannot be reversed.
 - Usage keeps no question or answer text.
 
 ## A shop's own key
@@ -67,7 +67,7 @@ All in `kawave_control`, so a shop's export never holds a key.
 - Sealed with AES-256-GCM under `KHANECT_AI_SEAL_KEY`, bound to `business:<id>:ai:<provider>`, so a copied row does not open for another shop. Without that variable own keys are refused (`ai_own_key_unavailable`); a key is never stored unsealed.
 - A new key is tried once with the provider before it is saved: a one-word request, not a list of models, so a restricted key works. 5 tries per shop in 10 minutes.
 - No route returns a key. The owner sees the last four characters, who added it, when, and the last check.
-- Removing a key deletes the row, and turns the payer `off` when it was `own_key`. Closing a shop deletes its key and cancels its open request. A saved key that no longer opens (the sealing key was lost or changed) reads as `refused`.
+- Removing a key deletes the row, and turns the payer `off` when it was `own_key`. Closing a shop deletes its key and cancels its open request. A saved key that no longer opens (the sealing key was lost or changed) reads as `refused`; its row is not changed, so the right sealing key brings it back.
 - The provider addresses are fixed. `KHANECT_AI_OPENAI_URL` and `KHANECT_AI_DEEPSEEK_URL` accept only the official host over https, or a loopback address for tests.
 
 ## What an answer may look up
@@ -97,7 +97,7 @@ Names are replaced before anything is sent and put back in the answer:
 
 Item names and amounts are sent as they are.
 
-Provider error text is never logged, stored or shown; only its stable code decides the stop. Keys have no `Debug` output.
+Provider error text is never logged, stored or shown; only its stable code decides the stop. Rig's own log events are off whatever `RUST_LOG` says. Keys have no `Debug` output.
 
 ## Routes
 
@@ -164,7 +164,7 @@ Every code is a definite refusal: nothing was saved or counted, and the typed te
 | `ai_month_limit` | 409 | the shop's own-key limit; details `resets_at` |
 | `ai_key_problem` | 409 | the saved key was refused or has no credit; details `status` |
 | `ai_answer_pending` | 409 | the chat's last question is still being answered |
-| `ai_busy` | 429 | 2 per person, 3 per shop, 8 on the server, or 30 in 10 minutes |
+| `ai_busy` | 429 | 2 per person, 3 per shop, 8 on the server, 30 in 10 minutes, or 60 requests in a minute by one person (refused and repeated ones included) |
 
 A question taken but not answered has a stop code in `answer.code` or `failed`: `ai_key_refused`, `ai_key_no_credit` (own key; both also mark the saved key), `ai_service_down`, `ai_too_slow`, `ai_empty`, `ai_interrupted` (the server restarted, or the question was held over 5 minutes), `ai_stopped`. Trouble with Kawave's own key is always `ai_service_down` to the shop and an error in the log.
 
@@ -180,8 +180,8 @@ Any operator reads; every change is super-admin only and follows the [Console wr
 | `PUT /api/console/ai/service` | `{paused, how_to_pay, daily_questions, expected_version}` |
 | `POST /api/console/ai/plans`, `PATCH /api/console/ai/plans/{id}` | add or change a plan or extra pack. Changing one never changes what was already paid for |
 | `GET /api/console/shops/{id}/ai` | payer, time zone, allowances, payments, request, this month's questions and cost; never a key |
-| `POST /api/console/shops/{id}/ai/payments` | `{plan_id, months, amount, currency, method, reference, received_on, request_id?, start: "after_current"\|"now"}`; gives the allowances, marks the request paid, and turns the payer `kawave` when it is `off`. `method` is `bank_transfer`, `cash`, `card` or `other`. An extra pack sends `months: 1` and starts now. `request_id` may come with another plan or length of the same kind. A closed shop accepts only reversals |
-| `POST /api/console/shops/{id}/ai/payments/{payment_id}/reverse` | adds the reversal, as a negative amount |
+| `POST /api/console/shops/{id}/ai/payments` | `{plan_id, months, amount, currency, method, reference, received_on, request_id?, start: "after_current"\|"now"}`; gives the allowances, marks the request paid, and turns the payer `kawave` when it is `off`. `method` is `bank_transfer`, `cash`, `card` or `other`. An extra pack sends `months: 1` and starts now. `request_id` may come with another plan or length of the same kind; another kind is 400. A closed shop accepts only reversals |
+| `POST /api/console/shops/{id}/ai/payments/{payment_id}/reverse` | adds the reversal, as a negative amount; `{payment_id, reverses_payment_id, moved: [{payment_id, starts_at, ends_at}]}` |
 | `POST /api/console/shops/{id}/ai/gift` | `{questions, days}`: 1 to 100,000 questions for 1 to 366 days |
 
 Kawave's key is set in the server environment only, as `KHANECT_AI_OPENAI_KEY`; no route reads, returns or accepts it.
