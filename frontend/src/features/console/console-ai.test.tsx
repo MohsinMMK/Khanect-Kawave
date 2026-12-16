@@ -532,6 +532,57 @@ describe("Recording an AI payment", () => {
     })
   })
 
+  it.each([
+    // 22:30 in Qatar on the 16th is already the 17th further east.
+    ["Pacific/Auckland", "Runs 17 Jan 2027 to 17 Jul 2027", "17 Jan 2027"],
+    [undefined, "Runs 16 Jan 2027 to 16 Jul 2027", "16 Jan 2027"],
+  ])(
+    "shows paid days on the shop's clock (%s)",
+    async (time_zone, runs, until) => {
+      vi.useFakeTimers({
+        now: new Date("2026-12-20T09:00:00Z"),
+        toFake: ["Date"],
+      })
+      try {
+        const user = userEvent.setup()
+        mockApi({
+          "GET /api/console/auth/me": () => json({ operator: OPERATOR }),
+          "GET /api/console/ai": () => json(view()),
+          "GET /api/console/shops/b-3/ai": () =>
+            json(
+              shopAi({
+                time_zone,
+                allowances: [
+                  {
+                    id: "al-1",
+                    source: "plan",
+                    plan_name: "Standard",
+                    questions: 1000,
+                    used: 10,
+                    starts_at: "2026-12-16T19:30:00Z",
+                    ends_at: "2027-01-16T19:30:00Z",
+                    payment_id: "pay-1",
+                    cancelled_at: null,
+                  },
+                ],
+              })
+            ),
+        })
+        renderAt(<ShopAi businessId="b-3" shopName="New Corner" />)
+        expect(await screen.findByText(until)).toBeInTheDocument()
+        await user.click(
+          await screen.findByRole("button", { name: "Record payment" })
+        )
+        const sheet = await screen.findByRole("dialog", {
+          name: "Record payment",
+        })
+        expect(await within(sheet).findByText(runs)).toBeInTheDocument()
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+  )
+
   it("prices another length by the plan, still closes the request, and keeps the form on a refusal", async () => {
     const user = userEvent.setup()
     const until = fromNow(40)

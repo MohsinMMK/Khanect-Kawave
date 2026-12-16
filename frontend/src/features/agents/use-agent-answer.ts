@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 
+import { aiPageKey } from "@/features/ai/ai-api"
 import { useT } from "@/lib/i18n/i18n"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { toast } from "@/lib/toast"
@@ -126,6 +127,9 @@ export function useAgentAnswer(
             setLive(null)
             // A read already on its way may still say "writing".
             void queryClient.invalidateQueries({ queryKey: agentChatsKey() })
+            // An answer counts and a stopped key is marked: an owner who saw
+            // those numbers must not see them again.
+            void queryClient.invalidateQueries({ queryKey: aiPageKey() })
             return
           }
           next = withEvent(next, event)
@@ -146,17 +150,20 @@ export function useAgentAnswer(
     return () => {
       controller.abort()
       unwatch()
+      // The same question asked again starts with no old words.
+      setLive(null)
     }
   }, [chatId, writing, queryClient])
 
   function settle(next: AgentAnswerState | null) {
     const key = agentChatKey(chatId!)
-    if (next)
+    const now = queryClient.getQueryData<AgentChatDetail>(key)?.answer
+    if (next && now?.question_id === next.question_id)
       queryClient.setQueryData<AgentChatDetail>(
         key,
         (current) => current && { ...current, answer: next }
       )
-    // Null: it was saved meanwhile, and the chat has it.
+    // It was saved, or another question was asked, before this reply came.
     else void queryClient.invalidateQueries({ queryKey: key })
   }
   const readAgain = () =>
@@ -174,7 +181,6 @@ export function useAgentAnswer(
     mutationFn: (questionId: string) => retryAgentAnswer(chatId!, questionId),
     onSuccess: (reply) => {
       setRefused(null)
-      setLive(null)
       settle(reply.answer)
     },
     onError: (error, questionId) => {

@@ -16,12 +16,15 @@ export function AiChoices({
   value,
   onValueChange,
   disabled,
+  tinted = false,
   children,
 }: {
   label: string
   value: string
   onValueChange: (value: string) => void
   disabled?: boolean
+  /** Shades the chosen row, for the choice the rest of the page follows. */
+  tinted?: boolean
   children: ReactNode
 }) {
   return (
@@ -29,6 +32,8 @@ export function AiChoices({
       aria-label={label}
       // The group's own row padding would keep the tint off the edges.
       data-flush=""
+      data-tinted={tinted || undefined}
+      className="group/choices"
       value={value}
       disabled={disabled}
       onValueChange={(next) => onValueChange(String(next))}
@@ -54,7 +59,7 @@ export function AiChoiceRow({
   disabled?: boolean
 }) {
   return (
-    <div className="has-data-checked:bg-primary/5 has-data-disabled:opacity-64">
+    <div className="group-data-tinted/choices:has-data-checked:bg-primary/5 has-data-disabled:opacity-64">
       <Item
         render={<label />}
         variant="list-row"

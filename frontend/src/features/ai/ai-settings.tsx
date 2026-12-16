@@ -157,7 +157,6 @@ function AiGroups({ page }: { page: AiPage }) {
 
   const { plan } = page
   const sellsPlans = page.plans.some(({ kind }) => kind === "plan")
-  const usesKawave = shown === "kawave" && page.payer === "kawave"
   const hasUse = plan !== null || page.extra.left > 0
   const closeRequest = () => {
     request.reset()
@@ -194,6 +193,7 @@ function AiGroups({ page }: { page: AiPage }) {
       >
         <AiChoices
           label={t("settings.ai.from")}
+          tinted
           value={shown}
           onValueChange={choose}
         >
@@ -225,7 +225,10 @@ function AiGroups({ page }: { page: AiPage }) {
         </AiChoices>
       </SettingsGroup>
 
-      {usesKawave && plan && !page.request ? (
+      {shown === "kawave" &&
+      (page.payer === "kawave" || looking) &&
+      plan &&
+      !page.request ? (
         <AiPlanNotice plan={plan} onRenew={openPicker} />
       ) : null}
       {page.request ? (
@@ -365,7 +368,7 @@ function UsedBy({
         <SettingsRow
           // Two people may share a name.
           key={`${index}:${name}`}
-          label={<span dir="auto">{name}</span>}
+          label={<span dir="auto">{name || t("settings.ai.nobody")}</span>}
           inline
         >
           <AiValue>

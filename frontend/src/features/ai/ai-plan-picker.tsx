@@ -69,7 +69,13 @@ export function AiPlanPicker({
   const group = useRef<HTMLDivElement>(null)
   const opened = Boolean(onClose)
   useEffect(() => {
-    if (opened) group.current?.focus()
+    if (!opened) return
+    const from = document.activeElement
+    group.current?.focus()
+    return () => {
+      // Back to the button that opened it, while it is still there.
+      if (from instanceof HTMLElement && from.isConnected) from.focus()
+    }
   }, [opened])
 
   if (!months || !chosen)

@@ -72,6 +72,7 @@ export const aiAr: Record<keyof typeof aiEn, string> = {
   "settings.ai.paidUntil": "مدفوع حتى",
   "settings.ai.nextStarts": "تبدأ الخطة التالية",
   "settings.ai.usedBy": "استخدمها",
+  "settings.ai.nobody": "شخص غادر المتجر",
   "settings.ai.personLimit": "أقصى ما يسأله الشخص الواحد في الشهر",
   "settings.ai.monthLimit": "أقصى عدد من الأسئلة في الشهر",
   "settings.ai.noLimit": "بلا حد",

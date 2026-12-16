@@ -108,7 +108,7 @@ function shopColumns(
   const { t, language } = words
   const option = (row: AiShopRow): DatabaseOption => ({
     value: row.status,
-    label: aiStatusLabel(row, now, t),
+    label: aiStatusLabel(row, now, t, timeZone),
     tone: databaseTone(AI_STATUS_TONES[row.status]),
   })
   const until = (row: AiShopRow) =>

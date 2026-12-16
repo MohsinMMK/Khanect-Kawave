@@ -9,8 +9,9 @@ import type { AgentErrorPart } from "./agent-message-parts"
 
 /**
  * Why a question has no answer (`docs/specs/ai.md`, Stops), as one part of
- * the chat. The owner reads why and what to do; anyone else reads only that
- * AI is not on, or to ask the owner, never a word about plans or keys.
+ * the chat. The owner reads why and what to do; anyone else reads that AI is
+ * not on, that their own questions are used up, or to ask the owner, never a
+ * word about plans or keys.
  */
 export type AgentStop = {
   code: string
@@ -117,6 +118,15 @@ export function stopPart(
     case "ai_limit_reached":
     case "ai_person_limit":
     case "ai_month_limit": {
+      // Their own count, which the server tells everyone.
+      if (!stop.owner && stop.code === "ai_person_limit")
+        return part(
+          "waiting",
+          t("agents.stop.person.title"),
+          date
+            ? t("agents.stop.person.date", { date })
+            : t("agents.stop.person.staff")
+        )
       if (!stop.owner)
         return part(
           "waiting",

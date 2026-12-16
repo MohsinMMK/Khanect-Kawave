@@ -76,6 +76,7 @@ export const aiEn = {
   "settings.ai.paidUntil": "Paid until",
   "settings.ai.nextStarts": "Next plan starts",
   "settings.ai.usedBy": "Used by",
+  "settings.ai.nobody": "Someone who left",
   "settings.ai.personLimit": "Most one person can ask a month",
   "settings.ai.monthLimit": "Most questions a month",
   "settings.ai.noLimit": "No limit",

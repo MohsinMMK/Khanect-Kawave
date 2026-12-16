@@ -1057,6 +1057,7 @@ export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
   "console.ai.status.waiting": "بانتظار الدفع",
   "console.ai.status.active": "نشط",
   "console.ai.status.ending": "ينتهي قريبًا",
+  "console.ai.status.endingToday": "ينتهي اليوم",
   "console.ai.status.endingOne": "ينتهي خلال يوم واحد",
   "console.ai.status.endingMany": "ينتهي، الأيام المتبقية: {count}",
   "console.ai.status.ended": "انتهى",

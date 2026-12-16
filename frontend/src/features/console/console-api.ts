@@ -541,6 +541,8 @@ export type ConsoleAiPayment = {
 
 export type ConsoleShopAi = {
   payer: ConsoleAiPayer
+  /** The shop's own, which its plan months follow; absent on an older server. */
+  time_zone?: string
   allowances: ConsoleAiAllowance[]
   payments: ConsoleAiPayment[]
   request: ConsoleAiRequest | null

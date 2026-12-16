@@ -288,6 +288,8 @@ export function AiPaymentSheet({
       return next
     })
 
+  // A plan's months and days follow the shop's clock, not the operator's.
+  const shopZone = current?.ai.time_zone ?? timeZone
   const paidUntil = current ? aiPaidUntil(current.ai.allowances, now) : null
   // A pack and a first term have nothing to wait for.
   const mayWait = filled?.plan?.kind === "plan" && paidUntil !== null
@@ -466,7 +468,7 @@ export function AiPaymentSheet({
                     start,
                     allowances: current.ai.allowances,
                     now,
-                    timeZone,
+                    timeZone: shopZone,
                   })
                 ),
               })}
@@ -506,9 +508,9 @@ export function AiPaymentSheet({
       start: formatConsoleDate(
         new Date(starts).toISOString(),
         language,
-        timeZone
+        shopZone
       ),
-      end: aiLastDay(ends, language, timeZone),
+      end: aiLastDay(ends, language, shopZone),
     }
   }
 }

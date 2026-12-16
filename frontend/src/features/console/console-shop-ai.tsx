@@ -124,6 +124,8 @@ function ShopAiView({
   const { t, language } = words
   const operator = useConsoleOperator()
   const timeZone = operator?.time_zone ?? DEFAULT_SHOP_ZONE
+  // What is paid for runs on the shop's clock, as its owner reads it.
+  const shopZone = ai.time_zone ?? timeZone
   const canChange = operator?.role === "super_admin"
   const now = useNow()
   const [chosen, setChosen] = useState<"payment" | "gift" | null>(null)
@@ -165,7 +167,7 @@ function ShopAiView({
         >
           {paidUntil === null
             ? t("console.ai.paidNothing")
-            : aiLastDay(paidUntil, language, timeZone)}
+            : aiLastDay(paidUntil, language, shopZone)}
         </RecordRow>
         <RecordRow
           label={t("console.ai.questionsLeft")}
@@ -197,7 +199,7 @@ function ShopAiView({
         <DatabaseInlineTable
           label={t("console.ai.allowances")}
           storageKey={ALLOWANCES_STORAGE_KEY}
-          columns={allowanceColumns(words, timeZone, now)}
+          columns={allowanceColumns(words, shopZone, now)}
           rows={ai.allowances}
           rowId={(allowance) => allowance.id}
           rowLabel={(allowance) => allowanceName(allowance, t)}

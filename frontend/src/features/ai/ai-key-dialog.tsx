@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from "react"
+import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { Tick02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -13,17 +13,18 @@ import {
   DialogPanel,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Spinner } from "@/components/ui/spinner"
+import { stepUpFailure } from "@/features/settings/step-up"
 import { useT } from "@/lib/i18n/i18n"
 import { useBusinessAction } from "@/lib/use-business-action"
 
 import { saveAiKey, type AiPage, type AiProvider } from "./ai-api"
 import { AI_PROVIDER_NAMES } from "./ai-format"
 import { AiPasswordField } from "./ai-password-field"
-import { aiFailure, isKeyProblem } from "./ai-refusals"
+import { aiFailure, isKeyProblem, isWrongKey } from "./ai-refusals"
 
 const BEFORE = [
   "settings.ai.key.before1",
@@ -67,11 +68,22 @@ export function AiKeyDialog({
   const [attempted, setAttempted] = useState(false)
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState<unknown>(null)
+  /** Why the typed key was turned away; said under its field. */
+  const [keyRefusal, setKeyRefusal] = useState<string>()
   const lock = useRef(false)
+
+  /** Each step replaces the fields of the last one, and the cursor with them. */
+  const field = `${id}-${step}`
+  // The dialog places the cursor itself when it opens.
+  const moved = useRef(false)
+  useEffect(() => {
+    if (moved.current && !pending) document.getElementById(field)?.focus()
+  }, [field, pending])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (lock.current || !key.trim()) return
+    moved.current = true
     if (step === "key" && !accepted) {
       setFailure(null)
       setStep("password")
@@ -82,6 +94,7 @@ export function AiKeyDialog({
     lock.current = true
     setPending(true)
     setFailure(null)
+    setKeyRefusal(undefined)
     try {
       const page = await pinned(() =>
         saveAiKey(provider, key.trim(), { current_password: password })
@@ -94,7 +107,10 @@ export function AiKeyDialog({
       setAccepted(keyProblem)
       setStep(keyProblem ? "key" : "password")
       if (!keyProblem) setPassword("")
-      setFailure(aiFailure(error, t, provider))
+      const reason = aiFailure(stepUpFailure(error, false, t), t, provider)
+      if (isWrongKey(error) && reason instanceof Error)
+        setKeyRefusal(reason.message)
+      else setFailure(reason)
       onFailed(error)
     } finally {
       lock.current = false
@@ -154,10 +170,11 @@ export function AiKeyDialog({
                       onChange={(value) => {
                         setProvider(value as AiProvider)
                         setFailure(null)
+                        setKeyRefusal(undefined)
                       }}
                     />
                   </Field>
-                  <Field>
+                  <Field data-invalid={keyRefusal ? true : undefined}>
                     <FieldLabel htmlFor={`${id}-key`}>
                       {t("settings.ai.key.field")}
                     </FieldLabel>
@@ -175,8 +192,16 @@ export function AiKeyDialog({
                       placeholder={t("settings.ai.key.placeholder")}
                       value={key}
                       disabled={pending}
-                      onChange={(event) => setKey(event.target.value)}
+                      aria-invalid={keyRefusal ? true : undefined}
+                      aria-describedby={
+                        keyRefusal ? `${id}-key-error` : undefined
+                      }
+                      onChange={(event) => {
+                        setKey(event.target.value)
+                        setKeyRefusal(undefined)
+                      }}
                     />
+                    <FieldError id={`${id}-key-error`}>{keyRefusal}</FieldError>
                   </Field>
                   <RecordPanel variant="muted">
                     <p className="text-sm font-medium">

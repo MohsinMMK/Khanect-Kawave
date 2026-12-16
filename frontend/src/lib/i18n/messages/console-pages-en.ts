@@ -1068,6 +1068,7 @@ export const consolePagesEn = {
   "console.ai.status.waiting": "Waiting for payment",
   "console.ai.status.active": "Active",
   "console.ai.status.ending": "Ending soon",
+  "console.ai.status.endingToday": "Ends today",
   "console.ai.status.endingOne": "Ends in 1 day",
   "console.ai.status.endingMany": "Ends in {count} days",
   "console.ai.status.ended": "Ended",

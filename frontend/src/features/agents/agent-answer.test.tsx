@@ -12,6 +12,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
+import { aiPageKey } from "@/features/ai/ai-api"
 import { apiRequest, ApiRequestError, apiStream } from "@/lib/http"
 import { sessionRuntime } from "@/lib/session-runtime"
 import type { AuthUser } from "@/lib/types"
@@ -405,6 +406,63 @@ describe("an answer as it is written", () => {
     expect(line.signal.aborted).toBe(true)
     // The box takes the next question again.
     expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull()
+  })
+
+  it("leaves a newer question alone when an old stop answers late", async () => {
+    const user = userEvent.setup()
+    const { queryClient } = renderChat()
+    await wire()
+    let answer = () => {}
+    vi.mocked(apiRequest).mockImplementationOnce(
+      (() =>
+        new Promise<unknown>((resolve) => {
+          answer = () =>
+            resolve({
+              answer: {
+                question_id: "q1",
+                state: "failed",
+                code: "ai_stopped",
+              },
+            })
+        })) as typeof apiRequest
+    )
+    await user.click(await screen.findByRole("button", { name: /Stop/ }))
+    DONE()
+    server.messages = [
+      ...server.messages,
+      message("q2", "user", "And yesterday?"),
+    ]
+    server.answer = { question_id: "q2", state: "writing" }
+    await act(() => queryClient.refetchQueries())
+    const second = await wire(2)
+    await act(async () => answer())
+    expect(second.signal.aborted).toBe(false)
+    const messages = within(await log())
+    expect(messages.getByText("Working on it")).toBeInTheDocument()
+    expect(messages.queryByText("You stopped this answer")).toBeNull()
+  })
+
+  it("starts a question asked again in another tab with no old words", async () => {
+    const { queryClient } = renderChat()
+    const first = await wire()
+    await first.send("text", { text: "QAR 100 so" })
+    failed("ai_interrupted")
+    await act(() => queryClient.refetchQueries())
+    const messages = within(await log())
+    expect(messages.getByText("The answer was cut off")).toBeInTheDocument()
+    server.answer = WRITING
+    await act(() => queryClient.refetchQueries())
+    await wire(2)
+    expect(messages.getByText("Working on it")).toBeInTheDocument()
+    expect(messages.queryByText("QAR 100 so")).toBeNull()
+  })
+
+  it("has the owner's AI settings read again after an answer", async () => {
+    const { queryClient } = renderChat()
+    const line = await wire()
+    queryClient.setQueryData(aiPageKey(), { left: 5 })
+    await line.send("done", DONE())
+    expect(queryClient.getQueryState(aiPageKey())?.isInvalidated).toBe(true)
   })
 
   it("says why there is no answer once, and asks again", async () => {

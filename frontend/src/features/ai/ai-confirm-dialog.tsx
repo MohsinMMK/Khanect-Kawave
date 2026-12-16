@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from "react"
+import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
+import { stepUpFailure } from "@/features/settings/step-up"
 import { useT } from "@/lib/i18n/i18n"
 import { useBusinessAction } from "@/lib/use-business-action"
 
@@ -52,6 +53,11 @@ export function AiConfirmDialog({
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState<unknown>(null)
   const lock = useRef(false)
+  const field = useRef<HTMLInputElement>(null)
+  // The field was locked while the password was checked.
+  useEffect(() => {
+    if (failure) field.current?.focus()
+  }, [failure])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -65,7 +71,7 @@ export function AiConfirmDialog({
       const page = await pinned(() => run({ current_password: password }))
       pinned(() => onDone(page))
     } catch (error) {
-      setFailure(aiFailure(error, t))
+      setFailure(aiFailure(stepUpFailure(error, false, t), t))
       onFailed(error)
     } finally {
       lock.current = false
@@ -95,6 +101,7 @@ export function AiConfirmDialog({
           <DialogPanel>
             <div className="grid gap-4">
               <AiPasswordField
+                ref={field}
                 id={`${id}-password`}
                 value={password}
                 onChange={setPassword}

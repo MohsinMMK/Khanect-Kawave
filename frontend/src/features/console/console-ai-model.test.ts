@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test"
 
+import { translate } from "@/lib/i18n/i18n"
+
 import {
   addAiMonths,
   aiAllowanceState,
@@ -13,6 +15,7 @@ import {
   aiQuestionsLeft,
   aiReversedIds,
   aiShopRows,
+  aiStatusLabel,
   aiTermDates,
   aiTypedAmount,
 } from "./console-ai-model"
@@ -109,6 +112,31 @@ describe("Console AI terms", () => {
     expect(term({ kind: "extra" })).toEqual([
       "2027-02-10T08:00:00.000Z",
       "2028-02-10T08:00:00.000Z",
+    ])
+  })
+
+  it("keeps the first day after a term in the middle was reversed", () => {
+    // Paid from 31 January; the month after it was reversed, then paid again.
+    const first = allowance({
+      starts_at: "2027-01-31T09:00:00Z",
+      ends_at: "2027-02-28T09:00:00Z",
+    })
+    const reversed = allowance({
+      starts_at: first.ends_at,
+      ends_at: "2027-03-31T09:00:00Z",
+      cancelled_at: "2027-02-05T09:00:00Z",
+    })
+    const { starts, ends } = aiTermDates({
+      kind: "plan",
+      months: 1,
+      start: "after_current",
+      allowances: [first, reversed],
+      now: at("2027-02-10T08:00:00Z"),
+      timeZone: "UTC",
+    })
+    expect([iso(starts), iso(ends)]).toEqual([
+      "2027-02-28T09:00:00.000Z",
+      "2027-03-31T09:00:00.000Z",
     ])
   })
 
@@ -223,6 +251,25 @@ describe("Console AI shops", () => {
       id: `rq-${id}`,
       requested_at,
     }) as ConsoleAiRequest
+
+  it("counts the days to the last paid one on the calendar", () => {
+    const label = (ends_at: string, now: string, lang: "en" | "ar" = "en") =>
+      aiStatusLabel(
+        {
+          ...aiShopRows([{ ...shop("a"), status: "ending", ends_at }], [])[0]!,
+        },
+        at(now),
+        (key, values) => translate(lang, key, values),
+        "Asia/Qatar"
+      )
+    // Paid until 20 December, read early and late on the 17th.
+    const ends = "2026-12-20T09:00:00Z"
+    expect(label(ends, "2026-12-17T05:00:00Z")).toBe("Ends in 3 days")
+    expect(label(ends, "2026-12-17T20:00:00Z")).toBe("Ends in 3 days")
+    expect(label(ends, "2026-12-19T05:00:00Z")).toBe("Ends in 1 day")
+    expect(label(ends, "2026-12-20T05:00:00Z")).toBe("Ends today")
+    expect(label(ends, "2026-12-20T05:00:00Z", "ar")).toBe("ينتهي اليوم")
+  })
 
   it("puts open requests first, longest waiting on top, each shop once", () => {
     const rows = aiShopRows(

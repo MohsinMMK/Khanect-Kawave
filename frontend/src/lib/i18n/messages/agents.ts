@@ -130,6 +130,8 @@ export const agentsEn = {
   "agents.stop.noneLeft.text": "Add more to keep asking.",
   "agents.stop.noneLeft.staff": "Ask the owner to add more.",
   "agents.stop.person.title": "You used all the questions one person can ask",
+  "agents.stop.person.date": "You can ask again on {date}.",
+  "agents.stop.person.staff": "Ask the owner if you need more.",
   "agents.stop.month.title": "The shop used all its questions this month",
   "agents.stop.limit.text": "You can change this limit in AI settings.",
   "agents.stop.limit.date":
@@ -470,6 +472,8 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.stop.noneLeft.text": "أضف المزيد لتواصل طرح الأسئلة.",
   "agents.stop.noneLeft.staff": "اطلب من المالك إضافة المزيد.",
   "agents.stop.person.title": "استخدمت كل الأسئلة المسموحة للشخص الواحد",
+  "agents.stop.person.date": "يمكنك السؤال مرة أخرى في {date}.",
+  "agents.stop.person.staff": "اطلب من المالك إن احتجت إلى المزيد.",
   "agents.stop.month.title": "استخدم المتجر كل أسئلته هذا الشهر",
   "agents.stop.limit.text": "يمكنك تغيير هذا الحد في إعدادات الذكاء الاصطناعي.",
   "agents.stop.limit.date":

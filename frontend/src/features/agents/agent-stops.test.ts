@@ -62,6 +62,26 @@ describe("stops", () => {
     expect(actions!.every(({ id }) => id === "again")).toBe(true)
   })
 
+  it("tells staff that their own questions are used up, and until when", () => {
+    const stop = {
+      code: "ai_person_limit",
+      owner: false,
+      resetsAt: RESETS,
+      keyStatus: null,
+    }
+    expect(stopPart(stop, en, "en")).toMatchObject({
+      title: "You used all the questions one person can ask",
+      detail: "You can ask again on 1 January.",
+      actions: [],
+    })
+    expect(stopPart(stop, ar, "ar").detail).toBe(
+      "يمكنك السؤال مرة أخرى في 1 يناير."
+    )
+    expect(stopPart({ ...stop, resetsAt: null }, en, "en").detail).toBe(
+      "Ask the owner if you need more."
+    )
+  })
+
   it("gives the owner the way out of each stop", () => {
     expect(labels("ai_off", true)).toEqual(["Set up AI"])
     expect(labels("ai_no_plan", true)).toEqual(["Set up AI"])

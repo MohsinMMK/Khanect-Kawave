@@ -42,6 +42,7 @@ export function AiKeyGroup({
   const language = useLanguage()
   const company = AI_PROVIDER_NAMES[value.provider]
   const status = STATUS[value.status]
+  const added = aiDay(value.added_at, language, true) ?? ""
   return (
     <>
       {value.status === "ok" ? null : (
@@ -84,10 +85,12 @@ export function AiKeyGroup({
         />
         <SettingsRow label={t("settings.ai.key.added")} inline>
           <AiValue>
-            {t("settings.ai.key.addedBy", {
-              date: aiDay(value.added_at, language, true) ?? "",
-              name: value.added_by,
-            })}
+            {value.added_by
+              ? t("settings.ai.key.addedBy", {
+                  date: added,
+                  name: value.added_by,
+                })
+              : added}
           </AiValue>
         </SettingsRow>
         <SettingsRow label={t("settings.ai.key.checked")} inline>

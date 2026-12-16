@@ -1,11 +1,10 @@
-import { stepUpFailure } from "@/features/settings/step-up"
 import { ApiRequestError } from "@/lib/http"
 import type { Translate } from "@/lib/i18n/i18n"
 
 import type { AiProvider } from "./ai-api"
 import { AI_PROVIDER_NAMES } from "./ai-format"
 
-/** The key was turned away, not the password. */
+/** Something about the key was refused, not the password. */
 export const isKeyProblem = (error: unknown): boolean =>
   error instanceof ApiRequestError &&
   (error.code.startsWith("ai_key_") || error.code === "validation_failed")
@@ -13,6 +12,11 @@ export const isKeyProblem = (error: unknown): boolean =>
 /** The page is out of date, so the next try needs a new read. */
 export const isOutOfDate = (error: unknown): boolean =>
   error instanceof ApiRequestError && [404, 409].includes(error.status)
+
+/** The refusal belongs to what was typed as the key. */
+export const isWrongKey = (error: unknown): boolean =>
+  isKeyProblem(error) &&
+  (error as ApiRequestError).code !== "ai_key_unreachable"
 
 /**
  * A refused change of the AI settings in plain words. Anything without words
@@ -24,7 +28,6 @@ export function aiFailure(
   provider?: AiProvider
 ): unknown {
   if (!(error instanceof ApiRequestError)) return error
-  if (error.status === 401) return stepUpFailure(error, false, t)
   const company = AI_PROVIDER_NAMES[provider ?? "openai"]
   switch (error.code) {
     case "ai_key_refused":

@@ -316,6 +316,48 @@ describe("Settings, AI", () => {
     expect(await button("Request plan")).toBeInTheDocument()
     await user.click(await button("Cancel"))
     expect(screen.queryByRole("button", { name: "Request plan" })).toBeNull()
+    expect(await button("Renew")).toHaveFocus()
+  })
+
+  it("offers to renew an ended plan while something else pays", async () => {
+    const { user } = renderAi({
+      ...OWN_KEY,
+      plan: { ...PLAN, state: "ended" },
+    })
+    await screen.findByText("Working")
+    expect(screen.queryByRole("button", { name: "Renew" })).toBeNull()
+    await user.click(await choice(/^Kawave AI/))
+    await user.click(await button("Renew"))
+    expect(await button("Request plan")).toBeInTheDocument()
+    expect(changes()).toEqual([])
+  })
+
+  it("blames no password when a change that asks for none is refused", async () => {
+    const { user } = renderAi()
+    await user.click(await choice(/^Kawave AI/))
+    next = () => refusal(401, "unauthenticated")
+    await user.click(await button("Request plan"))
+    expect(await screen.findByText("Nothing was saved")).toBeInTheDocument()
+    expect(screen.queryByText(/password/i)).toBeNull()
+  })
+
+  it("has words for a person whose account is gone", async () => {
+    renderAi({
+      ...OWN_KEY,
+      key: { ...SAVED_KEY, added_by: "" },
+      usage: { ...KAWAVE.usage, people: [{ name: "", questions: 3 }] },
+    })
+    expect(await screen.findByText("Someone who left")).toBeInTheDocument()
+    expect(screen.getByText("2 December 2026")).toBeInTheDocument()
+  })
+
+  it("shades the chosen way to pay and not the chosen plan", async () => {
+    const { user } = renderAi()
+    await user.click(await choice(/^Kawave AI/))
+    await screen.findByRole("button", { name: "Request plan" })
+    const group = (name: string) => screen.getByRole("radiogroup", { name })
+    expect(group("AI comes from")).toHaveAttribute("data-tinted")
+    expect(group("Kawave AI plan")).not.toHaveAttribute("data-tinted")
   })
 
   it("says when the plan ended, with extra questions still left", async () => {
@@ -399,10 +441,18 @@ describe("Settings, AI", () => {
       await box.findByText(/current password is (wrong|incorrect|not)/i)
     ).toBeInTheDocument()
     expect(field).toHaveValue("")
+    expect(field).toHaveFocus()
 
-    // Leaving it changes nothing.
+    // Leaving it changes nothing, and the cursor goes back to the choices.
     await user.click(box.getByRole("button", { name: "Cancel" }))
     expect(await choice(/^Kawave AI/)).toBeChecked()
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("radiogroup", { name: "AI comes from" })
+          .contains(document.activeElement)
+      ).toBe(true)
+    )
 
     await user.click(await choice(/^Off/))
     box = within(await dialog())
@@ -467,6 +517,7 @@ describe("the shop's own key", () => {
     await user.paste(` ${KEY} `)
     await user.click(save)
     expect(changes()).toEqual([])
+    expect(box.getByLabelText("Password")).toHaveFocus()
     await user.type(box.getByLabelText("Password"), PASSWORD)
 
     let answer = () => {}
@@ -524,7 +575,21 @@ describe("the shop's own key", () => {
       expect(
         await box.findByText((text) => text.startsWith(words))
       ).toBeInTheDocument()
-      expect(box.getByLabelText("Key")).toHaveValue(KEY)
+      const field = box.getByLabelText("Key")
+      expect(field).toHaveValue(KEY)
+      expect(field).toHaveFocus()
+      // A company that does not answer says nothing about the key.
+      if (code === "ai_key_unreachable") {
+        expect(field).not.toHaveAttribute("aria-invalid", "true")
+        expect(field).not.toHaveAccessibleDescription()
+      } else {
+        expect(field).toHaveAttribute("aria-invalid", "true")
+        expect(field.getAttribute("aria-describedby")).toBeTruthy()
+        expect(field).toHaveAccessibleDescription(
+          expect.stringContaining(words)
+        )
+        expect(box.queryByText("Nothing was saved")).toBeNull()
+      }
       await user.click(box.getByRole("button", { name: "Check and save" }))
       await waitFor(() => expect(changes()).toHaveLength(2))
       expect(changes()[1]!.body).toEqual({
@@ -550,6 +615,7 @@ describe("the shop's own key", () => {
       await user.click(box.getByRole("button", { name: "Continue" }))
       expect(await box.findByText(words)).toBeInTheDocument()
       expect(box.getByLabelText("Password")).toHaveValue("")
+      expect(box.getByLabelText("Password")).toHaveFocus()
     }
   )
 

@@ -128,12 +128,17 @@ export function aiShopRows(
 export function aiStatusLabel(
   row: AiShopRow,
   now: number,
-  t: Translate
+  t: Translate,
+  timeZone: string
 ): string {
   const ends = row.shop?.ends_at
   if (row.status !== "ending" || !ends) return t(AI_STATUS_KEYS[row.status])
-  const days = Math.ceil((Date.parse(ends) - now) / DAY_MS)
-  if (days <= 1) return t("console.ai.status.endingOne")
+  // Days of the calendar up to the last paid one, as "Paid until" shows it.
+  const day = (instant: number) =>
+    Date.parse(utcToShopWall(new Date(instant), timeZone).slice(0, 10))
+  const days = Math.round((day(Date.parse(ends) - 1) - day(now)) / DAY_MS)
+  if (days < 1) return t("console.ai.status.endingToday")
+  if (days === 1) return t("console.ai.status.endingOne")
   return t("console.ai.status.endingMany", { count: days })
 }
 
