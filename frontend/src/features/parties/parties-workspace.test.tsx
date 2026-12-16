@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { Party, Role } from "@/lib/types"
 
+import { isSheetSaving } from "@/components/sheet-stack"
 import { SidebarProvider } from "@/components/ui/sidebar"
 
 import { SuppliersPage } from "./supplier-register"
@@ -1349,10 +1350,15 @@ describe("Customers and Suppliers registers", () => {
   })
 
   it("keeps the add form and shows a rejected save", async () => {
+    let answer = () => {}
+    const held = new Promise<void>((resolve) => {
+      answer = resolve
+    })
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
         if (input.endsWith("/api/parties") && init?.method === "POST") {
+          await held
           return json(
             { error: { code: "validation_failed", message: "Name taken" } },
             400
@@ -1377,9 +1383,19 @@ describe("Customers and Suppliers registers", () => {
     await user.click(
       within(sheet).getByRole("button", { name: "Save customer" })
     )
+    // The form stays until its save is answered, and the agent knows of it.
+    await waitFor(() =>
+      expect(
+        within(sheet).getByRole("button", { name: "Close" })
+      ).toBeDisabled()
+    )
+    expect(isSheetSaving()).toBe(true)
+    answer()
     expect(await within(sheet).findByRole("alert")).toHaveTextContent(
       "Name taken"
     )
+    expect(within(sheet).getByRole("button", { name: "Close" })).toBeEnabled()
+    expect(isSheetSaving()).toBe(false)
     expect(within(sheet).getByRole("textbox", { name: "Name" })).toHaveValue(
       "Corner Store"
     )

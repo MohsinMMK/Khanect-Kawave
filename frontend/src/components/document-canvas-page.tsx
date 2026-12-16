@@ -17,7 +17,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { useMinWidth } from "@/hooks/use-min-width"
+import { AskAgentButton } from "@/features/agents/ask-agent-button"
+import { usePageMinWidth } from "@/hooks/use-min-width"
 import { cn } from "@/lib/utils"
 
 /** The page's bands meet the frame's edges, like the record pages'. */
@@ -89,7 +90,7 @@ export function DocumentCanvasPage({
   /** Phone tabs after Preview, such as Details and Activity. */
   phoneTabs: readonly DocumentCanvasTab[]
 }) {
-  const desktop = useMinWidth(DESKTOP_WIDTH)
+  const desktop = usePageMinWidth(DESKTOP_WIDTH)
   // "Invoices" names the record "invoice": the stepper says which one moves.
   const noun = section.toLocaleLowerCase().replace(/s$/, "")
   const [panelOpen, setPanelOpen] = useState(true)
@@ -117,6 +118,7 @@ export function DocumentCanvasPage({
           </h1>
           <div className="ms-auto flex shrink-0 items-center gap-1">
             {phoneActions}
+            <AskAgentButton />
           </div>
         </HeaderBand>
         <div className={`flex flex-col gap-3 border-b ${RULE} px-4 py-4`}>
@@ -248,6 +250,7 @@ export function DocumentCanvasPage({
               />
             </Button>
           </IconTip>
+          <AskAgentButton />
         </div>
       </HeaderBand>
       <div

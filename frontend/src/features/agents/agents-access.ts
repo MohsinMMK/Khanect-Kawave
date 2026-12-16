@@ -131,3 +131,32 @@ export const agentsQueryOptions = () =>
     retry: (count, error) => agentsUnavailable(error) === null && count < 2,
     staleTime: 60_000,
   })
+
+/** The agents a person can chat with: on, not in Trash, default first. */
+export function usableAgents(overview: AgentsOverview | undefined): Agent[] {
+  return listedAgents(overview).filter((agent) => agent.enabled)
+}
+
+/** Every agent not in Trash, default first, then in the shop's order. */
+export function listedAgents(overview: AgentsOverview | undefined): Agent[] {
+  return (overview?.agents ?? [])
+    .filter((agent) => agent.archived_at === null)
+    .sort(
+      (first, second) =>
+        Number(second.is_default) - Number(first.is_default) ||
+        first.position - second.position ||
+        first.name.localeCompare(second.name)
+    )
+}
+
+/** The agent the address names, else the default, else the first. */
+export function pickAgent(
+  agents: readonly Agent[],
+  id: string | undefined
+): Agent | undefined {
+  return (
+    agents.find((agent) => agent.id === id) ??
+    agents.find((agent) => agent.is_default) ??
+    agents[0]
+  )
+}

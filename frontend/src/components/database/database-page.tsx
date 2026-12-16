@@ -43,6 +43,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { DiscardChangesDialog } from "@/components/leave-guard-dialog"
+import { useSheetSaving } from "@/components/sheet-stack"
+import { UnsavedLeaveGuard } from "@/components/unsaved-leave-guard"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 
@@ -168,7 +170,14 @@ export function DatabasePeek({
   dirty?: boolean
   children: ReactNode
 }) {
+  useSheetSaving(closeDisabled && !closing)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
+  // Discard was chosen for these values: the move that closes the page must
+  // not ask again. The next draft asks as usual.
+  const discardedRef = useRef(false)
+  useEffect(() => {
+    discardedRef.current = false
+  }, [dirty, currentId])
   // A peek opened from inside this page covers it too (`DatabasePeekOver`).
   const [coveredFromInside, setCoveredFromInside] = useState(false)
   const covered = coveredFromOutside || coveredFromInside
@@ -389,10 +398,17 @@ export function DatabasePeek({
         onKeepEditing={() => setConfirmDiscard(false)}
         onDiscard={() => {
           setConfirmDiscard(false)
+          discardedRef.current = true
           onClose()
         }}
         description="What you typed will be cleared."
       />
+      {dirty && !closing ? (
+        <UnsavedLeaveGuard
+          unsaved={!closeDisabled}
+          isDiscarded={() => discardedRef.current}
+        />
+      ) : null}
     </DatabasePeekPanel>
   )
 }

@@ -15,15 +15,19 @@ import type { SpotlightTour as LoadedTour } from "@/components/onboarding/spotli
 import { useOnboarding } from "@/components/onboarding/use-onboarding"
 import type { WelcomeDialog as LoadedWelcome } from "@/components/onboarding/welcome-dialog"
 import { fetchHomeSummary } from "@/lib/api"
+import { loadMessages } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
 import type { Role } from "@/lib/types"
 
-// Both load only when they are about to show. If one cannot load, nothing
+// Both load, with their words, only when they are about to show. If one cannot load, nothing
 // opens and the shell keeps working.
 const WelcomeDialog = lazy<ComponentType<ComponentProps<typeof LoadedWelcome>>>(
   () =>
-    import("@/components/onboarding/welcome-dialog").then(
-      (module) => ({ default: module.WelcomeDialog }),
+    Promise.all([
+      import("@/components/onboarding/welcome-dialog"),
+      loadMessages("onboarding"),
+    ]).then(
+      ([module]) => ({ default: module.WelcomeDialog }),
       (error: unknown) => {
         console.error("Could not load the welcome", error)
         return { default: () => null }
@@ -33,8 +37,11 @@ const WelcomeDialog = lazy<ComponentType<ComponentProps<typeof LoadedWelcome>>>(
 
 const SpotlightTour = lazy<ComponentType<ComponentProps<typeof LoadedTour>>>(
   () =>
-    import("@/components/onboarding/spotlight-tour").then(
-      (module) => ({ default: module.SpotlightTour }),
+    Promise.all([
+      import("@/components/onboarding/spotlight-tour"),
+      loadMessages("onboarding"),
+    ]).then(
+      ([module]) => ({ default: module.SpotlightTour }),
       (error: unknown) => {
         console.error("Could not load the screen tour", error)
         return { default: () => null }

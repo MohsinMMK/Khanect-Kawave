@@ -42,6 +42,8 @@ vi.mock("@/components/ui/sidebar", () => ({
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => router.navigate,
   useCanGoBack: () => false,
+  useLocation: () => "/devices",
+  useBlocker: () => ({ status: "idle" }),
   useRouter: () => ({
     history: { back: vi.fn(), flush: vi.fn(), subscribe: () => () => {} },
   }),

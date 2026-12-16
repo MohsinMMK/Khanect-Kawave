@@ -147,10 +147,33 @@ export function fetchAgentChat(
   )
 }
 
-/** Starts a chat with its first message; the answer holds both messages. */
+/**
+ * Gives one message one key. Trying the same message again takes the same key,
+ * so a message whose answer got lost is never saved twice; `sent` forgets it,
+ * and the same words sent later are a new message.
+ */
+export function messageKeys(prefix: "agent-chat" | "agent-message") {
+  let last: { message: string; key: string } | null = null
+  return {
+    keyFor(message: string): string {
+      if (last?.message !== message)
+        last = { message, key: newIdempotencyKey(prefix) }
+      return last.key
+    },
+    sent(): void {
+      last = null
+    },
+  }
+}
+
+/**
+ * Starts a chat with its first message; the answer holds both messages. Pass
+ * the same `key` to try the same message again.
+ */
 export async function startAgentChat(
   agentId: string,
-  text: string
+  text: string,
+  key: string = newIdempotencyKey("agent-chat")
 ): Promise<AgentChatDetail> {
   const answer = await apiRequest<
     AgentChatDetail | (AgentChatSummary & { messages?: AgentMessage[] })
@@ -158,7 +181,7 @@ export async function startAgentChat(
     body: {
       agent_id: agentId,
       text,
-      idempotency_key: newIdempotencyKey("agent-chat"),
+      idempotency_key: key,
     },
   })
   if ("chat" in answer) return answer
@@ -167,17 +190,19 @@ export async function startAgentChat(
 
 /**
  * Adds a message to a chat. The answer's shape is open in the contract, so
- * the chat is read again afterwards rather than trusted.
+ * the chat is read again afterwards rather than trusted. Pass the same `key`
+ * to try the same message again.
  */
 export async function sendAgentMessage(
   chatId: string,
-  text: string
+  text: string,
+  key: string = newIdempotencyKey("agent-message")
 ): Promise<void> {
   await apiRequest(
     "POST",
     `/api/agent-chats/${encodeURIComponent(chatId)}/messages`,
     {
-      body: { text, idempotency_key: newIdempotencyKey("agent-message") },
+      body: { text, idempotency_key: key },
     }
   )
 }

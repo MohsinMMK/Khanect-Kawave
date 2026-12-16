@@ -547,8 +547,9 @@ function SidebarInset({
       <div
         data-slot="sidebar-frame"
         aria-hidden="true"
-        className="no-print pointer-events-none fixed inset-y-0 start-(--sidebar-frame-start) end-0 z-30 hidden overflow-hidden transition-[inset-inline-start] duration-(--duration-moderate) ease-(--ease-standard) in-data-resizing:transition-none"
+        className="no-print pointer-events-none fixed inset-y-0 start-(--sidebar-frame-start) end-(--app-aside-space,0px) z-30 hidden overflow-hidden transition-[inset-inline-start] duration-(--duration-moderate) ease-(--ease-standard) in-data-resizing:transition-none"
       >
+        {/* It ends where an agent docked beside the page begins. */}
         {/* No hairline: it showed as a grey line along the top and bottom, so the gutter alone draws the edge. */}
         <div className="absolute inset-y-2 start-0 end-2 rounded-xl shadow-[0_0_0_100vmax_var(--sidebar)]" />
       </div>

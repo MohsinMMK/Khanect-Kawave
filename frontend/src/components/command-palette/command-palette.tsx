@@ -295,9 +295,10 @@ export function CommandPalette({
         // The page header's search comes first: its open field, or the
         // icon that declares the same shortcut and opens it with focus.
         // Any other page search is the fallback. A page whose main field is
-        // a message box (Agents) declares it on its textarea.
+        // a message box (Agents) declares it on its textbox, which is an
+        // editable element rather than a field.
         const shortcutTarget = document.querySelector(
-          'main input[aria-keyshortcuts="/"]:not([disabled]), main textarea[aria-keyshortcuts="/"]:not([disabled]), main button[aria-keyshortcuts="/"]:not([disabled])'
+          'main input[aria-keyshortcuts="/"]:not([disabled]), main textarea[aria-keyshortcuts="/"]:not([disabled]), main button[aria-keyshortcuts="/"]:not([disabled]), main [role="textbox"][aria-keyshortcuts="/"]'
         )
         if (shortcutTarget instanceof HTMLButtonElement) {
           event.preventDefault()
@@ -309,10 +310,7 @@ export function CommandPalette({
           document.querySelector(
             'main [data-slot="input-group"] input:not([disabled])'
           )
-        if (
-          input instanceof HTMLInputElement ||
-          input instanceof HTMLTextAreaElement
-        ) {
+        if (input instanceof HTMLElement) {
           event.preventDefault()
           input.focus()
         }

@@ -1,18 +1,14 @@
-import { use, useState } from "react"
+import { use, useRef, useState, type SetStateAction } from "react"
 import {
   Add01Icon,
-  ChartBarLineIcon,
-  Money01Icon,
-  Notification01Icon,
-  Package01Icon,
   PencilEdit02Icon,
   RefreshIcon,
   Settings01Icon,
   SparklesIcon,
   WorkHistoryIcon,
 } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
 import { ErrorAlert } from "@/components/query-state"
@@ -23,46 +19,36 @@ import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { SectionTitle } from "@/components/workspace-heading"
 import { useAuth } from "@/lib/auth"
+import type { ComposerValue } from "@/lib/composer-editor"
 import { jobOf } from "@/lib/jobs"
-import { type MessageKey, useT } from "@/lib/i18n/i18n"
-import { utcToShopWall } from "@/lib/shop-time"
-import { useBusinessMutation } from "@/lib/use-business-mutation"
+import { useT } from "@/lib/i18n/i18n"
 
 import { AgentConversation, FavouriteButton } from "./agent-chat"
-import { AgentChatProvider } from "./agent-chat-provider"
+import { AgentChatProvider, useLeftWords } from "./agent-chat-provider"
 import { AgentComposer } from "./agent-composer"
+import { composerValue } from "./agent-composer-text"
 import { AgentMark } from "./agent-mark"
+import { PART_ICONS } from "./agent-part-icons"
 import { AgentSettingsSheet } from "./agent-settings-sheet"
+import { EXAMPLE_QUESTIONS } from "./agent-suggestions"
 import {
   agentChatKey,
-  agentChatsKey,
   agentChatListKey,
   agentsHiddenFor,
   agentsQueryOptions,
   agentsUnavailable,
   fetchAgentChat,
   fetchAgentChats,
-  startAgentChat,
   type Agent,
 } from "./agents-api"
 import { AgentsEmpty } from "./agents-empty"
-import {
-  FALLBACK_AGENT_COLOUR,
-  greetingKey,
-  pickAgent,
-  usableAgents,
-} from "./agents-model"
+import { FALLBACK_AGENT_COLOUR, pickAgent, usableAgents } from "./agents-model"
 import { CreateAgentDialog } from "./create-agent-dialog"
+import { useAgentComposerTriggers } from "./use-agent-composer-triggers"
+import { useAgentGreeting } from "./use-agent-greeting"
+import { useAgentMessage } from "./use-agent-message"
 
 type OpenTarget = { agent?: string; chat?: string; replace?: boolean }
-
-/** Static examples: they only fill the message box, nothing is suggested. */
-const EXAMPLES: ReadonlyArray<{ text: MessageKey; icon: IconSvgElement }> = [
-  { text: "agents.example.owes", icon: Money01Icon },
-  { text: "agents.example.bestSellers", icon: ChartBarLineIcon },
-  { text: "agents.example.reorder", icon: Package01Icon },
-  { text: "agents.example.reminder", icon: Notification01Icon },
-]
 
 /** How many saved chats the Ask page shows before All chats. */
 const PREVIOUS_CHATS = 5
@@ -288,7 +274,7 @@ export function AgentsPage({
               }
             />
           ) : (
-            <AskAgent agent={agent} name={firstName(user)} />
+            <AskAgent agent={agent} />
           )}
         </>
       )}
@@ -309,13 +295,6 @@ export function AgentsPage({
         </>
       ) : null}
     </section>
-  )
-}
-
-function firstName(user: ReturnType<typeof useAuth>["user"]): string | null {
-  if (!user) return null
-  return (
-    user.identity?.display_name?.trim().split(/\s+/)[0] || user.username || null
   )
 }
 
@@ -355,19 +334,43 @@ function AgentTabs({
  * Ask: the agent's greeting, the message box and a few examples. Sending
  * starts a chat that opens beside the page.
  */
-function AskAgent({ agent, name }: { agent: Agent; name: string | null }) {
+function AskAgent({ agent }: { agent: Agent }) {
   const t = useT()
-  const queryClient = useQueryClient()
   const panel = use(AgentChatProvider)
-  const [text, setText] = useState("")
-  // The shop's hour when the page opened picks the greeting.
-  const [hour] = useState(() => Number(utcToShopWall(new Date()).slice(11, 13)))
-  const start = useBusinessMutation({
-    mutationFn: (message: string) => startAgentChat(agent.id, message),
-    onSuccess: (started) => {
-      queryClient.setQueryData(agentChatKey(started.chat.id), started)
-      void queryClient.invalidateQueries({ queryKey: agentChatsKey() })
-      panel.open({ agentId: agent.id, chatId: started.chat.id })
+  const greeting = useAgentGreeting()
+  const [value, setValue] = useState<ComposerValue>([])
+  // Beside the state, so the chat that opens takes the words of this moment.
+  const typed = useRef(value)
+  function changeValue(next: SetStateAction<ComposerValue>) {
+    typed.current = typeof next === "function" ? next(typed.current) : next
+    setValue(typed.current)
+  }
+  useLeftWords(null, (words) =>
+    changeValue((current) => [...current, ...words])
+  )
+  function takeWords(): ComposerValue {
+    // Leaving the box first ends a word a phone's keyboard still composes.
+    if (document.activeElement instanceof HTMLElement)
+      document.activeElement.blur()
+    const words = typed.current
+    changeValue([])
+    return words
+  }
+  const suggestions = useAgentComposerTriggers()
+  const sent = useRef({ visit: panel.visit, agentId: agent.id })
+  const { send, outgoing, pending } = useAgentMessage({
+    agentId: agent.id,
+    chatId: null,
+    // A chat opened beside the page meanwhile is not taken away. The chat
+    // belongs to the agent it was sent to, whichever tab was picked since;
+    // words typed under another tab stay here.
+    onSaved: (chatId) => {
+      const { visit, agentId } = sent.current
+      panel.open(
+        { agentId, chatId },
+        visit,
+        agentId === agent.id ? takeWords : undefined
+      )
     },
   })
 
@@ -376,7 +379,7 @@ function AskAgent({ agent, name }: { agent: Agent; name: string | null }) {
       <div className="flex flex-col items-center gap-4 pt-6 text-center">
         <AgentMark colour={agent.colour} size="lg" />
         <SectionTitle size="lg" level={2}>
-          {name ? t(greetingKey(hour), { name }) : t("agents.greeting.noName")}
+          {greeting}
         </SectionTitle>
         {agent.job ? (
           <p className="max-w-md text-sm text-muted-foreground">{agent.job}</p>
@@ -386,13 +389,17 @@ function AskAgent({ agent, name }: { agent: Agent; name: string | null }) {
         </p>
         <AgentComposer
           agentName={agent.name}
-          text={text}
-          onTextChange={setText}
-          onSend={(message) => start.mutateAsync(message)}
-          pending={start.isPending}
+          value={value}
+          onValueChange={changeValue}
+          onSend={(text) => {
+            sent.current = { visit: panel.visit, agentId: agent.id }
+            return send(text)
+          }}
+          pending={pending}
           shortcut
+          {...suggestions}
         />
-        {start.isError ? (
+        {outgoing?.state === "failed" ? (
           <Alert variant="destructive" className="text-start">
             <AlertDescription>{t("agents.chat.sendFailed")}</AlertDescription>
           </Alert>
@@ -401,16 +408,19 @@ function AskAgent({ agent, name }: { agent: Agent; name: string | null }) {
           aria-label={t("agents.examples")}
           className="flex flex-wrap justify-center gap-2 max-sm:flex-col max-sm:items-stretch"
         >
-          {EXAMPLES.map((example) => (
+          {EXAMPLE_QUESTIONS.map((example) => (
             <li key={example.text}>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 className="max-sm:w-full"
-                onClick={() => setText(t(example.text))}
+                onClick={() => changeValue(composerValue(t(example.text)))}
               >
-                <HugeiconsIcon icon={example.icon} aria-hidden="true" />
+                <HugeiconsIcon
+                  icon={PART_ICONS[example.icon]}
+                  aria-hidden="true"
+                />
                 {t(example.text)}
               </Button>
             </li>

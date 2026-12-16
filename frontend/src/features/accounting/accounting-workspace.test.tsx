@@ -24,6 +24,8 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, ...props }: ComponentProps<"a"> & { to: string }) => (
     <a href={to} {...props} />
   ),
+  // Shown on its own: an open form has no other page to leave for.
+  useRouter: () => null,
 }))
 
 vi.mock("@/lib/auth", () => ({

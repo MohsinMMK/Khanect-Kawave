@@ -669,7 +669,7 @@ describe("TransfersWorkspace", () => {
       })
     )
     const user = userEvent.setup()
-    renderWorkspace()
+    const { router } = renderWorkspace()
     const openIt = async () =>
       user.click(await screen.findByRole("button", { name: OPEN_ROW }))
     await openIt()
@@ -677,6 +677,14 @@ describe("TransfersWorkspace", () => {
       await screen.findByLabelText("Quantity to move for Cable"),
       "1"
     )
+    // A link in the agent beside it asks too.
+    void router.navigate({ to: "/reports" })
+    await user.click(
+      await screen.findByRole("button", { name: "Keep editing" })
+    )
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(router.state.location.pathname).toBe("/transfers")
+    expect(screen.getByLabelText("Quantity to move for Cable")).toHaveValue("1")
     await user.click(screen.getByRole("button", { name: "Close" }))
     await user.click(
       within(
@@ -692,6 +700,10 @@ describe("TransfersWorkspace", () => {
     expect(
       await screen.findByLabelText("Quantity to move for Cable")
     ).toHaveValue("")
+    // Nothing typed: the move goes ahead without a question.
+    void router.navigate({ to: "/reports" })
+    await waitFor(() => expect(router.state.location.pathname).toBe("/reports"))
+    expect(screen.queryByRole("alertdialog")).toBeNull()
   })
 
   it("checks the draft before saving and sends only complete lines", async () => {

@@ -153,8 +153,17 @@ const EXCEPTIONS: readonly {
     reason:
       "QR frame, setup key and recovery codes match the receipt-code chip radius.",
   },
-  sideKeyed("sheet.tsx", "left-2", "data-[side=left]:left-2"),
-  sideKeyed("sheet.tsx", "right-2", "data-[side=right]:right-2"),
+  // 8px from the window, or from the agent docked on that side.
+  sideKeyed(
+    "sheet.tsx",
+    "left-[calc(0.5rem+var(--sheet-inset-left,0px))]",
+    "data-[side=left]:left-[calc(0.5rem+var(--sheet-inset-left,0px))]"
+  ),
+  sideKeyed(
+    "sheet.tsx",
+    "right-[calc(0.5rem+var(--sheet-inset-right,0px))]",
+    "data-[side=right]:right-[calc(0.5rem+var(--sheet-inset-right,0px))]"
+  ),
   sideKeyed("sidebar.tsx", "left-0", "data-[side=left]:left-0"),
   sideKeyed(
     "sidebar.tsx",

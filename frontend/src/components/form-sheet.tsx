@@ -7,6 +7,7 @@ import { useToastClearanceRegion } from "@/components/toast-clearance"
 import {
   SheetStackContext,
   stopSheetStackClose,
+  useSheetSaving,
 } from "@/components/sheet-stack"
 import { Button } from "@/components/ui/button"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -31,6 +32,7 @@ import {
 } from "react"
 
 import { DiscardChangesDialog } from "@/components/leave-guard-dialog"
+import { UnsavedLeaveGuard } from "@/components/unsaved-leave-guard"
 import { useDirection } from "@/components/ui/direction"
 import {
   Sheet,
@@ -79,8 +81,17 @@ type FormSheetProps = {
   /** Small controls placed in the header beside the close button. */
   headerActions?: ReactNode
   hideMobileHeader?: boolean
+  /**
+   * The sheet holds typed values nothing has saved: closing it, or moving to
+   * another page while it is open, asks before discarding them.
+   */
   dirty?: boolean
   pending?: boolean
+  /**
+   * The save is on its way, so links beside the sheet wait for it. Defaults
+   * to `pending`; differs where `pending` also holds an unconfirmed save.
+   */
+  saving?: boolean
   onDiscard?: () => void
   /** Runs once the close has finished animating, to clear what the task showed. */
   onCloseComplete?: () => void
@@ -125,6 +136,7 @@ export function FormSheet({
   hideMobileHeader = false,
   dirty = false,
   pending = false,
+  saving = pending,
   onDiscard,
   onCloseComplete,
   size = "md",
@@ -140,6 +152,7 @@ export function FormSheet({
   form,
 }: FormSheetProps) {
   const t = useT()
+  useSheetSaving(open && saving)
   const viewportIsMobile = useIsMobile()
   // Drawer and Sheet are separate trees, so switching between them remounts
   // the children. An open task holds the presentation chosen when it opened,
@@ -495,12 +508,20 @@ export function FormSheet({
   )
 
   const discardPrompt = (
-    <DiscardChangesDialog
-      open={confirmDiscard}
-      onKeepEditing={keepEditing}
-      onDiscard={discardAndClose}
-      description="Your unsaved changes will be cleared."
-    />
+    <>
+      <DiscardChangesDialog
+        open={confirmDiscard}
+        onKeepEditing={keepEditing}
+        onDiscard={discardAndClose}
+        description="Your unsaved changes will be cleared."
+      />
+      {open && dirty ? (
+        <UnsavedLeaveGuard
+          unsaved={!pending}
+          isDiscarded={() => skipDirtyRef.current}
+        />
+      ) : null}
+    </>
   )
 
   return (

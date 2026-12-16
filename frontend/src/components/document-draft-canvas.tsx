@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import { HEADER_BAND_TITLE, HeaderBand } from "@/components/header-band"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DOCUMENT_BAND_RULE as RULE } from "@/components/document-canvas-page"
+import { AskAgentButton } from "@/features/agents/ask-agent-button"
 import { cn } from "@/lib/utils"
 import "@/features/sales-documents/paper-preview.css"
 
@@ -69,6 +70,7 @@ export function DocumentDraftCanvas({
           {saveState}
           <div className="ms-auto flex shrink-0 items-center gap-2">
             {actions}
+            <AskAgentButton />
           </div>
         </HeaderBand>
         <div

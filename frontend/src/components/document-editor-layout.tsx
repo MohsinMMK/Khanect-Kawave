@@ -6,7 +6,7 @@ import {
   ResizablePanelGroup,
 } from "@/components/ui/resizable"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { useMinWidth } from "@/hooks/use-min-width"
+import { usePageMinWidth } from "@/hooks/use-min-width"
 
 /** Width from which the editor shows form and preview side by side. */
 const DOCUMENT_EDITOR_SPLIT_MIN_WIDTH = 1280
@@ -58,7 +58,7 @@ export function DocumentEditorLayout({
   preview: ReactNode
   actionBar?: ReactNode
 }) {
-  const split = useMinWidth(DOCUMENT_EDITOR_SPLIT_MIN_WIDTH)
+  const split = usePageMinWidth(DOCUMENT_EDITOR_SPLIT_MIN_WIDTH)
   const [view, setView] = useState<EditorView>("edit")
   return (
     <div

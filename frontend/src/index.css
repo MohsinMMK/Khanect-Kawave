@@ -234,6 +234,34 @@
 }
 
 /*
+ * An agent docked beside the page (`setDockedAside`, components/sheet-stack.ts):
+ * its card takes about 30% of the window and 8px of gutter. Side sheets are
+ * drawn on the body, so they read the room left here and end at the page
+ * card's edge, not under the agent. The attribute names the physical side.
+ */
+:root[data-docked-aside] {
+  --app-aside-width: max(23.75rem, 30vw);
+  --app-aside-space: calc(var(--app-aside-width) + 0.5rem);
+  --sheet-room: calc(100vw - 1rem - var(--app-aside-space));
+  --sheet-width-md: min(28rem, var(--sheet-room));
+  --sheet-width-lg: min(32rem, var(--sheet-room));
+  --sheet-width-xl: min(48rem, var(--sheet-room));
+  --sheet-width-xl-wide: min(64rem, var(--sheet-room));
+  --sheet-width-half: calc((100vw - var(--app-aside-space)) / 2);
+  --sheet-width-profile: min(30rem, var(--sheet-room));
+  --sheet-width-profile-wide: min(30rem, var(--sheet-room));
+  /* A sheet slides in from the gutter, never across the agent. */
+  --sheet-travel: 0.5rem;
+  --sheet-layered-travel: 0.5rem;
+}
+:root[data-docked-aside="left"] {
+  --sheet-inset-left: var(--app-aside-space);
+}
+:root[data-docked-aside="right"] {
+  --sheet-inset-right: var(--app-aside-space);
+}
+
+/*
  * Accent sets (Settings › Preferences, owner decision 12 Dec 2026): each
  * named set swaps the primary family and keeps cyan's lightness, so contrast
  * holds. The root carries the person's choice in `data-accent`; a swatch or
@@ -529,7 +557,8 @@
 
 /*
  * A page with a register's views area (`DatabaseFrame` marks it with
- * `data-table-area`): the window does not scroll.
+ * `data-table-area`) or a full-width agent chat (`AgentConversation`, whose
+ * messages take the table's place): the window does not scroll.
  * The shell's inset is exactly one screen tall, the page frame and every
  * box between it and the table share what is left under the header, and the
  * table scrolls inside its own frame. Unlayered, so it beats the frame's

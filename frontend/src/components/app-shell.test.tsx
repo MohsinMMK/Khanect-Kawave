@@ -22,6 +22,7 @@ import { useSyncExternalStore } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { ThemeProvider } from "@/components/theme-provider"
+import { AskAgentButton } from "@/features/agents/ask-agent-button"
 import {
   APPEARANCE_STORAGE_KEY,
   DEFAULT_APPEARANCE_PREFERENCES,
@@ -259,6 +260,8 @@ function renderShell({
         <ThemeProvider>
           <AppDirectionProvider>
             <AppShell>
+              {/* Stands in for the header every page brings. */}
+              <AskAgentButton />
               <Outlet />
             </AppShell>
           </AppDirectionProvider>
@@ -282,6 +285,11 @@ function renderShell({
     getParentRoute: () => rootRoute,
     path: "/calendar",
     component: page("Calendar body"),
+  })
+  const agentsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/agents",
+    component: () => <Link to="/invoices">Leave the agents</Link>,
   })
   const sellRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -494,6 +502,7 @@ function renderShell({
     routeTree: rootRoute.addChildren([
       indexRoute,
       calendarRoute,
+      agentsRoute,
       customersRoute,
       suppliersRoute,
       supplierPageRoute,
@@ -2572,6 +2581,133 @@ describe("AppShell sidebar customization", () => {
         await screen.findByRole("navigation", { name: "Home" })
       ).findByRole("link", { name: "Agents New" })
     ).toBeInTheDocument()
+  })
+
+  describe("the Ask button", () => {
+    const helper = {
+      id: "helper",
+      name: "Shop helper",
+      job: "",
+      colour: "#005f7a",
+      model: "balanced",
+      tone: "friendly",
+      can_read: [],
+      instructions: "",
+      always_know: "",
+      enabled: true,
+      is_default: true,
+      position: 0,
+      version: 1,
+      archived_at: null,
+    }
+    const answer =
+      (agents: Array<typeof helper>, allowed = ["owner", "cashier"]) =>
+      async () => ({
+        agents,
+        settings: { keep_days: 90, allowed_roles: allowed, version: 1 },
+        can_manage: false,
+      })
+    const askButton = () => screen.queryByRole("button", { name: "Ask" })
+
+    it("shows on pages once an agent can be asked, and not while one is open", async () => {
+      setViewport(1440)
+      // The message box measures itself; jsdom has no ResizeObserver.
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        }
+      )
+      agentsMock.answer = answer([helper])
+      const user = userEvent.setup()
+      renderShell({ role: "owner", path: "/invoices" })
+      await user.click(await screen.findByRole("button", { name: "Ask" }))
+      expect(askButton()).toBeNull()
+      const card = await screen.findByRole(
+        "complementary",
+        { name: "Shop helper" },
+        { timeout: 5000 }
+      )
+      // Moving on keeps the agent open beside the next page.
+      await user.click(screen.getByRole("link", { name: "Quotes" }))
+      expect(await screen.findByText("Quotes body")).toBeInTheDocument()
+      expect(card).toBeInTheDocument()
+      expect(askButton()).toBeNull()
+
+      await user.click(within(card).getByRole("button", { name: "Close chat" }))
+      expect(askButton()).toBeInTheDocument()
+    })
+
+    it.each([
+      ["no agents are set up", []],
+      ["every agent is switched off", [{ ...helper, enabled: false }]],
+      ["the agents are in Trash", [{ ...helper, archived_at: "2026-12-01" }]],
+    ])("stays away while %s", async (_case, agents) => {
+      setViewport(1440)
+      const read = vi.fn(answer(agents as Array<typeof helper>))
+      agentsMock.answer = read
+      renderShell({ role: "owner", path: "/invoices" })
+      await screen.findByText("Invoices body")
+      await waitFor(() => expect(read).toHaveBeenCalled())
+      await act(async () => {
+        await read.mock.results[0].value
+      })
+      expect(askButton()).toBeNull()
+    })
+
+    it("stays away before the agents list has loaded", async () => {
+      setViewport(1440)
+      let finish = () => {}
+      agentsMock.answer = () =>
+        new Promise((resolve) => {
+          finish = () => void answer([helper])().then(resolve)
+        })
+      renderShell({ role: "owner", path: "/invoices" })
+      await screen.findByText("Invoices body")
+      expect(askButton()).toBeNull()
+      act(() => finish())
+      expect(
+        await screen.findByRole("button", { name: "Ask" })
+      ).toBeInTheDocument()
+    })
+
+    it("stays away on the Agents pages, which ask already", async () => {
+      setViewport(1440)
+      agentsMock.answer = answer([helper])
+      renderShell({ role: "owner", path: "/agents" })
+      const leave = await screen.findByRole("link", {
+        name: "Leave the agents",
+      })
+      await act(() => new Promise((done) => setTimeout(done, 50)))
+      expect(askButton()).toBeNull()
+      // The list has loaded: the next page shows the button at once.
+      await userEvent.click(leave)
+      expect(
+        await screen.findByRole("button", { name: "Ask" })
+      ).toBeInTheDocument()
+    })
+
+    it("stays away from a job the shop has not let use agents", async () => {
+      setViewport(1440)
+      agentsMock.answer = answer([helper], ["owner"])
+      renderShell({ role: "cashier", path: "/invoices" })
+      const home = await screen.findByRole("navigation", { name: "Sections" })
+      expect(home).toBeInTheDocument()
+      await act(() => new Promise((done) => setTimeout(done, 50)))
+      expect(askButton()).toBeNull()
+    })
+
+    it("stays away from a job with one page, whose agents are never read", async () => {
+      setViewport(1440)
+      const read = vi.fn(answer([helper]))
+      agentsMock.answer = read
+      renderShell({ role: "cashier", job: "kitchen", path: "/kitchen" })
+      await act(() => new Promise((done) => setTimeout(done, 50)))
+      expect(askButton()).toBeNull()
+      expect(read).not.toHaveBeenCalled()
+    })
   })
 
   it("offers Hide on no rail icon, Home or Settings row", async () => {

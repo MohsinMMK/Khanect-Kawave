@@ -62,7 +62,8 @@ export function DatabaseFigures({
         <div
           key={figure.id}
           data-slot="database-figure"
-          className="grid min-w-56 flex-1 snap-start grid-cols-[minmax(0,1fr)_auto] content-start gap-x-3 gap-y-1 border-e px-4 py-3 last:border-e-0 sm:px-6"
+          // Never narrower than its amount and line, which would overlap.
+          className="grid shrink-0 grow basis-56 snap-start grid-cols-[minmax(min-content,1fr)_auto] content-start gap-x-3 gap-y-1 border-e px-4 py-3 last:border-e-0 sm:px-6"
         >
           <p className="col-start-1 text-xs text-muted-foreground">
             {figure.label}

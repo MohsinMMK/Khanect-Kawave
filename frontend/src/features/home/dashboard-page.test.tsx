@@ -231,6 +231,15 @@ describe("DashboardPage", () => {
     expect(screen.queryByRole("region", { name: "Recent activity" })).toBeNull()
   })
 
+  it("leaves the phone header room for its title, keeping the buttons' full names", async () => {
+    stubShop()
+    renderDashboard()
+    const edit = await screen.findByRole("button", { name: "Edit cards" })
+    expect(within(edit).getByText("Edit cards")).toHaveClass("max-sm:sr-only")
+    const add = screen.getByRole("button", { name: "Add card" })
+    expect(within(add).getByText("Add")).toHaveClass("md:hidden")
+  })
+
   it("moves and resizes a card from the keyboard in edit mode, and says so", async () => {
     stubShop()
     renderDashboard()

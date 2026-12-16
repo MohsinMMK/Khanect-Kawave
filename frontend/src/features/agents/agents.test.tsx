@@ -10,7 +10,14 @@ import {
   useNavigate,
   useSearch,
 } from "@tanstack/react-router"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -22,6 +29,7 @@ import {
   useAgentChatController,
 } from "./agent-chat-provider"
 import { AgentComposer } from "./agent-composer"
+import { focusBoxEnd } from "./agent-composer-text"
 import type { Agent, AgentChatSummary, AgentMessage } from "./agents-api"
 import { AgentsPage } from "./agents-page"
 import { ChatHistoryPage } from "./chat-history-page"
@@ -36,6 +44,8 @@ const server = vi.hoisted(() => ({
   chats: [] as Array<AgentChatSummary & { messages: AgentMessage[] }>,
   canManage: true,
   missing: false,
+  /** Set to hold the next new chat's save until it resolves. */
+  hold: null as Promise<void> | null,
   requests: [] as Array<{ method: string; path: string; body: unknown }>,
 }))
 
@@ -92,6 +102,7 @@ vi.mock("@/lib/http", async (importOriginal) => {
           }
         }
         if (method === "POST" && url.pathname === "/api/agent-chats") {
+          await server.hold
           const at = new Date().toISOString()
           const text = String(options.body?.text)
           const chat = {
@@ -177,6 +188,7 @@ beforeEach(() => {
   server.chats = []
   server.canManage = true
   server.missing = false
+  server.hold = null
   server.requests = []
 })
 
@@ -191,6 +203,14 @@ function renderApp(path = "/agents") {
       <AgentChatProvider value={control}>
         <main>
           <Outlet />
+          <button
+            type="button"
+            onClick={() =>
+              control.open({ agentId: "stock", chatId: "chat-stock" })
+            }
+          >
+            Open stock chat
+          </button>
         </main>
         <AgentChatAside control={control} />
       </AgentChatProvider>
@@ -289,10 +309,14 @@ describe("AgentComposer", () => {
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled()
     await user.type(box, "Who owes us{Shift>}{Enter}{/Shift}money?")
     expect(onSend).not.toHaveBeenCalled()
-    expect(box).toHaveValue("Who owes us\nmoney?")
+    expect(box).toHaveTextContent("Who owes us money?")
     await user.keyboard("{Enter}")
-    expect(onSend).toHaveBeenCalledWith("Who owes us\nmoney?")
-    await waitFor(() => expect(box).toHaveValue(""))
+    expect(onSend).toHaveBeenCalledTimes(1)
+    expect(onSend).toHaveBeenCalledWith(
+      "Who owes us\nmoney?",
+      expect.any(Array)
+    )
+    await waitFor(() => expect(box).toBeEmptyDOMElement())
   })
 })
 
@@ -333,6 +357,157 @@ describe("Agents page", () => {
         }),
       })
     )
+  })
+
+  it("does not replace a chat opened beside the page while the message was saving", async () => {
+    const at = new Date().toISOString()
+    server.agents.push(
+      agent({ id: "stock", name: "Stock watcher", is_default: false })
+    )
+    server.chats = [
+      {
+        id: "chat-stock",
+        agent_id: "stock",
+        title: "Low stock",
+        last_message_at: at,
+        message_count: 1,
+        favourite: false,
+        messages: [
+          { id: "m-1", role: "user", text: "What is low?", created_at: at },
+        ],
+      },
+    ]
+    let finishSave = () => {}
+    server.hold = new Promise((resolve) => {
+      finishSave = resolve
+    })
+    const user = userEvent.setup()
+    renderApp()
+    await user.type(
+      await screen.findByRole("textbox", { name: "Message Shop helper" }),
+      "Best sellers this week{Enter}"
+    )
+    await user.click(screen.getByRole("button", { name: "Open stock chat" }))
+    const panel = await screen.findByRole("complementary", {
+      name: /Stock watcher/,
+    })
+    await within(panel).findByText("What is low?")
+    finishSave()
+    await waitFor(() => expect(server.chats).toHaveLength(2))
+    // The saved message empties the page's box, and the panel stays put.
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("main")).getByRole("textbox", {
+          name: "Message Shop helper",
+        })
+      ).toHaveAttribute("data-empty")
+    )
+    expect(
+      screen.getByRole("complementary", { name: /Stock watcher/ })
+    ).toBeInTheDocument()
+    expect(within(panel).getByText("What is low?")).toBeInTheDocument()
+  })
+
+  /** Sends from the page and holds the save until the returned call. */
+  async function sendHeld(user: ReturnType<typeof userEvent.setup>) {
+    let finishSave = () => {}
+    server.hold = new Promise((resolve) => {
+      finishSave = resolve
+    })
+    const box = await screen.findByRole("textbox", {
+      name: "Message Shop helper",
+    })
+    await user.type(box, "Best sellers this week{Enter}")
+    return { box, finishSave: () => finishSave() }
+  }
+
+  it("opens the agent the message was sent to, not the tab picked since", async () => {
+    server.agents.push(
+      agent({ id: "stock", name: "Stock watcher", is_default: false })
+    )
+    const user = userEvent.setup()
+    renderApp()
+    const { finishSave } = await sendHeld(user)
+    await user.click(screen.getByRole("tab", { name: /Stock watcher/ }))
+    const pageBox = await screen.findByRole("textbox", {
+      name: "Message Stock watcher",
+    })
+    act(() => focusBoxEnd(pageBox))
+    await user.keyboard(" And what is low?")
+    finishSave()
+    const panel = await screen.findByRole("complementary", {
+      name: /Shop helper/,
+    })
+    expect(
+      await within(panel).findByText("Best sellers this week")
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("complementary", { name: /Stock/ })).toBeNull()
+    // Words typed under the other tab, and the cursor, stay with it.
+    await waitFor(() =>
+      expect(pageBox).toHaveTextContent(/^And what is low\?$/)
+    )
+    expect(pageBox).toHaveFocus()
+    expect(
+      await within(panel).findByRole("textbox", { name: /Message/ })
+    ).toBeEmptyDOMElement()
+  })
+
+  // The panel's code is loaded on demand the first time and is ready the next.
+  it.each(["first", "next"])(
+    "carries the words typed meanwhile into the %s panel without splitting one",
+    async () => {
+      const user = userEvent.setup()
+      renderApp()
+      const { box, finishSave } = await sendHeld(user)
+      await user.type(box, " And who pays la")
+      finishSave()
+      const panel = await screen.findByRole("complementary", {
+        name: /Shop helper/,
+      })
+      const panelBox = await within(panel).findByRole("textbox", {
+        name: "Message Shop helper",
+      })
+      await waitFor(() => expect(panelBox).toHaveFocus())
+      await user.keyboard("te?")
+      expect(panelBox).toHaveTextContent(/^And who pays late\?$/)
+      expect(box).toHaveAttribute("data-empty")
+      await user.keyboard("{Enter}")
+      await waitFor(() =>
+        expect(server.requests).toContainEqual(
+          expect.objectContaining({
+            path: "/api/agent-chats/chat-1/messages",
+            body: expect.objectContaining({ text: "And who pays late?" }),
+          })
+        )
+      )
+    }
+  )
+
+  it("marks a chat at full width so only its messages scroll", async () => {
+    const at = new Date().toISOString()
+    server.chats = [
+      {
+        id: "chat-1",
+        agent_id: "helper",
+        title: "Low stock",
+        last_message_at: at,
+        message_count: 1,
+        favourite: false,
+        messages: [
+          { id: "m-1", role: "user", text: "What is low?", created_at: at },
+        ],
+      },
+    ]
+    renderApp("/agents?agent=helper&chat=chat-1")
+    const area = (await screen.findByRole("log")).closest("[data-table-area]")
+    expect(area).toContainElement(
+      screen.getByRole("textbox", { name: /Message/ })
+    )
+    cleanup()
+    // The page without a chat keeps growing with its cards.
+    renderApp()
+    await screen.findByRole("textbox", { name: /Message/ })
+    expect(document.querySelector("[data-table-area]")).toBeNull()
   })
 
   it("keeps the side chat open while moving to another page", async () => {

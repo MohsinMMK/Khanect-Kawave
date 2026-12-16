@@ -588,18 +588,46 @@ describe("key sequences", () => {
     }
   })
 
-  it("focuses a page's message box that declares / (Agents)", async () => {
+  it.each([
+    [
+      "textarea",
+      '<textarea aria-label="Message Shop helper" aria-keyshortcuts="/"></textarea>',
+    ],
+    [
+      "message box (Agents)",
+      '<div role="textbox" contenteditable="true" tabindex="0" aria-label="Message Shop helper" aria-keyshortcuts="/"></div>',
+    ],
+  ])("focuses a page's %s that declares /", async (_kind, field) => {
     await renderPalette({ path: "/invoices" })
     const page = document.createElement("main")
     page.innerHTML =
       '<div data-slot="input-group"><input aria-label="Other field" /></div>' +
-      '<textarea aria-label="Message Shop helper" aria-keyshortcuts="/"></textarea>'
+      field
     document.body.appendChild(page)
     try {
       pressKey({ key: "/", code: "Slash" })
       expect(
         screen.getByRole("textbox", { name: "Message Shop helper" })
       ).toHaveFocus()
+    } finally {
+      page.remove()
+    }
+  })
+
+  it("leaves / to the agent's message box while the person types there", async () => {
+    await renderPalette({ path: "/invoices" })
+    const page = document.createElement("div")
+    // The agent sits beside the page, outside its main region.
+    page.innerHTML =
+      '<main><div data-slot="input-group"><input aria-label="Page search" /></div></main>' +
+      '<div role="textbox" contenteditable="true" tabindex="0" aria-label="Message Shop helper"></div>'
+    document.body.appendChild(page)
+    try {
+      const box = screen.getByRole("textbox", { name: "Message Shop helper" })
+      box.focus()
+      // False when a listener stopped the key from being typed.
+      expect(fireEvent.keyDown(box, { key: "/", code: "Slash" })).toBe(true)
+      expect(box).toHaveFocus()
     } finally {
       page.remove()
     }

@@ -25,6 +25,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { DirectionProvider } from "@/components/ui/direction"
 import { SidebarTrigger } from "@/components/ui/sidebar"
+import { AskAgentButton } from "@/features/agents/ask-agent-button"
 import {
   useOptionalAppearance,
   useWeekStartsOn,
@@ -378,6 +379,7 @@ export function CalendarWorkspace({
                     <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
                   </Button>
                 ) : null}
+                <AskAgentButton />
               </div>
             </Kloq.Toolbar>
           </Kloq>

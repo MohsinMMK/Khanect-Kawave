@@ -16,6 +16,10 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
 
 /**
+ * While an agent is docked beside the page, every side sheet, its backdrop
+ * and its widths end at the page card's edge (`--app-aside-space`, `--sheet-room`
+ * and `--sheet-inset-*` in `index.css`); otherwise those variables are unset and nothing changes.
+ *
  * Joins the shared sheet stack while open (`components/sheet-stack.ts`):
  * lower sheets stay in view beside the top one, pressing one closes the
  * sheets above it and Escape closes the top sheet only.
@@ -69,7 +73,7 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
       className={cn(
         // Over another sheet only the bottom backdrop dims, so the lower
         // sheets stay sharp. Coss backdrop: 32% black with a soft blur.
-        "fixed inset-0 z-50 bg-black/32 backdrop-blur-sm transition-opacity duration-(--duration-quick) ease-(--ease-standard) data-ending-style:opacity-0 data-starting-style:opacity-0 data-[stack=upper]:bg-transparent data-[stack=upper]:backdrop-blur-none",
+        "fixed inset-y-0 start-0 end-(--app-aside-space,0px) z-50 bg-black/32 backdrop-blur-sm transition-opacity duration-(--duration-quick) ease-(--ease-standard) data-ending-style:opacity-0 data-starting-style:opacity-0 data-[stack=upper]:bg-transparent data-[stack=upper]:backdrop-blur-none",
         className
       )}
       {...props}
@@ -126,7 +130,7 @@ function SheetContent({
         data-motion={motion}
         data-size={size}
         className={cn(
-          "fixed z-50 flex max-w-[calc(100vw-1rem)] flex-col rounded-2xl border bg-popover text-sm text-popover-foreground shadow-lg/5 transition duration-(--duration-moderate) ease-(--ease-enter) not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-2xl)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-ending-style:ease-(--ease-exit) data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:max-w-none data-[side=bottom]:rounded-none data-[side=bottom]:border-x-0 data-[side=bottom]:border-b-0 data-[side=bottom]:before:rounded-none data-[side=bottom]:data-ending-style:translate-y-8 data-[side=bottom]:data-starting-style:translate-y-8 data-[side=left]:top-2 data-[side=left]:bottom-2 data-[side=left]:left-2 data-[side=left]:h-[calc(100dvh-1rem)] data-[side=left]:w-3/4 data-[side=left]:overflow-hidden data-[side=left]:data-ending-style:-translate-x-8 data-[side=left]:data-starting-style:-translate-x-8 data-[side=right]:top-2 data-[side=right]:right-2 data-[side=right]:bottom-2 data-[side=right]:h-[calc(100dvh-1rem)] data-[side=right]:w-3/4 data-[side=right]:overflow-hidden data-[side=right]:data-ending-style:translate-x-8 data-[side=right]:data-starting-style:translate-x-8 data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:max-w-none data-[side=top]:rounded-none data-[side=top]:border-x-0 data-[side=top]:border-t-0 data-[side=top]:before:rounded-none data-[side=top]:data-ending-style:-translate-y-8 data-[side=top]:data-starting-style:-translate-y-8 max-sm:before:hidden data-[side=left]:sm:max-w-sm data-[side=right]:sm:max-w-sm rtl:data-[side=left]:data-ending-style:translate-x-8 rtl:data-[side=left]:data-starting-style:translate-x-8 rtl:data-[side=right]:data-ending-style:-translate-x-8 rtl:data-[side=right]:data-starting-style:-translate-x-8 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+          "fixed z-50 flex max-w-(--sheet-room,calc(100vw-1rem)) flex-col rounded-2xl border bg-popover text-sm text-popover-foreground shadow-lg/5 transition duration-(--duration-moderate) ease-(--ease-enter) not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-2xl)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-ending-style:ease-(--ease-exit) data-starting-style:opacity-0 data-[side=bottom]:start-0 data-[side=bottom]:end-(--app-aside-space,0px) data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:max-w-none data-[side=bottom]:rounded-none data-[side=bottom]:border-x-0 data-[side=bottom]:border-b-0 data-[side=bottom]:before:rounded-none data-[side=bottom]:data-ending-style:translate-y-8 data-[side=bottom]:data-starting-style:translate-y-8 data-[side=left]:top-2 data-[side=left]:bottom-2 data-[side=left]:left-[calc(0.5rem+var(--sheet-inset-left,0px))] data-[side=left]:h-[calc(100dvh-1rem)] data-[side=left]:w-3/4 data-[side=left]:overflow-hidden data-[side=left]:data-ending-style:-translate-x-(--sheet-travel,2rem) data-[side=left]:data-starting-style:-translate-x-(--sheet-travel,2rem) data-[side=right]:top-2 data-[side=right]:right-[calc(0.5rem+var(--sheet-inset-right,0px))] data-[side=right]:bottom-2 data-[side=right]:h-[calc(100dvh-1rem)] data-[side=right]:w-3/4 data-[side=right]:overflow-hidden data-[side=right]:data-ending-style:translate-x-(--sheet-travel,2rem) data-[side=right]:data-starting-style:translate-x-(--sheet-travel,2rem) data-[side=top]:start-0 data-[side=top]:end-(--app-aside-space,0px) data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:max-w-none data-[side=top]:rounded-none data-[side=top]:border-x-0 data-[side=top]:border-t-0 data-[side=top]:before:rounded-none data-[side=top]:data-ending-style:-translate-y-8 data-[side=top]:data-starting-style:-translate-y-8 max-sm:before:hidden data-[side=left]:sm:max-w-sm data-[side=right]:sm:max-w-sm rtl:data-[side=left]:data-ending-style:translate-x-(--sheet-travel,2rem) rtl:data-[side=left]:data-starting-style:translate-x-(--sheet-travel,2rem) rtl:data-[side=right]:data-ending-style:-translate-x-(--sheet-travel,2rem) rtl:data-[side=right]:data-starting-style:-translate-x-(--sheet-travel,2rem) dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
           size !== "default" &&
             "data-[side=left]:w-full data-[side=right]:w-full",
           size === "md" &&
@@ -136,9 +140,9 @@ function SheetContent({
           size === "xl" &&
             "data-[side=left]:sm:max-w-(--sheet-width-xl) data-[side=right]:sm:max-w-(--sheet-width-xl) data-[side=left]:lg:max-w-(--sheet-width-xl-wide) data-[side=right]:lg:max-w-(--sheet-width-xl-wide)",
           size === "half" &&
-            "data-[side=left]:w-[max(var(--sheet-width-half),var(--sheet-width-lg))] data-[side=right]:w-[max(var(--sheet-width-half),var(--sheet-width-lg))] data-[side=left]:sm:max-w-[calc(100vw-1rem)] data-[side=right]:sm:max-w-[calc(100vw-1rem)]",
+            "data-[side=left]:w-[max(var(--sheet-width-half),var(--sheet-width-lg))] data-[side=right]:w-[max(var(--sheet-width-half),var(--sheet-width-lg))] data-[side=left]:sm:max-w-(--sheet-room,calc(100vw-1rem)) data-[side=right]:sm:max-w-(--sheet-room,calc(100vw-1rem))",
           size === "full" &&
-            "data-[side=left]:sm:max-w-[calc(100vw-1rem)] data-[side=right]:sm:max-w-[calc(100vw-1rem)]",
+            "data-[side=left]:sm:max-w-(--sheet-room,calc(100vw-1rem)) data-[side=right]:sm:max-w-(--sheet-room,calc(100vw-1rem))",
           size === "profile" &&
             "data-[side=left]:sm:max-w-(--sheet-width-profile) data-[side=right]:sm:max-w-(--sheet-width-profile) data-[side=left]:lg:max-w-(--sheet-width-profile-wide) data-[side=right]:lg:max-w-(--sheet-width-profile-wide)",
           // A lower sheet in the stack is one press target that closes the
@@ -151,7 +155,7 @@ function SheetContent({
           variant === "content-height" &&
             "max-h-(--drawer-height-tall) data-[side=left]:top-1/2 data-[side=left]:bottom-auto data-[side=left]:h-auto data-[side=left]:-translate-y-1/2 data-[side=right]:top-1/2 data-[side=right]:bottom-auto data-[side=right]:h-auto data-[side=right]:-translate-y-1/2 data-[side=left]:lg:top-1/2 data-[side=left]:lg:bottom-auto data-[side=left]:lg:h-auto data-[side=right]:lg:top-1/2 data-[side=right]:lg:bottom-auto data-[side=right]:lg:h-auto",
           motion === "layered" &&
-            "duration-(--duration-slow) ease-(--ease-enter) data-ending-style:duration-(--duration-moderate) data-ending-style:ease-(--ease-exit) data-[side=left]:data-starting-style:translate-x-[calc(-100%-0.75rem)] data-[side=right]:data-starting-style:translate-x-[calc(100%+0.75rem)] motion-reduce:transition-none rtl:data-[side=left]:data-starting-style:translate-x-[calc(-100%-0.75rem)] rtl:data-[side=right]:data-starting-style:translate-x-[calc(100%+0.75rem)]",
+            "duration-(--duration-slow) ease-(--ease-enter) data-ending-style:duration-(--duration-moderate) data-ending-style:ease-(--ease-exit) data-[side=left]:data-starting-style:-translate-x-(--sheet-layered-travel,calc(100%+0.75rem)) data-[side=right]:data-starting-style:translate-x-(--sheet-layered-travel,calc(100%+0.75rem)) motion-reduce:transition-none rtl:data-[side=left]:data-starting-style:-translate-x-(--sheet-layered-travel,calc(100%+0.75rem)) rtl:data-[side=right]:data-starting-style:translate-x-(--sheet-layered-travel,calc(100%+0.75rem))",
           className
         )}
         {...props}

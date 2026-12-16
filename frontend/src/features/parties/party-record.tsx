@@ -194,6 +194,7 @@ export function PartySideSheet({
         onClose={onClose}
         closing={exit.closing}
         dirty={add.page.dirty}
+        closeDisabled={add.sheet.pending}
         footer={
           <DatabaseNewRecordFooter>{add.page.save}</DatabaseNewRecordFooter>
         }

@@ -186,8 +186,11 @@ export function DashboardPage({
         titleIcon={DashboardCircleIcon}
         actions={
           active && !empty && !readOnly ? (
+            // On phones the word is spoken only, so the title keeps its room
+            // beside Add and Ask.
             <Button
               variant="outline"
+              size="header-action"
               aria-pressed={editing}
               onClick={() => setEditing((value) => !value)}
             >
@@ -195,7 +198,9 @@ export function DashboardPage({
                 icon={editing ? Tick02Icon : PencilEdit02Icon}
                 aria-hidden="true"
               />
-              {editing ? t("dashboard.done") : t("dashboard.editCards")}
+              <span className="max-sm:sr-only">
+                {editing ? t("dashboard.done") : t("dashboard.editCards")}
+              </span>
             </Button>
           ) : null
         }
@@ -205,6 +210,7 @@ export function DashboardPage({
           active && !empty && !readOnly
             ? {
                 label: t("dashboard.addCard"),
+                shortLabel: t("dashboard.addShort"),
                 onClick: () => setAdding(true),
                 disabled: cardsFull,
                 describedBy: cardsFull ? "dashboard-cards-limit" : undefined,

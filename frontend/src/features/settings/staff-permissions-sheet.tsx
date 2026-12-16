@@ -226,6 +226,7 @@ export function TeamTaskSheet({
   title,
   description,
   locked,
+  saving = locked,
   onRequestClose,
   footer,
   children,
@@ -236,6 +237,8 @@ export function TeamTaskSheet({
   title: string
   description?: string
   locked: boolean
+  /** The save is on its way; `locked` also holds one not confirmed. */
+  saving?: boolean
   onRequestClose: () => void
   footer: ReactNode
   children: ReactNode
@@ -251,6 +254,7 @@ export function TeamTaskSheet({
       title={title}
       description={description}
       pending={locked}
+      saving={saving}
       showMobileClose={false}
       footer={footer}
       footerDensity="compact"
@@ -821,6 +825,7 @@ export function StaffPermissionsSheet({
         title={title}
         description={t("settings.team.permissions.description")}
         locked={locked}
+        saving={pending}
         onRequestClose={requestClose}
         returnFocusRef={returnFocusRef}
         size="lg"

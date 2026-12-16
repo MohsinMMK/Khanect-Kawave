@@ -23,6 +23,24 @@ export function autosaveNeedsLeaveGuard(status: AutosaveStatus): boolean {
 }
 
 /**
+ * One move asks one question, even when a sheet and the page under it both
+ * hold unsaved edits: Discard answers for every guard the same move meets.
+ */
+let moveAnswered = false
+
+export function answerMove() {
+  moveAnswered = true
+  // The other guards of this move are asked right after this one resolves.
+  window.setTimeout(() => {
+    moveAnswered = false
+  })
+}
+
+export function isMoveAnswered(): boolean {
+  return moveAnswered
+}
+
+/**
  * Blocks in-app navigation and asks the browser to confirm reload/close
  * while `when` is true. Pair with `LeaveGuardDialog` to ask staff.
  *
@@ -45,6 +63,7 @@ export function useLeaveGuard({
   }, [when, allows])
   const blocker = useBlocker({
     shouldBlockFn: ({ next }) =>
+      !isMoveAnswered() &&
       guarded.current.when &&
       !guarded.current.allows?.(next.pathname, {
         pathname: next.pathname,
@@ -56,6 +75,54 @@ export function useLeaveGuard({
   return {
     blocked: blocker.status === "blocked",
     stay: () => blocker.reset?.(),
-    leave: () => blocker.proceed?.(),
+    leave: () => {
+      answerMove()
+      blocker.proceed?.()
+    },
+  }
+}
+
+/** Lets a close or save made together with the move reach the screen. */
+const settled = () =>
+  new Promise<void>((resolve) => {
+    window.setTimeout(resolve)
+  })
+
+/**
+ * `useLeaveGuard` for a sheet that closes itself. A save often closes the
+ * sheet and moves on in one step, while the sheet still counts as unsaved,
+ * so a move is only asked about when the edits are still there a moment
+ * later. Only a move to another page asks, not a reload of the browser.
+ */
+export function useSettledLeaveGuard({
+  isUnsaved,
+  pathname,
+}: {
+  /** Read live, both when the move starts and once it has settled. */
+  isUnsaved: () => boolean
+  pathname: string
+}): LeaveGuard {
+  const latest = useRef({ isUnsaved, pathname })
+  useEffect(() => {
+    latest.current = { isUnsaved, pathname }
+  }, [isUnsaved, pathname])
+  const blocker = useBlocker({
+    shouldBlockFn: async ({ next }) => {
+      if (isMoveAnswered()) return false
+      if (next.pathname === latest.current.pathname) return false
+      if (!latest.current.isUnsaved()) return false
+      await settled()
+      return latest.current.isUnsaved()
+    },
+    enableBeforeUnload: false,
+    withResolver: true,
+  })
+  return {
+    blocked: blocker.status === "blocked",
+    stay: () => blocker.reset?.(),
+    leave: () => {
+      answerMove()
+      blocker.proceed?.()
+    },
   }
 }

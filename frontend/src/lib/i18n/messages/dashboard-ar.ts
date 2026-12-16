@@ -19,6 +19,7 @@ export const dashboardAr: Record<keyof typeof dashboardEn, string> = {
   "dashboard.editCards": "تعديل البطاقات",
   "dashboard.done": "تم",
   "dashboard.addCard": "إضافة بطاقة",
+  "dashboard.addShort": "إضافة",
   "dashboard.editHint":
     "اسحب البطاقة من مقبضها لنقلها. اسحب زاويتها، أو اختر حجمًا من البطاقة، لتكبيرها أو تصغيرها.",
   "dashboard.editHintKeys":

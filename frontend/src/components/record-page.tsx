@@ -7,6 +7,7 @@ import { PAGE_BLEED } from "@/components/page-bleed"
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { AskAgentButton } from "@/features/agents/ask-agent-button"
 import { cn } from "cn"
 import { useT } from "@/lib/i18n/i18n"
 
@@ -76,11 +77,10 @@ export function RecordPage({
             {backLabel ?? t("shell.back")}
           </Button>
           <p className={HEADER_BAND_TITLE}>{label}</p>
-          {headerActions ? (
-            <div className="ms-auto flex shrink-0 items-center gap-1">
-              {headerActions}
-            </div>
-          ) : null}
+          <div className="ms-auto flex shrink-0 items-center gap-1 empty:hidden">
+            {headerActions}
+            <AskAgentButton />
+          </div>
         </HeaderBand>
         {children}
       </section>

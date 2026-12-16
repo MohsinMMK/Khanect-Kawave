@@ -5,6 +5,7 @@ import { toast } from "@/lib/toast"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { DatabaseLinesTotals } from "@/components/database/database-lines-table"
+import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { MoneyText } from "@/components/money-text"
 import { PeriodField } from "@/components/period-field"
 import { PostingReview } from "@/components/posting-review"
@@ -269,6 +270,11 @@ export function JournalPanel({
     moneyPositive(debitTotal ?? "") &&
     validJournalSide(d1, c1) &&
     validJournalSide(d2, c2)
+  )
+
+  // Leaving with an unconfirmed entry could have it posted twice.
+  useRetainedPostingGuard(() =>
+    Boolean(attemptRef.current && !attemptRef.current.posted)
   )
 
   const submitJournal = async () => {

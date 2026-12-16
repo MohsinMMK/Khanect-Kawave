@@ -904,7 +904,8 @@ export function DatabaseBody({
 
 /**
  * The side peek: the whole screen on a phone, a panel at the inset frame's
- * end on wider screens. It is not modal: the table beside it stays usable.
+ * end on wider screens, beside an agent docked there. It is not modal: the
+ * table beside it stays usable.
  */
 export function DatabasePeekPanel({
   className,
@@ -919,7 +920,7 @@ export function DatabasePeekPanel({
       tabIndex={-1}
       data-closing={closing || undefined}
       className={cn(
-        "fixed inset-0 z-50 flex flex-col bg-background transition-[translate] duration-(--duration-moderate) ease-(--ease-enter) outline-none md:inset-y-2 md:start-auto md:end-2 md:z-30 md:w-(--sheet-width-profile) md:rounded-e-xl md:border-s starting:translate-x-full rtl:starting:-translate-x-full",
+        "fixed inset-0 z-50 flex flex-col bg-background transition-[translate] duration-(--duration-moderate) ease-(--ease-enter) outline-none md:inset-y-2 md:start-auto md:end-[calc(0.5rem+var(--app-aside-space,0px))] md:z-30 md:w-(--sheet-width-profile) md:rounded-e-xl md:border-s starting:translate-x-full rtl:starting:-translate-x-full",
         closing &&
           "pointer-events-none translate-x-full duration-(--duration-quick) ease-(--ease-exit) rtl:-translate-x-full",
         className

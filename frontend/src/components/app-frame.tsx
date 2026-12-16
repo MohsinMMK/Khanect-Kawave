@@ -1,4 +1,5 @@
 import {
+  useLayoutEffect,
   useMemo,
   useState,
   type ComponentProps,
@@ -7,15 +8,24 @@ import {
   type Ref,
 } from "react"
 
+import { setDockedAside } from "@/components/sheet-stack"
 import {
   resizableSidebarWidth,
   SIDEBAR_WIDTH_ICON,
   SidebarInset,
   SidebarProvider,
 } from "@/components/ui/sidebar"
+import { useMinWidth } from "@/hooks/use-min-width"
 import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "@/lib/appearance"
 import { useAppearance } from "@/lib/appearance-context"
+import { useDirectionSetting } from "@/lib/direction-context"
 import { cn } from "@/lib/utils"
+
+/** From this width an agent docks beside the page; below it, a drawer. */
+export const ASIDE_DOCK_MIN_WIDTH = 1024
+
+/** Narrower than this, the sidebar folds to its icons beside an open agent. */
+const ASIDE_SIDEBAR_MIN_WIDTH = 1280
 
 /**
  * The frame the shop app and the Console share: the sidebar provider (open
@@ -62,9 +72,10 @@ export function AppFrame({
    */
   panelHidden?: boolean
   /**
-   * A panel beside the page on wide screens (an agent's chat), inside the
-   * frame at its end edge. While `asideOpen`, the page gives up the panel's
-   * width (`--app-aside-width`) and reflows beside it, never under it.
+   * An agent's chat: its own card after the page's on wide screens. While
+   * `asideOpen`, the page card gives up its room (`--app-aside-space` in
+   * `index.css`) and reflows, side sheets end at the page card's edge, and
+   * the sidebar folds to its icons where both would not fit.
    */
   aside?: ReactNode
   asideOpen?: boolean
@@ -95,13 +106,21 @@ export function AppFrame({
       open: preferences.sidebar === "expanded",
     })
   }
-  const [foldedPage, setFoldedPage] = useState({
-    hidden: panelHidden,
-    open: false,
-  })
-  if (foldedPage.hidden !== panelHidden) {
-    setFoldedPage({ hidden: panelHidden, open: false })
+  const { direction } = useDirectionSetting()
+  const canDock = useMinWidth(ASIDE_DOCK_MIN_WIDTH)
+  const fitsSidebar = useMinWidth(ASIDE_SIDEBAR_MIN_WIDTH)
+  const docked = asideOpen && canDock
+  const folded = panelHidden || (docked && !fitsSidebar)
+  const [foldedPage, setFoldedPage] = useState({ hidden: folded, open: false })
+  if (foldedPage.hidden !== folded) {
+    setFoldedPage({ hidden: folded, open: false })
   }
+  const asideSide = direction === "rtl" ? "left" : "right"
+  useLayoutEffect(() => {
+    if (!docked) return
+    setDockedAside(asideSide)
+    return () => setDockedAside(null)
+  }, [docked, asideSide])
   return (
     <SidebarProvider
       style={
@@ -110,14 +129,12 @@ export function AppFrame({
             ? resizableSidebarWidth(resize.width)
             : width,
           "--sidebar-width-icon": closedWidth,
-          // The panel beside the page (`aside`): 460px, as drawn.
-          "--app-aside-width": "28.75rem",
         } as CSSProperties
       }
       resize={resize}
-      open={panelHidden ? foldedPage.open : sidebarState.open}
+      open={folded ? foldedPage.open : sidebarState.open}
       onOpenChange={(open) =>
-        panelHidden
+        folded
           ? setFoldedPage({ hidden: true, open })
           : setSidebarState((current) => ({ ...current, open }))
       }
@@ -135,17 +152,23 @@ export function AppFrame({
           ref={mainRef}
           id="main"
           tabIndex={-1}
-          data-aside-open={asideOpen ? "" : undefined}
           className={cn(
             "page-frame min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-10",
-            asideOpen && "lg:me-(--app-aside-width)",
             mainClassName
           )}
         >
           {children}
         </main>
-        {aside}
       </SidebarInset>
+      {docked ? (
+        // The agent's room in the row; its card is fixed, as the window scrolls.
+        <div
+          data-slot="app-aside-space"
+          aria-hidden="true"
+          className="no-print w-(--app-aside-space) shrink-0 bg-sidebar"
+        />
+      ) : null}
+      {aside}
       {after}
     </SidebarProvider>
   )

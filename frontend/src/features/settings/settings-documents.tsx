@@ -29,7 +29,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useElementWidth } from "@/hooks/use-element-width"
-import { useMinWidth } from "@/hooks/use-min-width"
+import { usePageMinWidth } from "@/hooks/use-min-width"
 import { patchDocumentSettings } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
 import { useT, type MessageKey } from "@/lib/i18n/i18n"
@@ -154,7 +154,7 @@ export function DocumentSettingsSection({
   const noticeRef = useRef<HTMLParagraphElement>(null)
 
   const pageWidth = useElementWidth(page)
-  const wideViewport = useMinWidth(1280)
+  const wideViewport = usePageMinWidth(1280)
   const sideBySide =
     pageWidth === null ? wideViewport : pageWidth >= SIDE_BY_SIDE_MIN_WIDTH
 

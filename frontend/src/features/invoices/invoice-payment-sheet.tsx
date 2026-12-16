@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { MoneyReceive01Icon } from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
+import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { MoneyText } from "@/components/money-text"
 import { PostingDateRows } from "@/components/posting-date-row"
 import { ErrorAlert } from "@/components/query-state"
@@ -108,6 +109,8 @@ export function InvoicePaymentSheet({
   const command = useRetainedCommand((body: InvoicePaymentCommand) =>
     postReceipt(body)
   )
+  // Leaving with an unconfirmed payment could have it taken twice.
+  useRetainedPostingGuard(command.isRetained)
   const {
     markTouched: markPeriodTouched,
     reset: resetPeriod,

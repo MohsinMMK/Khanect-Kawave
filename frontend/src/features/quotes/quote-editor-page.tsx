@@ -88,7 +88,7 @@ import {
 import { EditorShortcutsHelp } from "@/features/sales-documents/editor-shortcuts-help"
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
 import { useEditorShortcuts } from "@/features/sales-documents/use-editor-shortcuts"
-import { useMinWidth } from "@/hooks/use-min-width"
+import { usePageMinWidth } from "@/hooks/use-min-width"
 import type { ResolvedItem } from "@/features/sales-documents/use-item-lookup"
 import {
   autosaveRecovery,
@@ -816,7 +816,7 @@ export function QuoteEditorPage({
     ) : null
 
   const isQuote = draft.kind === "quotation"
-  const paperEditing = useMinWidth(PAPER_EDITING_MIN_WIDTH)
+  const paperEditing = usePageMinWidth(PAPER_EDITING_MIN_WIDTH)
   const [view, setView] = useState<"edit" | "preview">("edit")
   const [designOpen, setDesignOpen] = useState(false)
 

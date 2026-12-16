@@ -20,6 +20,7 @@ export const dashboardEn = {
   "dashboard.editCards": "Edit cards",
   "dashboard.done": "Done",
   "dashboard.addCard": "Add card",
+  "dashboard.addShort": "Add",
   "dashboard.editHint":
     "Drag a card by its handle to move it. Drag its corner, or choose a size from the card, to make it bigger or smaller.",
   "dashboard.editHintKeys":

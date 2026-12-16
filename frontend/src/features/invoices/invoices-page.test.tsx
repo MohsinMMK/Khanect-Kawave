@@ -12,6 +12,7 @@ import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
+import { hasRetainedPosting } from "@/components/command-palette/retained-posting-guard"
 import type { DocumentSummary } from "@/lib/types"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { InvoicesPage } from "./invoices-page"
@@ -217,6 +218,7 @@ function stubRegister({
   summary = false,
   totalsCount = 238,
   sources,
+  unclearPayments = 0,
 }: {
   sales?: DocumentSummary[]
   returns?: DocumentSummary[]
@@ -229,6 +231,8 @@ function stubRegister({
   totalsCount?: number
   /** The customer's invoice sources; without them the server answers 404. */
   sources?: unknown
+  /** How many payments get no clear answer before one is saved. */
+  unclearPayments?: number
 } = {}) {
   const pageRequests: PageRequest[] = []
   const summaryRequests: URL[] = []
@@ -253,6 +257,8 @@ function stubRegister({
         ])
       if (url.endsWith("/api/receipts") && init?.method === "POST") {
         receipts.push(JSON.parse(init.body as string))
+        if (receipts.length <= unclearPayments)
+          return json({ error: { code: "internal", message: "Failed" } }, 500)
         return json({ id: "rc-1", doc_type: "receipt" }, 201)
       }
       if (url.startsWith("/api/documents/sales-summary")) {
@@ -1095,6 +1101,31 @@ describe("InvoicesPage", () => {
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ invoice: "si-3" })
     )
+  })
+
+  it("holds the page while a payment could not be confirmed", async () => {
+    const { receipts } = stubRegister({ unclearPayments: 1 })
+    const user = userEvent.setup()
+    renderInvoices("/invoices?view=board")
+    const openLane = await screen.findByRole("region", {
+      name: "Payment: Open",
+    })
+    await moveCard(user, openLane, "SI-4", "Paid")
+    const sheet = await screen.findByRole("dialog", { name: "Take payment" })
+    await user.click(
+      within(sheet).getByRole("button", { name: "Save payment" })
+    )
+    const again = await within(sheet).findByRole("button", {
+      name: "Try again",
+    })
+    expect(hasRetainedPosting()).toBe(true)
+    await user.click(again)
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Take payment" })).toBeNull()
+    )
+    // The same payment, once confirmed, lets the page go.
+    expect(receipts[1]).toEqual(receipts[0])
+    expect(hasRetainedPosting()).toBe(false)
   })
 
   it("shows no invoice rows under the Returns view while its own rows load", async () => {

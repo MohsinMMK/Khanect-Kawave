@@ -15,6 +15,7 @@ import type { dashboardEn } from "./messages/dashboard-en"
 import { homeAr, homeEn } from "./messages/home"
 import type { homePageEn } from "./messages/home-page-en"
 import { onboardingAr, onboardingEn } from "./messages/onboarding"
+import type { onboardingTourEn } from "./messages/onboarding-tour"
 import { settingsAr, settingsEn } from "./messages/settings"
 import type { settingsPagesEn } from "./messages/settings-pages-en"
 import { shellAr, shellEn } from "./messages/shell"
@@ -55,6 +56,7 @@ type LazyKey =
   | keyof typeof homePageEn
   | keyof typeof dashboardEn
   | keyof typeof agentsEn
+  | keyof typeof onboardingTourEn
 
 /** Both languages of one screen catalog carry every English key. */
 type LazyCatalog<English> = Record<
@@ -107,6 +109,16 @@ const LAZY_MESSAGES = {
     en: () => import("./messages/agents").then((module) => module.agentsEn),
     ar: () => import("./messages/agents").then((module) => module.agentsAr),
   },
+  onboarding: {
+    en: () =>
+      import("./messages/onboarding-tour").then(
+        (module) => module.onboardingTourEn
+      ),
+    ar: () =>
+      import("./messages/onboarding-tour").then(
+        (module) => module.onboardingTourAr
+      ),
+  },
 } satisfies {
   settings: LazyCatalog<typeof settingsPagesEn>
   console: LazyCatalog<typeof consolePagesEn>
@@ -114,6 +126,7 @@ const LAZY_MESSAGES = {
   home: LazyCatalog<typeof homePageEn>
   dashboard: LazyCatalog<typeof dashboardEn>
   agents: LazyCatalog<typeof agentsEn>
+  onboarding: LazyCatalog<typeof onboardingTourEn>
 }
 
 export type MessageKey = keyof (typeof CORE_MESSAGES)["en"] | LazyKey

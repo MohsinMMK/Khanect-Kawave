@@ -13,6 +13,7 @@ import type { DatabaseLegacyLink } from "@/components/database/use-database-regi
 import { errorMessage } from "@/components/form-utils"
 import { useRecordAddMode } from "@/components/record-sheet-model"
 import { DiscardChangesDialog } from "@/components/leave-guard-dialog"
+import { UnsavedLeaveGuard } from "@/components/unsaved-leave-guard"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { useAuth } from "@/lib/auth"
@@ -717,6 +718,11 @@ export function TransfersWorkspace({
           closeTransfer()
         }}
       />
+      {/* The open transfer (side peek or full page) asks as its Close does
+          when a link in the agent leads to another page. */}
+      {sheetOpen && transferDirty ? (
+        <UnsavedLeaveGuard unsaved isDiscarded={() => false} />
+      ) : null}
     </DatabaseRegisterPage>
   )
 }

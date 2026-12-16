@@ -18,8 +18,10 @@ import type {
   AgentInput,
   AgentModel,
   AgentTone,
-  AgentsOverview,
 } from "./agents-api"
+
+// Kept with the start-up code, for the Ask button in every page's header.
+export { listedAgents, pickAgent, usableAgents } from "./agents-access"
 
 /**
  * The colours an agent may take, as drawn (owner approval, 12 Dec 2026),
@@ -98,35 +100,6 @@ export const TONE_LABELS: Record<AgentTone, MessageKey> = {
   friendly: "agents.tone.friendly",
   short: "agents.tone.short",
   formal: "agents.tone.formal",
-}
-
-/** The agents a person can chat with: on, not in Trash, default first. */
-export function usableAgents(overview: AgentsOverview | undefined): Agent[] {
-  return listedAgents(overview).filter((agent) => agent.enabled)
-}
-
-/** Every agent not in Trash, default first, then in the shop's order. */
-export function listedAgents(overview: AgentsOverview | undefined): Agent[] {
-  return (overview?.agents ?? [])
-    .filter((agent) => agent.archived_at === null)
-    .sort(
-      (first, second) =>
-        Number(second.is_default) - Number(first.is_default) ||
-        first.position - second.position ||
-        first.name.localeCompare(second.name)
-    )
-}
-
-/** The agent the address names, else the default, else the first. */
-export function pickAgent(
-  agents: readonly Agent[],
-  id: string | undefined
-): Agent | undefined {
-  return (
-    agents.find((agent) => agent.id === id) ??
-    agents.find((agent) => agent.is_default) ??
-    agents[0]
-  )
 }
 
 export function agentInput(agent: Agent): AgentInput {

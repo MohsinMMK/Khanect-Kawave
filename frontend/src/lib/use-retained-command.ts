@@ -86,6 +86,8 @@ export function useRetainedCommand<TCommand, TResult>(
     uncertain: Boolean(retained),
     pending: mutation.isPending,
     frozen: mutation.isPending || Boolean(retained),
+    /** `frozen` read live, for `useRetainedPostingGuard`. */
+    isRetained: () => lock.current || retainedRef.current !== null,
     reviewed: () => {
       reviewRef.current = false
       setNeedsReview(false)

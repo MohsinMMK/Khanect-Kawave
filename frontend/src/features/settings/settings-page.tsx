@@ -38,6 +38,7 @@ import {
   fetchLocalReadiness,
   fetchUsers,
 } from "@/lib/api"
+import { answerMove, isMoveAnswered } from "@/hooks/use-leave-guard"
 import { useAuth } from "@/lib/auth"
 import { useT, type MessageKey } from "@/lib/i18n/i18n"
 import { can } from "@/lib/permissions"
@@ -355,6 +356,7 @@ export function SettingsPage({
   })
   const routeGuard = useBlocker({
     shouldBlockFn: () =>
+      !isMoveAnswered() &&
       !teamTask.current.locked &&
       (teamTask.current.dirty || cardsDirtyRef.current),
     enableBeforeUnload: () => teamTask.current.dirty || cardsDirtyRef.current,
@@ -540,6 +542,7 @@ export function SettingsPage({
     if (!isCurrent()) return
     setDirtyCards({})
     cardsDirtyRef.current = false
+    answerMove()
     routeGuard.proceed?.()
   }
 
@@ -615,6 +618,7 @@ export function SettingsPage({
           setTeamTaskState({ dirty: false, locked: false })
           // Unsaved cards still get their own question before leaving.
           if (cardsDirtyRef.current) return
+          answerMove()
           routeGuard.proceed?.()
         }}
       />

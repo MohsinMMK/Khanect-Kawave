@@ -65,6 +65,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { AskAgentButton } from "@/features/agents/ask-agent-button"
 import { useElementWidth } from "@/hooks/use-element-width"
 import { useFitLabels } from "@/hooks/use-fit-labels"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -502,7 +503,8 @@ function BandSearch({ search }: { search: WorkspaceToolbarSearch }) {
  * button that opens the field over the title, More and the primary action;
  * the view switch and Filters share a second row (omitted when neither
  * exists). Applied filters, and the phone query, show as removable chips
- * under either layout.
+ * under either layout. Ask (an agent) ends the header on every layout, when
+ * the shell offers one.
  */
 export function WorkspaceToolbar({
   title,
@@ -930,6 +932,7 @@ export function WorkspaceToolbar({
                 </>
               )}
               {primaryNode}
+              <AskAgentButton />
             </div>
           </WorkspaceHeader>
           {tabsRow ? (
@@ -1002,6 +1005,7 @@ export function WorkspaceToolbar({
             {actions}
             {trailingMore}
             {primaryNode}
+            <AskAgentButton />
           </div>
         </WorkspaceHeader>
       ) : (
@@ -1096,6 +1100,7 @@ export function WorkspaceToolbar({
                   {viewRow ? null : actions}
                   {trailingMore}
                   {primaryNode}
+                  <AskAgentButton />
                 </div>
               </>
             )}

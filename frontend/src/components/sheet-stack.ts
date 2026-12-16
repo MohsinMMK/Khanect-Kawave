@@ -19,6 +19,14 @@
  * top, its header in view (`components/ui/drawer.tsx`), and the same presses
  * close down the stack.
  *
+ * While an agent is docked beside the page (`setDockedAside`), side sheets
+ * share the window with it: they end at the page card's edge, and the agent
+ * stays usable while the page and the sidebar under them do not.
+ *
+ * A sheet or record page whose save is on its way says so
+ * (`useSheetSaving`), and the agent's own links wait for it
+ * (`isSheetSaving`, `features/agents/use-agent-move.ts`).
+ *
  * `Sheet` and `Drawer` (`components/ui/sheet.tsx`, `components/ui/drawer.tsx`)
  * join the stack through `useSheetStack`, and their popups and backdrops lay
  * it out; nothing else needs to.
@@ -50,6 +58,15 @@ const STRIP_SHARE = 0.22
 const GUTTER = 8
 
 const open = new Set<SheetStackEntry>()
+/** The physical side an agent is docked on, while one is. */
+let dockedSide: "left" | "right" | null = null
+/** Key presses made in the docked agent or in a menu it opened. */
+const dockedKeys = new WeakSet<Event>()
+const dockWatchers = new Set<() => void>()
+/** What is out of reach while a side sheet is open beside the agent. */
+let inertElements: HTMLElement[] = []
+let inertFrame = 0
+let spokenTimer = 0
 /** While closing down to a sheet: how many sheets stay open. */
 let keepCount: number | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -63,7 +80,9 @@ export const SheetStackContext = createContext<SheetStackEntry | null>(null)
 
 type StackChangeDetails = {
   reason: string
+  event: Event
   cancel: () => void
+  allowPropagation: () => void
   isCanceled: boolean
 }
 
@@ -103,14 +122,40 @@ export function useSheetStack<
     entry,
     actionsRef: actions,
     onOpenChange: (next: boolean, details: Details) => {
-      if (!next && details.reason === "escape-key" && !isTopSheet(entry)) {
-        details.cancel()
-        return
+      if (!next && details.reason === "escape-key") {
+        // Escape in the docked agent belongs to the agent.
+        if (dockedKeys.has(details.event)) {
+          details.cancel()
+          details.allowPropagation()
+          return
+        }
+        if (!isTopSheet(entry)) {
+          details.cancel()
+          return
+        }
       }
       onOpenChange?.(next, details)
       if (!details.isCanceled) setUncontrolledOpen(next)
     },
   }
+}
+
+/** The sheets and record pages whose save is on its way. */
+const saving = new Set<object>()
+
+/** Says that this sheet or record page is saving, for as long as it is. */
+export function useSheetSaving(active: boolean) {
+  useLayoutEffect(() => {
+    if (!active) return
+    const save = {}
+    saving.add(save)
+    return () => void saving.delete(save)
+  }, [active])
+}
+
+/** Whether an open sheet or record page is saving. */
+export function isSheetSaving(): boolean {
+  return saving.size > 0
 }
 
 /** Open sheets with a mounted popup, the lowest first. */
@@ -139,8 +184,11 @@ function joinSheetStack(sheet: SheetStackEntry, close: () => void) {
   keepCount = null
   if (sheet.element) observeSize(sheet.element)
   layoutSheetStack()
+  holdPageBehindSheets()
   return () => {
     open.delete(sheet)
+    // At once: Base UI hands focus back to the page right after this.
+    if (!sideSheetOpen()) releasePage()
     if (sheet.element) resizeObserver?.unobserve(sheet.element)
     if (open.size === 0) {
       window.removeEventListener("pointerdown", pressStack, true)
@@ -162,7 +210,125 @@ export function setSheetStackElement(
   sheet.element = element
   sheet.side = side
   if (element && open.has(sheet)) observeSize(element)
+  if (element && isSideSheet(sheet)) keepAgentSpoken()
   layoutSheetStack()
+  if (element) holdPageBehindSheets()
+}
+
+/**
+ * Docks an agent on this side of the page, or takes it away (`null`). The
+ * side goes on the document root, where `index.css` turns it into the room
+ * sheets have; they are drawn on the body, outside the shell.
+ */
+export function setDockedAside(side: "left" | "right" | null) {
+  if (dockedSide === side) return
+  dockedSide = side
+  if (side) document.documentElement.dataset.dockedAside = side
+  else delete document.documentElement.dataset.dockedAside
+  if (side) holdPageBehindSheets()
+  else releasePage()
+  layoutSheetStack()
+  dockWatchers.forEach((onChange) => onChange())
+}
+
+/** The width the docked agent and its gutter take from the window. */
+export function dockedAsideRoom(): number {
+  if (!dockedSide) return 0
+  return (
+    document.querySelector<HTMLElement>('[data-slot="app-aside-space"]')
+      ?.offsetWidth ?? 0
+  )
+}
+
+/** Calls back whenever an agent docks or leaves; returns the way to stop. */
+export function watchDockedAside(onChange: () => void) {
+  dockWatchers.add(onChange)
+  return () => void dockWatchers.delete(onChange)
+}
+
+/** Marks a key press as the docked agent's own, so no sheet closes on it. */
+export function keepKeyInAgent(event: Event) {
+  if (dockedSide) dockedKeys.add(event)
+}
+
+/** Moves focus into the top open sheet; false when none is open. */
+export function focusTopSheet(): boolean {
+  const top = stackedSheets().at(-1)?.element
+  top?.focus({ preventScroll: true })
+  return Boolean(top)
+}
+
+/** Drawers cover the whole window, the agent with it. */
+function isSideSheet(sheet: SheetStackEntry) {
+  return Boolean(
+    sheet.element?.isConnected && sheet.element.dataset.slot !== "drawer-popup"
+  )
+}
+
+function sideSheetOpen() {
+  return [...open].some(isSideSheet)
+}
+
+function dockedAgent() {
+  return dockedSide
+    ? document.querySelector<HTMLElement>("[data-docked-agent]")
+    : null
+}
+
+/**
+ * Base UI keeps Tab inside a sheet but only hides the rest of the window
+ * from screen readers. With the agent reachable beside the sheet, Tab from
+ * the agent would walk into the covered page, so everything beside the
+ * agent's own branch of the page goes inert. It waits a frame: Base UI first
+ * notes what had focus, to give it back on close.
+ */
+function holdPageBehindSheets() {
+  if (!dockedSide || inertFrame) return
+  inertFrame = requestAnimationFrame(() => {
+    inertFrame = 0
+    const agent = dockedAgent()
+    if (!agent || !sideSheetOpen()) return
+    const branch = new Set<Element>()
+    for (
+      let node: Element | null = agent;
+      node && node !== document.body;
+      node = node.parentElement
+    )
+      branch.add(node)
+    const beside = [...branch].flatMap((node) =>
+      node.parentElement === document.body
+        ? // Of the parts drawn on the body, only record peeks are page.
+          [...document.body.querySelectorAll(":scope > aside")]
+        : [...(node.parentElement?.children ?? [])]
+    )
+    for (const element of beside) {
+      if (!(element instanceof HTMLElement)) continue
+      if (branch.has(element) || element.hasAttribute("inert")) continue
+      element.setAttribute("inert", "")
+      inertElements.push(element)
+    }
+  })
+}
+
+function releasePage() {
+  cancelAnimationFrame(inertFrame)
+  inertFrame = 0
+  for (const element of inertElements) element.removeAttribute("inert")
+  inertElements = []
+}
+
+/**
+ * A sheet that opens hides the rest of the window from screen readers,
+ * except live regions (Base UI's `markOthers`). The agent is one just while
+ * the sheet opens, so it stays spoken beside the sheet and a dialog opened
+ * later still covers it.
+ */
+function keepAgentSpoken() {
+  const agent = dockedAgent()
+  if (!agent) return
+  agent.setAttribute("aria-live", "off")
+  window.clearTimeout(spokenTimer)
+  spokenTimer = window.setTimeout(() => agent.removeAttribute("aria-live"), 100)
 }
 
 /** A sheet that changes width (`adaptive-width`) moves the ones below it. */
@@ -224,11 +390,14 @@ function layoutSheetStack() {
     const strip = width * STRIP_SHARE
     let shift = 0
     if (above?.side === "right" && side === "right")
-      shift = clamp(left - (above.edge - strip), left - GUTTER)
+      shift = clamp(
+        left - (above.edge - strip),
+        left - agentRoom("left") - GUTTER
+      )
     if (above?.side === "left" && side === "left")
       shift = clamp(
         above.edge + strip - (left + width),
-        window.innerWidth - GUTTER - (left + width)
+        window.innerWidth - agentRoom("right") - GUTTER - (left + width)
       )
     // Drawers move themselves (Base UI nesting); only side sheets slide.
     if (side === "left" || side === "right")
@@ -242,6 +411,11 @@ function layoutSheetStack() {
           ? { side, edge: left + width + shift }
           : null
   }
+}
+
+/** The width an agent docked on this side takes from the sheets. */
+function agentRoom(side: "left" | "right") {
+  return dockedSide === side ? dockedAsideRoom() : 0
 }
 
 function clamp(shift: number, most: number) {

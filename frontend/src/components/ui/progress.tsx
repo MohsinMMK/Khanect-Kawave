@@ -57,12 +57,17 @@ export function ProgressTrack({
 
 export function ProgressIndicator({
   className,
+  tone = "primary",
   ...props
-}: ProgressPrimitive.Indicator.Props): React.ReactElement {
+}: ProgressPrimitive.Indicator.Props & {
+  /** `neutral`: a grey bar, where the theme colour would read as an edge. */
+  tone?: "primary" | "neutral"
+}): React.ReactElement {
   return (
     <ProgressPrimitive.Indicator
       className={cn(
-        "bg-primary transition-all duration-(--duration-moderate) ease-(--ease-standard)",
+        "transition-all duration-(--duration-moderate) ease-(--ease-standard)",
+        tone === "neutral" ? "bg-muted-foreground" : "bg-primary",
         className
       )}
       data-slot="progress-indicator"
