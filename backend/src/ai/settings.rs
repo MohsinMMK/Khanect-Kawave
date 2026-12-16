@@ -128,11 +128,17 @@ pub(crate) async fn page(pool: &PgPool, config: &AiConfig) -> Result<Page, AppEr
         None => None,
         Some(key) => Some(KeyView {
             added_by: person_name(&mut tx, &key.added_by).await?,
+            // Read, not stored: the key works again when the sealing key is
+            // put back.
+            status: if keys::open(config, &business_id, &key).is_some() {
+                key.status
+            } else {
+                "refused".to_owned()
+            },
             provider: key.provider,
             last_four: key.last_four,
             added_at: key.added_at,
             checked_at: key.checked_at,
-            status: key.status,
         }),
     };
     Ok(Page {

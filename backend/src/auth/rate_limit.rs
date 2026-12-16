@@ -1,4 +1,7 @@
+use std::collections::HashMap;
 use std::net::IpAddr;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration as StdDuration, Instant};
 
 use chrono::{Duration, Utc};
 use sqlx::PgPool;
@@ -252,6 +255,38 @@ pub async fn reserve_ai_key_try(pool: &PgPool, business_id: &str) -> Result<(), 
     }
 }
 
+/// Questions one person may send to the shop's agents in a window, counting
+/// repeats and refused ones. Far above what anyone types: a real question is
+/// held to 30 in 10 minutes by the question ledger.
+pub const ASK_MAX: u32 = 60;
+pub const ASK_WINDOW: StdDuration = StdDuration::from_secs(60);
+
+/// A fixed-window count per person kept in memory, for a limit that must not
+/// cost a database write. The server is one process; a restart forgets it.
+#[derive(Debug, Default)]
+pub struct AskThrottle {
+    /// By shop and person: when the window began and how many it has.
+    windows: Mutex<HashMap<(String, String), (Instant, u32)>>,
+}
+
+impl AskThrottle {
+    /// Count one question, and report whether it may go on.
+    pub fn allow(&self, business_id: &str, person_id: &str, now: Instant) -> bool {
+        let runs = |began: Instant| now.duration_since(began) < ASK_WINDOW;
+        let mut windows = self.windows.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = (business_id.to_owned(), person_id.to_owned());
+        if let Some((_, count)) = windows.get_mut(&key).filter(|(began, _)| runs(*began)) {
+            *count = count.saturating_add(1);
+            return *count <= ASK_MAX;
+        }
+        // Finished windows change nothing any more, so the map holds only
+        // who asked in the last minute.
+        windows.retain(|_, (began, _)| runs(*began));
+        windows.insert(key, (now, 1));
+        true
+    }
+}
+
 /// Rows deleted per sweep statement, so one statement never scans or locks for long.
 pub const THROTTLE_SWEEP_BATCH: i64 = 500;
 /// Most batches one sweep runs; anything left waits for the next tick.
@@ -347,4 +382,29 @@ pub async fn clear_login_failures(pool: &PgPool, key: &str) -> Result<(), AppErr
         .execute(pool)
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asking_is_counted_per_person_and_shop_for_a_minute() {
+        let throttle = AskThrottle::default();
+        let start = Instant::now();
+        for _ in 0..ASK_MAX {
+            assert!(throttle.allow("shop", "ann", start));
+        }
+        assert!(!throttle.allow("shop", "ann", start));
+        assert!(throttle.allow("shop", "ben", start), "another person");
+        assert!(throttle.allow("other", "ann", start), "another shop");
+        let late = start + ASK_WINDOW - StdDuration::from_millis(1);
+        assert!(!throttle.allow("shop", "ann", late));
+        assert!(throttle.allow("shop", "ann", start + ASK_WINDOW));
+        assert_eq!(
+            throttle.windows.lock().unwrap().len(),
+            1,
+            "finished windows are forgotten"
+        );
+    }
 }

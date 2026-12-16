@@ -227,6 +227,7 @@ pub async fn start_chat(
     let pool = user.tenant_pool(&state)?;
     require_chat(&user, &pool).await?;
     let start = body(request)?;
+    state.ai.admit(&user)?;
     to_the_end(async move {
         let (chat, question) =
             agents::start_chat(&pool, &state.ai, Person::of(&user), start).await?;
@@ -264,6 +265,7 @@ async fn add_message(
     let pool = user.tenant_pool(&state)?;
     require_chat(&user, &pool).await?;
     let write = body(request)?;
+    state.ai.admit(&user)?;
     to_the_end(async move {
         let (chat, question) =
             agents::add_message(&pool, &state.ai, Person::of(&user), &id, write).await?;
@@ -285,6 +287,7 @@ async fn retry(
     let pool = user.tenant_pool(&state)?;
     require_chat(&user, &pool).await?;
     nothing(&request)?;
+    state.ai.admit(&user)?;
     to_the_end(async move {
         let (answer, question) =
             agents::retry(&pool, &state.ai, Person::of(&user), &id, &question_id).await?;

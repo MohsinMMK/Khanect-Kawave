@@ -47,8 +47,10 @@ use Step::{Call, Cut, Gate, Long, Silence, Text};
 enum Turn {
     Say(Vec<Step>),
     Fail(u16, &'static str),
+    /// Sent as it is.
+    Plain(u16, &'static str),
 }
-use Turn::{Fail, Say};
+use Turn::{Fail, Plain, Say};
 
 /// Plays one turn for each request, in order, and then says "Ready.".
 #[derive(Clone)]
@@ -76,6 +78,16 @@ impl StandIn {
         let mut left = self.turns.lock().unwrap();
         assert!(left.is_empty(), "the last answer did not play every turn");
         left.extend(turns);
+    }
+
+    async fn until_asked(&self, times: usize) {
+        for _ in 0..200 {
+            if self.asked.lock().unwrap().len() >= times {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("not asked {times} times");
     }
 
     /// Every request since the last look.
@@ -120,6 +132,14 @@ async fn play(State(stand_in): State<StandIn>, uri: Uri, Json(body): Json<Value>
             return (
                 StatusCode::from_u16(status).unwrap(),
                 Json(json!({"error": {"message": "not for people", "code": code}})),
+            )
+                .into_response();
+        }
+        Plain(status, body) => {
+            return (
+                StatusCode::from_u16(status).unwrap(),
+                [("content-type", "text/event-stream")],
+                body,
             )
                 .into_response();
         }
@@ -1452,4 +1472,169 @@ async fn an_answer_stays_with_its_shop_its_person_and_their_work() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// An answer that ends early still says what its finished rounds used, and
+/// one that breaks off in our own work is given back like any other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn an_answer_cut_short_keeps_its_costs_and_leaves_nothing_behind() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let room = room(&db, Duration::from_secs(4)).await;
+    let owner = &room.owner.cookies;
+    let look = || Say(vec![Call("sales_today", json!({}))]);
+    let used = |question: String| {
+        let control = room.control.clone();
+        async move {
+            let row: (String, Option<String>, Vec<String>, [Option<i64>; 4]) =
+                sqlx::query_as::<_, (String, Option<String>, Vec<String>, Vec<Option<i64>>)>(
+                    "SELECT status, stop_code, lookups,
+                        ARRAY[tokens_in, tokens_cached, tokens_out, cost_micros]
+                 FROM kawave_control.ai_usage WHERE question_id = $1",
+                )
+                .bind(question)
+                .fetch_one(&control)
+                .await
+                .map(|(status, code, lookups, spent)| {
+                    (status, code, lookups, spent.try_into().unwrap())
+                })
+                .unwrap();
+            row
+        }
+    };
+    // One finished round: 600 new tokens at 0.10, 400 cached at 0.01 and 100
+    // out at 0.50, in millionths of a dollar.
+    let one_round = [Some(1000), Some(400), Some(100), Some(114)];
+    let released = |code: &str| {
+        (
+            "released".to_owned(),
+            Some(code.to_owned()),
+            vec!["sales_today".to_owned()],
+            one_round,
+        )
+    };
+
+    // Stopped by the person in the second round.
+    room.ai.plays(vec![look(), Say(vec![Silence])]);
+    let asked = room.ask("How are sales?", owner).await;
+    room.ai.until_asked(2).await;
+    room.post(&asked.path("/stop"), json!({}), owner).await.ok();
+    assert_eq!(used(asked.question).await, released("ai_stopped"));
+    room.ai.asked();
+
+    // Out of time, and a line that breaks.
+    for (end, code) in [(Silence, "ai_too_slow"), (Cut, "ai_service_down")] {
+        let turns = vec![look(), Say(vec![Text("Half an ans"), end])];
+        let (asked, events) = room.whole("How are sales?", turns).await;
+        failed(&events, code);
+        assert_eq!(used(asked.question).await, released(code));
+        room.ai.asked();
+    }
+
+    // Stopped after some words: they are the answer, with what they cost.
+    let words = vec![Text("Let me look."), Call("sales_today", json!({}))];
+    room.ai.plays(vec![Say(words), Say(vec![Silence])]);
+    let asked = room.ask("How are sales?", owner).await;
+    room.ai.until_asked(2).await;
+    room.post(&asked.path("/stop"), json!({}), owner).await.ok();
+    let (status, code, _, spent) = used(asked.question).await;
+    assert_eq!((status.as_str(), code), ("answered", None));
+    assert_eq!(spent, one_round);
+    room.ai.asked();
+    room.assert_quiet().await;
+
+    // Our own code breaks off in the middle of an answer.
+    let answered = room.answered().await;
+    room.state
+        .ai
+        .breaks_off
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let (asked, events) = room
+        .whole("How are sales?", vec![Say(vec![Text("Half")])])
+        .await;
+    failed(&events, "ai_service_down");
+    assert_eq!(used(asked.question.clone()).await.0, "released");
+    assert_eq!(room.answered().await, answered, "nothing is counted");
+    room.assert_quiet().await;
+    room.post(&asked.path("/retry"), json!({}), owner)
+        .await
+        .ok();
+    assert_eq!(said(&room.events(&asked, owner).await), "Ready.");
+
+    // Nobody can keep asking only to be refused.
+    set_payer(&room.control, &room.shop, "off").await;
+    let mut refused = Vec::new();
+    for _ in 0..61 {
+        let reply = room.post("/api/agent-chats", room.first("Hi"), owner).await;
+        refused.push(reply.code().to_owned());
+    }
+    assert_eq!(refused[0], "ai_off");
+    assert_eq!(refused[60], "ai_busy");
+}
+
+/// Keeps every line the server logs.
+#[derive(Clone, Default)]
+struct Lines(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Lines {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// On one thread, so that every task of the answer logs to the lines kept.
+#[tokio::test]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn what_a_provider_says_never_reaches_the_log() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let room = room(&db, Duration::from_secs(20)).await;
+    let owner = &room.owner.cookies;
+    let key = json!({"provider": "deepseek", "key": GOOD_KEY, "current_password": PASSWORD});
+    let save = call(&room.router, Method::PUT, "/api/ai/key", key, Some(owner));
+    save.await.ok();
+    room.ai.asked();
+    let lines = Lines::default();
+    let writer = lines.clone();
+    let everything = tracing_subscriber::EnvFilter::new("trace,rig=trace,rig_core=trace");
+    let _logging =
+        tracing::subscriber::set_default(crate::logs::subscriber(everything, move || {
+            writer.clone()
+        }));
+    for (payer, ours) in [
+        ("kawave", "Kawave AI did not answer"),
+        ("own_key", "a shop's AI key did not answer"),
+    ] {
+        set_payer(&room.control, &room.shop, payer).await;
+        for turn in [
+            // A failure told with a good status, whole and inside a stream.
+            Plain(
+                200,
+                r#"{"error":{"message":"not for people","code":"oops"}}"#,
+            ),
+            Plain(
+                200,
+                "data: {\"error\":{\"message\":\"not for people\",\"code\":\"oops\"}}\n\n",
+            ),
+            Plain(500, "not for people, in plain words"),
+            Fail(500, "server_error"),
+        ] {
+            lines.0.lock().unwrap().clear();
+            let (_, events) = room.whole("A private matter", vec![turn]).await;
+            failed(&events, "ai_service_down");
+            let log = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
+            assert!(log.contains(ours), "{payer}: the answer's own line is kept");
+            for private in ["not for people", "private matter", GOOD_KEY] {
+                let line = log.lines().find(|line| line.contains(private));
+                assert_eq!(line, None, "{payer}");
+            }
+            room.ai.asked();
+        }
+    }
 }

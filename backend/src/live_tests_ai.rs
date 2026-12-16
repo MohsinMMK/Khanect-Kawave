@@ -7,11 +7,13 @@ use axum::extract::State;
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::ai::ledger::{self, Asker, Held, QuestionState, Spent};
 use crate::ai::{AiConfig, StopCode, keys, notices};
+use crate::auth::console::ai as console_ai;
 use crate::error::AppError;
 use crate::live_tests_business_access::{PASSWORD, business, fixture};
 use crate::live_tests_console::{
@@ -182,7 +184,7 @@ async fn take(
     question: &str,
 ) -> Result<Held, AppError> {
     let mut tx = pool.begin().await?;
-    let held = ledger::take(
+    let (held, _place) = ledger::take(
         &mut tx,
         config,
         Asker {
@@ -502,6 +504,19 @@ async fn the_owner_alone_chooses_who_pays_and_manages_the_key() {
     .await;
     let error = stopped(take(lease.pool(), &state.ai, &owner.user.id, "chat", "q2").await);
     assert_eq!(error.code, "ai_key_problem");
+    let page = call(&router, Method::GET, "/api/ai", Value::Null, me)
+        .await
+        .ok();
+    assert_eq!(page["key"]["status"], "refused", "it opens no more");
+    assert_eq!(
+        count(
+            &control,
+            "SELECT count(*) FROM kawave_control.ai_keys WHERE status = 'ok'"
+        )
+        .await,
+        2,
+        "reading the page changes no row"
+    );
 
     // Removing it needs the proof, deletes the row and turns AI off.
     let remove = |body: Value| call(&router, Method::POST, "/api/ai/key/remove", body, me);
@@ -640,6 +655,27 @@ async fn a_question_is_taken_once_and_counted_only_when_answered() {
         stopped(take(pool, &ai, "p3", "c7", "q8").await).code,
         "ai_busy"
     );
+    // A refused question waits for no other shop's: here one is being taken
+    // and holds the row of the daily count.
+    set_payer(&control, &other, "kawave").await;
+    let mut taking = control.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM kawave_control.ai_service FOR UPDATE")
+        .execute(&mut *taking)
+        .await
+        .unwrap();
+    let refused = |pool: PgPool, person: &'static str, chat: &'static str| {
+        let ai = ai.clone();
+        async move {
+            let refused = take(&pool, &ai, person, chat, "q8");
+            let refused = tokio::time::timeout(std::time::Duration::from_secs(5), refused);
+            stopped(refused.await.expect("no wait for the other shop")).code
+        }
+    };
+    assert_eq!(refused(pool.clone(), "p3", "c7").await, "ai_busy");
+    assert_eq!(refused(pool.clone(), "p3", "c1").await, "ai_answer_pending");
+    let quiet = other_lease.pool().clone();
+    assert_eq!(refused(quiet, "p3", "c7").await, "ai_no_plan");
+    taking.rollback().await.unwrap();
 
     // The sweep gives back what nobody answers; a late finish is too late.
     run(
@@ -706,6 +742,31 @@ async fn a_question_is_taken_once_and_counted_only_when_answered() {
         stopped(take(pool, &ai, "p5", "c10", "q13").await).code,
         "ai_paused"
     );
+
+    // The month figures and the day's count read an index for their time,
+    // not every question ever.
+    let mut tx = control.begin().await.unwrap();
+    sqlx::query("SET LOCAL enable_seqscan = off")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for (query, index) in [
+        (console_ai::MONTH_OF_ALL, "ai_usage_month_idx"),
+        (console_ai::MONTH_OF_SHOP, "ai_usage_shop_idx"),
+        (ledger::ASKED_TODAY, "ai_usage_kawave_day_idx"),
+    ] {
+        let explain = format!("EXPLAIN {query}")
+            .replace("$1", "'UTC'")
+            .replace("$2", "'shop'");
+        let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(explain))
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        let plan = plan.join("\n");
+        let condition = plan.lines().find(|line| line.contains("Index Cond"));
+        assert!(plan.contains(index), "{plan}");
+        assert!(condition.unwrap().contains("taken_at"), "{plan}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -877,6 +938,45 @@ impl Desk {
         write(&self.router, Method::POST, &path, json!({}), &self.operator).await
     }
 
+    /// Pay for the plan again, behind what runs now.
+    async fn renew(&self, months: i32) -> Value {
+        let body = self.payment(&self.plan, months, "after_current");
+        self.pay(body).await.ok()
+    }
+
+    /// Reverse a payment; which others moved, as the Console is told.
+    async fn moved_by(&self, payment: &Value) -> Value {
+        let id = payment["payment_id"].as_str().unwrap();
+        self.reverse(id).await.ok()["moved"].clone()
+    }
+
+    /// When a payment's questions start and end, month by month.
+    async fn months(&self, payment: &Value) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
+        sqlx::query_as(
+            "SELECT starts_at, ends_at FROM kawave_control.ai_allowances
+             WHERE payment_id = $1 AND cancelled_at IS NULL ORDER BY starts_at",
+        )
+        .bind(payment["payment_id"].as_str().unwrap())
+        .fetch_all(&self.control)
+        .await
+        .unwrap()
+    }
+
+    /// Put all the standing months of a payment at other times.
+    async fn shift(&self, payment: &Value, by: &str) {
+        sqlx::query(
+            "UPDATE kawave_control.ai_allowances
+             SET starts_at = starts_at + $2::interval, ends_at = ends_at + $2::interval,
+                 first_start = first_start + $2::interval
+             WHERE payment_id = $1 AND cancelled_at IS NULL",
+        )
+        .bind(payment["payment_id"].as_str().unwrap())
+        .bind(by)
+        .execute(&self.control)
+        .await
+        .unwrap();
+    }
+
     async fn page(&self) -> Value {
         call(
             &self.router,
@@ -978,6 +1078,11 @@ async fn a_request_is_paid_once_and_gives_its_months() {
     .ok();
     let mut body = desk.payment(&desk.plan, 6, "after_current");
     body["request_id"] = request["id"].clone();
+    // Extra questions do not settle a request for a plan.
+    let mut pack = desk.payment(&desk.pack, 1, "now");
+    pack["request_id"] = request["id"].clone();
+    assert_eq!(desk.pay(pack).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(desk.page().await["request"]["id"], request["id"]);
     body["idempotency_key"] = json!("pay-once-1");
     let paid = desk.pay(body.clone()).await.ok();
     let replay = desk.pay(body.clone()).await.ok();
@@ -1050,7 +1155,9 @@ async fn a_request_is_paid_once_and_gives_its_months() {
         .unwrap();
     assert_eq!(row["amount"], "-10.00");
     assert_eq!(row["reverses_payment_id"], paid["payment_id"]);
-    assert_eq!(desk.page().await["left"], 8, "only the pack and the gift");
+    let page = desk.page().await;
+    assert_eq!(page["left"], 8 + 5 + 3, "the term behind it starts now");
+    assert_eq!(page["plan"]["next_starts_at"], Value::Null);
     let refused = sqlx::query("UPDATE kawave_control.ai_payments SET amount = 1")
         .execute(&desk.control)
         .await;
@@ -1073,12 +1180,23 @@ async fn months_follow_the_first_start_in_the_shops_own_time() {
     let db = OwnedTestPostgres::spawn();
     let desk = desk(&db, |_| {}).await;
     let paid = desk.pay(desk.payment(&desk.plan, 1, "now")).await.ok();
-    // As if it had started late on the 30th in UTC, already the 31st in Qatar.
+    // Nothing follows a term that is still far away.
+    desk.shift(&paid, "80 years").await;
+    let soon = desk
+        .pay(desk.payment(&desk.plan, 1, "after_current"))
+        .await
+        .ok();
+    assert!(soon["ends_at"].as_str().unwrap() < "2099");
+    let reversed = desk.reverse(soon["payment_id"].as_str().unwrap()).await;
+    let moved = reversed.ok()["moved"].clone();
+    assert_eq!(moved[0]["payment_id"], paid["payment_id"]);
+    assert!(moved[0]["ends_at"].as_str().unwrap() < "2099", "{moved}");
+    // As if it had started late on the 30th in UTC, already the 31st in
+    // Qatar, and runs now.
     sqlx::query(
         "UPDATE kawave_control.ai_allowances
-         SET first_start = '2099-01-30T22:00:00Z', starts_at = '2099-01-30T22:00:00Z',
-             ends_at = '2099-02-27T22:00:00Z'
-         WHERE payment_id = $1",
+         SET first_start = '2099-01-30T22:00:00Z', ends_at = '2099-02-27T22:00:00Z'
+         WHERE payment_id = $1 AND cancelled_at IS NULL",
     )
     .bind(paid["payment_id"].as_str().unwrap())
     .execute(&desk.control)
@@ -1107,11 +1225,37 @@ async fn months_follow_the_first_start_in_the_shops_own_time() {
             "2099-07-31 01:00",
         ]
     );
+    // A term moved to its place counts as it would have: the 31st comes back.
+    let last = desk
+        .pay(desk.payment(&desk.plan, 1, "after_current"))
+        .await
+        .ok();
+    let reversed = desk.reverse(renewed["payment_id"].as_str().unwrap()).await;
+    assert_eq!(
+        reversed.ok()["moved"],
+        json!([{"payment_id": last["payment_id"], "starts_at": "2099-02-27T22:00:00Z",
+                "ends_at": "2099-03-30T22:00:00Z"}])
+    );
     // The Console shows the shop's time zone, and never the original shop,
     // which nothing can be recorded for.
     assert_eq!(desk.shop_ai().await["time_zone"], "Asia/Qatar");
     give(&desk.control, "legacy-public", 5).await;
-    let shops = desk.overview().await["shops"].clone();
+    set_payer(&desk.control, "legacy-public", "kawave").await;
+    sqlx::query(
+        "INSERT INTO kawave_control.ai_requests
+             (request_id, business_id, code, plan_id, kind, plan_name, months, questions, amount,
+              currency, requested_by, idempotency_key, request_hash)
+         SELECT 'old-request', 'legacy-public', 'AI-9999', plan_id, kind, name, 1, questions,
+                1, currency, 'someone', 'old-key-1', 'hash'
+         FROM kawave_control.ai_plans WHERE plan_id = $1",
+    )
+    .bind(&desk.plan)
+    .execute(&desk.control)
+    .await
+    .unwrap();
+    let overview = desk.overview().await;
+    assert_eq!(overview["requests"], json!([]));
+    let shops = overview["shops"].clone();
     let listed: Vec<&Value> = shops
         .as_array()
         .unwrap()
@@ -1139,6 +1283,210 @@ async fn months_follow_the_first_start_in_the_shops_own_time() {
             "{bad}"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn a_reversed_plan_leaves_no_gap_before_the_ones_paid_after_it() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let desk = desk(&db, |_| {}).await;
+    let lease = shop_lease(&desk.state, &desk.shop).await;
+    let starts = |months: &[(DateTime<Utc>, DateTime<Utc>)]| months[0].0;
+    let ends = |months: &[(DateTime<Utc>, DateTime<Utc>)]| months[months.len() - 1].1;
+    let joined = |months: &[(DateTime<Utc>, DateTime<Utc>)]| {
+        months.windows(2).all(|pair| pair[0].1 == pair[1].0)
+    };
+
+    // The running term with two behind it, and questions of other kinds.
+    let first = desk.renew(1).await;
+    let second = desk.renew(6).await;
+    let third = desk.renew(1).await;
+    desk.pay(desk.payment(&desk.pack, 1, "now")).await.ok();
+    write(
+        &desk.router,
+        Method::POST,
+        &desk.path("/gift"),
+        json!({"questions": 3, "days": 7}),
+        &desk.operator,
+    )
+    .await
+    .ok();
+    let held = take(lease.pool(), &desk.state.ai, "p1", "c1", "q1")
+        .await
+        .unwrap();
+    assert!(finish(lease.pool(), &held).await);
+    let others = || async {
+        let shop = desk.shop_ai().await;
+        let rows = shop["allowances"].as_array().unwrap().iter();
+        rows.filter(|row| row["source"] != "plan")
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let others_before = others().await;
+    assert_eq!(others_before.len(), 2);
+
+    let before = Utc::now();
+    let moved = desk.moved_by(&first).await;
+    let (after_first, after_second) = (desk.months(&second).await, desk.months(&third).await);
+    assert_eq!((after_first.len(), after_second.len()), (6, 1));
+    assert!(joined(&after_first));
+    let late = starts(&after_first) - before;
+    assert!(late.num_seconds().abs() < 60, "it starts now, not {late}");
+    assert_eq!(starts(&after_second), ends(&after_first));
+    assert_eq!(
+        moved,
+        json!([
+            {"payment_id": second["payment_id"], "starts_at": starts(&after_first),
+             "ends_at": ends(&after_first)},
+            {"payment_id": third["payment_id"], "starts_at": starts(&after_second),
+             "ends_at": ends(&after_second)},
+        ])
+    );
+    let shop = desk.shop_ai().await;
+    let rows = shop["allowances"].as_array().unwrap();
+    let standing = rows.iter().filter(|row| row["cancelled_at"].is_null());
+    assert_eq!(standing.count(), 6 + 1 + 2, "each paid month once");
+    let reversed_month = rows
+        .iter()
+        .find(|row| row["payment_id"] == first["payment_id"])
+        .unwrap();
+    assert_eq!(reversed_month["used"], 1, "what was asked stays counted");
+    assert_eq!(shop["month"]["questions"], 1);
+    assert_eq!(shop["payments"].as_array().unwrap().len(), 5);
+    assert_eq!(others().await, others_before);
+    assert_eq!(desk.page().await["left"], 10 + 5 + 3);
+    // The overview counts only what is asked from the month that runs now.
+    let row = || async { desk.overview().await["shops"][0].clone() };
+    assert_eq!(
+        (&row().await["questions"], &row().await["left"]),
+        (&json!(10), &json!(10))
+    );
+    let held = take(lease.pool(), &desk.state.ai, "p1", "c1", "q3")
+        .await
+        .unwrap();
+    assert!(finish(lease.pool(), &held).await);
+    assert_eq!(row().await["left"], 9);
+
+    // One in the middle: the last one joins the running one.
+    let fourth = desk.renew(1).await;
+    let moved = desk.moved_by(&third).await;
+    assert_eq!(moved.as_array().unwrap().len(), 1);
+    assert_eq!(desk.months(&second).await, after_first);
+    let joined_fourth = desk.months(&fourth).await;
+    assert_eq!(starts(&joined_fourth), ends(&after_first));
+    assert_eq!(moved[0]["starts_at"], json!(starts(&joined_fourth)));
+
+    // The last one leaves the rest as it is.
+    let fifth = desk.renew(1).await;
+    assert_eq!(desk.moved_by(&fifth).await, json!([]));
+    assert_eq!(desk.months(&second).await, after_first);
+    assert_eq!(desk.months(&fourth).await, joined_fourth);
+
+    // The running term with one behind it.
+    let moved = desk.moved_by(&second).await;
+    assert_eq!(moved.as_array().unwrap().len(), 1);
+    assert_eq!(moved[0]["payment_id"], fourth["payment_id"]);
+    assert!(starts(&desk.months(&fourth).await) <= Utc::now());
+
+    // One already over moves nothing: another runs in its place.
+    let sixth = desk.renew(1).await;
+    let seventh = desk.renew(1).await;
+    for payment in [&fourth, &sixth, &seventh] {
+        desk.shift(payment, "-35 days").await;
+    }
+    let (running, waiting) = (desk.months(&sixth).await, desk.months(&seventh).await);
+    assert!(starts(&running) < Utc::now() && Utc::now() < starts(&waiting));
+    assert_eq!(desk.moved_by(&fourth).await, json!([]));
+    assert_eq!(desk.months(&sixth).await, running);
+    assert_eq!(desk.months(&seventh).await, waiting);
+
+    // Every one reversed: the shop had a plan, and it is over.
+    for payment in [&sixth, &seventh] {
+        desk.moved_by(payment).await;
+    }
+    run(
+        &desk.control,
+        "UPDATE kawave_control.ai_allowances SET cancelled_at = now() WHERE business_id = $1",
+        &desk.shop,
+    )
+    .await;
+    assert_eq!(
+        stopped(take(lease.pool(), &desk.state.ai, "p1", "c1", "q2").await).code,
+        "ai_plan_ended"
+    );
+}
+
+/// One owner email or one sweep that fails never holds up the others.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn one_failing_sweep_never_stops_the_others() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let mut spool = None;
+    let desk = desk(&db, |state| spool = Some(with_mail(state))).await;
+    let lease = shop_lease(&desk.state, &desk.shop).await;
+    let alter = |statement: &'static str| {
+        let control = desk.control.clone();
+        async move { sqlx::raw_sql(statement).execute(&control).await.unwrap() }
+    };
+    let paid = desk.renew(1).await;
+    let held = take(lease.pool(), &desk.state.ai, "p1", "c1", "q1")
+        .await
+        .unwrap();
+    run(
+        &desk.control,
+        "UPDATE kawave_control.ai_usage SET taken_at = taken_at - interval '6 minutes'
+         WHERE business_id = $1",
+        &desk.shop,
+    )
+    .await;
+
+    // Giving questions back fails; the email still goes.
+    alter("ALTER TABLE kawave_control.ai_usage RENAME COLUMN stop_code TO hidden").await;
+    desk.state.sweep_ai().await;
+    assert_eq!(subjects(&desk).await, ["ai_paid"]);
+    alter("ALTER TABLE kawave_control.ai_usage RENAME COLUMN hidden TO stop_code").await;
+    assert_eq!(
+        state_of(lease.pool(), "q1").await,
+        Some(QuestionState::Writing)
+    );
+
+    // Looking for one kind of email fails, and so does queueing another; the
+    // question is given back and the third kind goes.
+    alter(
+        "ALTER TABLE kawave_control.ai_payments RENAME COLUMN created_at TO hidden;
+         CREATE FUNCTION kawave_control.refuse_for_test() RETURNS trigger LANGUAGE plpgsql
+             AS $$ BEGIN RAISE EXCEPTION 'refused for a test'; END $$;
+         CREATE TRIGGER refuse_for_test BEFORE INSERT ON kawave_control.ai_notices
+             FOR EACH ROW WHEN (NEW.kind = 'ends_14')
+             EXECUTE FUNCTION kawave_control.refuse_for_test();",
+    )
+    .await;
+    sqlx::query(
+        "UPDATE kawave_control.ai_allowances SET ends_at = now() + interval '10 days',
+                questions = 1 WHERE payment_id = $1",
+    )
+    .bind(paid["payment_id"].as_str().unwrap())
+    .execute(&desk.control)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO kawave_control.ai_usage
+             (usage_id, business_id, allowance_id, payer, provider, model, person_id, agent_id,
+              chat_id, question_id, status, finished_at)
+         SELECT 'answered', business_id, allowance_id, 'kawave', 'openai', 'm', 'p2', 'a', 'c2',
+                'q2', 'answered', now()
+         FROM kawave_control.ai_allowances WHERE payment_id = $1",
+    )
+    .bind(paid["payment_id"].as_str().unwrap())
+    .execute(&desk.control)
+    .await
+    .unwrap();
+    desk.state.sweep_ai().await;
+    assert!(!finish(lease.pool(), &held).await, "given back");
+    assert_eq!(subjects(&desk).await, ["ai_paid", "ai_used_100"]);
+    drop(spool);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1223,6 +1571,12 @@ async fn the_console_guards_its_changes_and_closing_a_shop_deletes_its_key() {
         .await
         .unwrap();
 
+    let first = desk.pay(desk.payment(&desk.plan, 1, "now")).await.ok();
+    let next = desk
+        .pay(desk.payment(&desk.plan, 1, "after_current"))
+        .await
+        .ok();
+
     // Closing the shop.
     let key = crate::ai::SecretKey::parse(OTHER_KEY).unwrap();
     let sealed = keys::seal(
@@ -1283,6 +1637,13 @@ async fn the_console_guards_its_changes_and_closing_a_shop_deletes_its_key() {
     assert_eq!(
         desk.pay(desk.payment(&desk.plan, 1, "now")).await.status,
         StatusCode::CONFLICT
+    );
+    // A payment of a closed shop is still corrected.
+    let reversed = desk.reverse(first["payment_id"].as_str().unwrap()).await;
+    assert_eq!(
+        reversed.ok()["moved"][0]["payment_id"],
+        next["payment_id"],
+        "in the shop's own time"
     );
 }
 

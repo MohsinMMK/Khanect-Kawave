@@ -14,6 +14,7 @@ mod ids;
 mod live;
 pub mod local_business_upgrade;
 mod locale;
+pub mod logs;
 mod money;
 mod outbound;
 mod phone;

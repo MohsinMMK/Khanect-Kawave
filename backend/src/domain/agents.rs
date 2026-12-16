@@ -12,7 +12,7 @@ use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
 use crate::ai::ledger::{self as questions, Low, QuestionState, Spent};
 use crate::ai::run::{Question, Said};
-use crate::ai::{AiConfig, Refusal, StopCode};
+use crate::ai::{AiConfig, StopCode};
 use crate::auth::extract::{AuthUser, Role};
 use crate::auth::job::Job;
 use crate::error::AppError;
@@ -1083,7 +1083,7 @@ async fn take(
     person: Person<'_>,
     asked: Asked,
 ) -> Result<Question, AppError> {
-    let held = questions::take(
+    let (held, place) = questions::take(
         tx,
         config,
         questions::Asker {
@@ -1095,11 +1095,6 @@ async fn take(
         },
     )
     .await?;
-    let place = config
-        .slots
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| Refusal::Busy.error(person.is_owner, json!({})))?;
     let mut earlier: Vec<(String, String)> = sqlx::query_as(
         "SELECT role, text FROM agent_messages
          WHERE chat_id = $1 AND sequence < $2 AND NOT (role = 'assistant' AND text = $3)

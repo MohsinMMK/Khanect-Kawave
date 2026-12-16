@@ -157,7 +157,7 @@ impl Answers {
     }
 }
 
-fn shop_of(user: &AuthUser) -> &str {
+pub(crate) fn shop_of(user: &AuthUser) -> &str {
     user.business_id
         .as_deref()
         .unwrap_or(crate::tenancy::LEGACY_BUSINESS_ID)
@@ -458,6 +458,13 @@ async fn write(
                 ..
             })) => {
                 let text = restorer.push(&text, &lookups::lock(&coder));
+                #[cfg(test)]
+                if config
+                    .breaks_off
+                    .swap(false, std::sync::atomic::Ordering::SeqCst)
+                {
+                    panic!("an answer that breaks off, for a test");
+                }
                 if !put(&run, &page, &text, &mut new_round) {
                     return Ok(());
                 }

@@ -15,7 +15,7 @@ pub(crate) mod settings;
 
 use std::fmt;
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -23,6 +23,9 @@ use tokio::sync::Semaphore;
 use url::{Host, Url};
 
 use crate::auth::console::factor::named_key_from_value;
+use crate::auth::extract::AuthUser;
+use crate::auth::rate_limit::AskThrottle;
+use crate::domain::agents::Person;
 use crate::error::AppError;
 
 const KAWAVE_KEY_ENV: &str = "KHANECT_AI_OPENAI_KEY";
@@ -207,8 +210,13 @@ pub(crate) struct AiConfig {
     /// `SERVER_QUESTIONS` places for the whole server: hold one permit while
     /// a question is being answered, and answer `ai_busy` without one.
     pub(crate) slots: Arc<Semaphore>,
+    /// Holds back one person who keeps asking, before anything is locked.
+    asks: AskThrottle,
     /// How long one answer may take. Only tests change it.
     pub(crate) answer_limit: Duration,
+    /// The next words of an answer panic.
+    #[cfg(test)]
+    pub(crate) breaks_off: std::sync::atomic::AtomicBool,
 }
 
 impl fmt::Debug for AiConfig {
@@ -292,7 +300,24 @@ impl AiConfig {
             deepseek,
             warnings,
             slots: Arc::new(Semaphore::new(SERVER_QUESTIONS)),
+            asks: AskThrottle::default(),
             answer_limit: ANSWER_LIMIT,
+            #[cfg(test)]
+            breaks_off: Default::default(),
+        }
+    }
+
+    /// Count one question this person sends, whatever becomes of it, and
+    /// refuse it when they sent too many in the last minute.
+    pub(crate) fn admit(&self, user: &AuthUser) -> Result<(), AppError> {
+        if self
+            .asks
+            .allow(run::shop_of(user), &user.id, Instant::now())
+        {
+            Ok(())
+        } else {
+            let is_owner = Person::of(user).is_owner;
+            Err(Refusal::Busy.error(is_owner, json!({})))
         }
     }
 

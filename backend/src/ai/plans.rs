@@ -476,12 +476,48 @@ pub(crate) struct Given {
     pub(crate) ends_at: DateTime<Utc>,
 }
 
-/// Where a plan's months are counted from.
-#[derive(Debug, Clone, sqlx::FromRow)]
-struct LastMonth {
+/// A plan month that still stands, and what its term's later months are
+/// counted from.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+struct PlanMonth {
+    payment_id: String,
+    starts_at: DateTime<Utc>,
+    ends_at: DateTime<Utc>,
     first_start: DateTime<Utc>,
     month_no: i32,
-    ends_at: DateTime<Utc>,
+}
+
+/// The last month of the plan that runs now: through every month that
+/// follows without a gap. `None` when nothing runs. `months` are in the
+/// order they start.
+fn last_joined(months: &[PlanMonth], now: DateTime<Utc>) -> Option<&PlanMonth> {
+    let mut last: Option<&PlanMonth> = None;
+    for month in months.iter().filter(|month| month.ends_at > now) {
+        if month.starts_at > last.map_or(now, |last| last.ends_at) {
+            break;
+        }
+        if last.is_none_or(|last| month.ends_at > last.ends_at) {
+            last = Some(month);
+        }
+    }
+    last
+}
+
+async fn standing_months(
+    conn: &mut PgConnection,
+    business_id: &str,
+    now: DateTime<Utc>,
+) -> Result<Vec<PlanMonth>, AppError> {
+    Ok(sqlx::query_as(
+        "SELECT payment_id, starts_at, ends_at, first_start, month_no
+         FROM kawave_control.ai_allowances
+         WHERE business_id = $1 AND source = 'plan' AND cancelled_at IS NULL AND ends_at > $2
+         ORDER BY starts_at, ends_at, allowance_id",
+    )
+    .bind(business_id)
+    .bind(now)
+    .fetch_all(conn)
+    .await?)
 }
 
 /// Record a payment and give its questions. `conn` is the shop's own
@@ -514,6 +550,12 @@ pub(crate) async fn record_payment(
             .ok_or_else(|| {
                 AppError::conflict("This request is no longer open. Reload and try again.")
             })?;
+        if request.kind != plan.kind {
+            return Err(AppError::validation(
+                "The owner asked for something else. Choose a plan for a plan, and extra \
+                 questions for extra questions.",
+            ));
+        }
         // A plan changed after the owner asked still gives what they were
         // shown.
         if request.plan_id == plan.plan_id && request.months == received.months {
@@ -544,10 +586,24 @@ pub(crate) async fn record_payment(
     .bind(operator_id)
     .execute(&mut *conn)
     .await?;
+    let zone: String = sqlx::query_scalar("SELECT business_time_zone()")
+        .fetch_one(&mut *conn)
+        .await?;
+    let now = ledger::db_now(conn).await?;
     let (starts_at, ends_at) = if plan.is_extra() {
-        give_extra(conn, business_id, &payment_id, plan.questions).await?
+        give_extra(conn, business_id, &payment_id, plan.questions, &zone, now).await?
     } else {
-        give_months(conn, business_id, &payment_id, &plan, received).await?
+        let standing = match received.start {
+            Start::AfterCurrent => standing_months(conn, business_id, now).await?,
+            Start::Now => Vec::new(),
+        };
+        let term = PaidTerm {
+            payment_id: &payment_id,
+            months: received.months,
+            questions: plan.questions,
+        };
+        let after = last_joined(&standing, now);
+        span_of(&give_months(conn, business_id, &term, after, &zone, now).await?)?
     };
     if let Some(request_id) = received.request_id {
         sqlx::query(
@@ -582,14 +638,15 @@ async fn give_extra(
     business_id: &str,
     payment_id: &str,
     questions: i32,
+    zone: &str,
+    now: DateTime<Utc>,
 ) -> Result<(DateTime<Utc>, DateTime<Utc>), AppError> {
-    let now = ledger::db_now(conn).await?;
-    let local = in_shop_time(conn, now).await?;
+    let local = in_shop_time(conn, now, zone).await?;
     let end = month_start(local, EXTRA_MONTHS).ok_or_else(AppError::internal)?;
     Ok(sqlx::query_as(
         "INSERT INTO kawave_control.ai_allowances
              (allowance_id, business_id, source, questions, starts_at, ends_at, payment_id)
-         VALUES ($1, $2, 'extra', $3, $4, $5::timestamp AT TIME ZONE business_time_zone(), $6)
+         VALUES ($1, $2, 'extra', $3, $4, $5::timestamp AT TIME ZONE $6, $7)
          RETURNING starts_at, ends_at",
     )
     .bind(new_id())
@@ -597,6 +654,7 @@ async fn give_extra(
     .bind(questions)
     .bind(now)
     .bind(end)
+    .bind(zone)
     .bind(payment_id)
     .fetch_one(conn)
     .await?)
@@ -605,77 +663,102 @@ async fn give_extra(
 async fn in_shop_time(
     conn: &mut PgConnection,
     at: DateTime<Utc>,
+    zone: &str,
 ) -> Result<NaiveDateTime, AppError> {
-    Ok(
-        sqlx::query_scalar("SELECT $1::timestamptz AT TIME ZONE business_time_zone()")
-            .bind(at)
-            .fetch_one(conn)
-            .await?,
-    )
+    Ok(sqlx::query_scalar("SELECT $1::timestamptz AT TIME ZONE $2")
+        .bind(at)
+        .bind(zone)
+        .fetch_one(conn)
+        .await?)
 }
 
-/// One allowance per month paid for. A term that follows on from a running
-/// one keeps counting from that one's first start.
+/// What a plan payment gives: questions for each of its months.
+struct PaidTerm<'a> {
+    payment_id: &'a str,
+    months: i32,
+    questions: i32,
+}
+
+/// One allowance per month paid for, in the shop's time zone. A term that
+/// follows on from a running one keeps counting from that one's first start;
+/// without one it starts now.
 async fn give_months(
     conn: &mut PgConnection,
     business_id: &str,
-    payment_id: &str,
-    plan: &Plan,
-    received: &Received<'_>,
-) -> Result<(DateTime<Utc>, DateTime<Utc>), AppError> {
-    let now = ledger::db_now(conn).await?;
-    let last: Option<LastMonth> = if received.start == Start::AfterCurrent {
-        sqlx::query_as(
-            "SELECT first_start, month_no, ends_at FROM kawave_control.ai_allowances
-             WHERE business_id = $1 AND source = 'plan' AND cancelled_at IS NULL AND ends_at > $2
-             ORDER BY ends_at DESC, allowance_id DESC LIMIT 1",
-        )
-        .bind(business_id)
-        .bind(now)
-        .fetch_optional(&mut *conn)
-        .await?
-    } else {
-        None
-    };
-    let (first_start, first_month, begin) = match &last {
+    term: &PaidTerm<'_>,
+    after: Option<&PlanMonth>,
+    zone: &str,
+    now: DateTime<Utc>,
+) -> Result<Vec<PlanMonth>, AppError> {
+    let (first_start, first_month, begin) = match after {
         Some(last) => (last.first_start, last.month_no + 1, last.ends_at),
         None => (now, 0, now),
     };
-    let first_local = in_shop_time(conn, first_start).await?;
-    let mut starts_at = begin;
-    for month_no in first_month..first_month + received.months {
-        let after = u32::try_from(month_no + 1).map_err(|_| AppError::internal())?;
-        let end = month_start(first_local, after).ok_or_else(AppError::internal)?;
-        starts_at = sqlx::query_scalar(
+    let first_local = in_shop_time(conn, first_start, zone).await?;
+    let mut given: Vec<PlanMonth> = Vec::new();
+    for month_no in first_month..first_month + term.months {
+        let next = u32::try_from(month_no + 1).map_err(|_| AppError::internal())?;
+        let end = month_start(first_local, next).ok_or_else(AppError::internal)?;
+        let month = sqlx::query_as(
             "INSERT INTO kawave_control.ai_allowances
                  (allowance_id, business_id, source, questions, starts_at, ends_at, first_start,
                   month_no, payment_id)
-             VALUES ($1, $2, 'plan', $3, $4, $5::timestamp AT TIME ZONE business_time_zone(),
-                     $6, $7, $8)
-             RETURNING ends_at",
+             VALUES ($1, $2, 'plan', $3, $4, $5::timestamp AT TIME ZONE $6, $7, $8, $9)
+             RETURNING payment_id, starts_at, ends_at, first_start, month_no",
         )
         .bind(new_id())
         .bind(business_id)
-        .bind(plan.questions)
-        .bind(starts_at)
+        .bind(term.questions)
+        .bind(given.last().map_or(begin, |month| month.ends_at))
         .bind(end)
+        .bind(zone)
         .bind(first_start)
         .bind(month_no)
-        .bind(payment_id)
+        .bind(term.payment_id)
         .fetch_one(&mut *conn)
         .await?;
+        given.push(month);
     }
-    Ok((begin, starts_at))
+    Ok(given)
+}
+
+fn span_of(months: &[PlanMonth]) -> Result<(DateTime<Utc>, DateTime<Utc>), AppError> {
+    match (months.first(), months.last()) {
+        (Some(first), Some(last)) => Ok((first.starts_at, last.ends_at)),
+        _ => Err(AppError::internal()),
+    }
+}
+
+async fn cancel_allowances(conn: &mut PgConnection, payment_id: &str) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE kawave_control.ai_allowances SET cancelled_at = clock_timestamp()
+         WHERE payment_id = $1 AND cancelled_at IS NULL",
+    )
+    .bind(payment_id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// A reversal, and the paid terms it moved forward with their new dates.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct Reversed {
+    pub(crate) payment_id: String,
+    pub(crate) reverses_payment_id: String,
+    pub(crate) moved: Vec<Given>,
 }
 
 /// Correct a mistyped payment: a row with the amount taken back, and its
-/// questions stop from now. Returns the reversal's id.
+/// questions stop from now. Plans paid after it that have not started move
+/// forward. `zone` is the shop's: `conn` need not be the shop's own, so a
+/// closed shop's payment can be reversed too.
 pub(crate) async fn reverse_payment(
     conn: &mut PgConnection,
     business_id: &str,
     operator_id: &str,
     payment_id: &str,
-) -> Result<String, AppError> {
+    zone: &str,
+) -> Result<Reversed, AppError> {
     ledger::lock_settings(conn, business_id).await?;
     let kind: Option<String> = sqlx::query_scalar(
         "SELECT kind FROM kawave_control.ai_payments WHERE payment_id = $1 AND business_id = $2",
@@ -711,14 +794,97 @@ pub(crate) async fn reverse_payment(
         }
         _ => AppError::from(error),
     })?;
-    sqlx::query(
-        "UPDATE kawave_control.ai_allowances SET cancelled_at = clock_timestamp()
-         WHERE payment_id = $1 AND cancelled_at IS NULL",
+    // Extra questions have no months, so nothing waits behind them.
+    let started: Option<DateTime<Utc>> = sqlx::query_scalar(
+        "SELECT min(starts_at) FROM kawave_control.ai_allowances
+         WHERE payment_id = $1 AND source = 'plan' AND cancelled_at IS NULL",
     )
     .bind(payment_id)
-    .execute(conn)
+    .fetch_one(&mut *conn)
     .await?;
-    Ok(reversal_id)
+    cancel_allowances(conn, payment_id).await?;
+    let moved = match started {
+        Some(started) => move_forward(conn, business_id, started, zone).await?,
+        None => Vec::new(),
+    };
+    Ok(Reversed {
+        payment_id: reversal_id,
+        reverses_payment_id: payment_id.to_owned(),
+        moved,
+    })
+}
+
+/// Close the gap a reversed term left: each term paid for after it that has
+/// not started begins when the one before it ends, or now when nothing
+/// runs. The order, length and questions stay; the payments are not touched.
+async fn move_forward(
+    conn: &mut PgConnection,
+    business_id: &str,
+    reversed_start: DateTime<Utc>,
+    zone: &str,
+) -> Result<Vec<Given>, AppError> {
+    let now = ledger::db_now(conn).await?;
+    let months = standing_months(conn, business_id, now).await?;
+    let stays: Vec<String> = months
+        .iter()
+        .filter(|month| month.starts_at <= now || month.starts_at < reversed_start)
+        .map(|month| month.payment_id.clone())
+        .collect();
+    let (mut standing, waiting): (Vec<PlanMonth>, Vec<PlanMonth>) = months
+        .into_iter()
+        .partition(|month| stays.contains(&month.payment_id));
+    let mut order: Vec<String> = Vec::new();
+    for month in &waiting {
+        if !order.contains(&month.payment_id) {
+            order.push(month.payment_id.clone());
+        }
+    }
+    let mut moved = Vec::new();
+    for payment_id in order {
+        let after = last_joined(&standing, now).cloned();
+        let begin = after.as_ref().map_or(now, |last| last.ends_at);
+        let term = waiting
+            .iter()
+            .filter(|month| month.payment_id == payment_id);
+        if term.clone().all(|month| month.starts_at > begin) {
+            let given = reissue(conn, business_id, &payment_id, after.as_ref(), zone, now).await?;
+            let (starts_at, ends_at) = span_of(&given)?;
+            standing.extend(given);
+            moved.push(Given {
+                payment_id,
+                starts_at,
+                ends_at,
+            });
+        } else {
+            standing.extend(term.cloned());
+        }
+        standing.sort_by_key(|month| (month.starts_at, month.ends_at));
+    }
+    Ok(moved)
+}
+
+/// The same paid months from another start.
+async fn reissue(
+    conn: &mut PgConnection,
+    business_id: &str,
+    payment_id: &str,
+    after: Option<&PlanMonth>,
+    zone: &str,
+    now: DateTime<Utc>,
+) -> Result<Vec<PlanMonth>, AppError> {
+    let (months, questions): (i32, i32) = sqlx::query_as(
+        "SELECT months, questions FROM kawave_control.ai_payments WHERE payment_id = $1",
+    )
+    .bind(payment_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    cancel_allowances(conn, payment_id).await?;
+    let term = PaidTerm {
+        payment_id,
+        months,
+        questions,
+    };
+    give_months(conn, business_id, &term, after, zone, now).await
 }
 
 /// Questions from Kawave for a number of days from now. They change nothing
@@ -828,6 +994,31 @@ mod tests {
         assert!(still_shown(&ended, day(120)));
         assert!(!still_shown(&ended, day(121)));
         assert!(plan_now(&[], &[], day(1)).is_none());
+    }
+
+    #[test]
+    fn a_term_follows_only_what_runs_now_without_a_gap() {
+        let month = |id: &str, from: i64, to: i64| PlanMonth {
+            payment_id: id.into(),
+            starts_at: day(from),
+            ends_at: day(to),
+            first_start: day(from),
+            month_no: 0,
+        };
+        let last = |months: &[PlanMonth], now| {
+            last_joined(months, day(now)).map(|month| month.payment_id.clone())
+        };
+        let joined = [month("a", 0, 30), month("b", 30, 60), month("c", 60, 90)];
+        assert_eq!(last(&joined, 10).as_deref(), Some("c"));
+        assert_eq!(last(&joined, 30).as_deref(), Some("c"));
+        assert_eq!(last(&joined, 90), None);
+        let gap = [month("a", 0, 30), month("far", 31, 60)];
+        assert_eq!(last(&gap, 10).as_deref(), Some("a"));
+        assert_eq!(last(&gap, 30), None, "it has not started");
+        assert_eq!(last(&[month("far", 31, 60)], 10), None);
+        // A long term runs beside a short one; the next waits for both.
+        let beside = [month("long", 0, 90), month("short", 5, 35)];
+        assert_eq!(last(&beside, 10).as_deref(), Some("long"));
     }
 
     #[test]

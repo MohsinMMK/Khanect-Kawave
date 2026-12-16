@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 460.3,
+      "estimated_seconds": 464.6,
       "tests": [
         {
           "name": "document_delivery::live_tests::admission_defers_without_attempt_and_source_lock_survives_dispatch_ack",
@@ -105,6 +105,10 @@
         },
         {
           "name": "live_tests_ai::a_question_is_taken_once_and_counted_only_when_answered",
+          "estimated_seconds": 4.3
+        },
+        {
+          "name": "live_tests_ai::one_failing_sweep_never_stops_the_others",
           "estimated_seconds": 4.3
         },
         {
@@ -431,7 +435,7 @@
     },
     {
       "index": 1,
-      "estimated_seconds": 461.0,
+      "estimated_seconds": 465.3,
       "tests": [
         {
           "name": "document_delivery::live_tests::snapshot_history_filters_revision_hash_business_and_document_before_limit",
@@ -495,6 +499,10 @@
         },
         {
           "name": "live_tests_ai::a_request_is_paid_once_and_gives_its_months",
+          "estimated_seconds": 4.3
+        },
+        {
+          "name": "live_tests_ai::a_reversed_plan_leaves_no_gap_before_the_ones_paid_after_it",
           "estimated_seconds": 4.3
         },
         {
@@ -897,7 +905,7 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 459.9,
+      "estimated_seconds": 465.6,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -946,6 +954,10 @@
         {
           "name": "domain::sales_work::quote_approval::tests::live_tests_quote_approval_draft_keeps_offer_and_issue_uses_it",
           "estimated_seconds": 2.7
+        },
+        {
+          "name": "domain::sales_work::quote_approval::tests::live_tests_quote_approval_shared_view_links",
+          "estimated_seconds": 1.4
         },
         {
           "name": "domain::subledger::live_tests_payments_upgrade::allowance_and_returns_preserve_original_rounding_and_stock",
@@ -1006,6 +1018,10 @@
         {
           "name": "live_tests_ai_answers::an_answer_reads_the_screens_figures_and_sends_no_names",
           "estimated_seconds": 4.6
+        },
+        {
+          "name": "live_tests_ai_answers::what_a_provider_says_never_reaches_the_log",
+          "estimated_seconds": 4.3
         },
         {
           "name": "live_tests_business_access::configuration::configuration_adds_the_kept_starter_parts_once",
@@ -1347,7 +1363,7 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 459.2,
+      "estimated_seconds": 465.9,
       "tests": [
         {
           "name": "document_delivery::line_discount_tests::chrome_renders_line_discount_pdf",
@@ -1380,10 +1396,6 @@
         {
           "name": "domain::sales_work::quote_approval::tests::live_tests_quote_approval_revision_cancel_and_staff_customer_races",
           "estimated_seconds": 1.9
-        },
-        {
-          "name": "domain::sales_work::quote_approval::tests::live_tests_quote_approval_shared_view_links",
-          "estimated_seconds": 1.4
         },
         {
           "name": "domain::subledger::live_tests_payments_upgrade::cancelled_invoice_refuses_a_new_or_waiting_credit_note",
@@ -1444,6 +1456,10 @@
         {
           "name": "live_tests_ai::the_owner_alone_chooses_who_pays_and_manages_the_key",
           "estimated_seconds": 4.3
+        },
+        {
+          "name": "live_tests_ai_answers::an_answer_cut_short_keeps_its_costs_and_leaves_nothing_behind",
+          "estimated_seconds": 8.1
         },
         {
           "name": "live_tests_ai_answers::an_answer_stays_with_its_shop_its_person_and_their_work",

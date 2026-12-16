@@ -173,7 +173,7 @@ CREATE TABLE kawave_control.ai_allowances (
 );
 
 CREATE INDEX ai_allowances_shop_idx
-    ON kawave_control.ai_allowances (business_id, ends_at) WHERE cancelled_at IS NULL;
+    ON kawave_control.ai_allowances (business_id, ends_at);
 CREATE INDEX ai_allowances_payment_idx ON kawave_control.ai_allowances (payment_id);
 
 -- One row per attempt at a question: `held`, then once `answered` or
@@ -225,6 +225,8 @@ CREATE INDEX ai_usage_allowance_idx
     ON kawave_control.ai_usage (allowance_id) WHERE status IN ('held', 'answered');
 CREATE INDEX ai_usage_kawave_day_idx
     ON kawave_control.ai_usage (taken_at) WHERE payer = 'kawave';
+-- The Console's month, every shop together.
+CREATE INDEX ai_usage_month_idx ON kawave_control.ai_usage (taken_at);
 CREATE INDEX ai_usage_held_idx ON kawave_control.ai_usage (taken_at) WHERE status = 'held';
 
 CREATE TABLE kawave_control.ai_keys (

@@ -133,8 +133,8 @@ pub struct ShopAiRow {
     status: ShopStatus,
 }
 
-/// Answered questions, and what they and the failed ones cost Kawave. A
-/// shop's own key costs Kawave nothing.
+/// Answered questions, and what they and the failed ones cost Kawave, so far
+/// this UTC month. A shop's own key costs Kawave nothing.
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct MonthUse {
     questions: i64,
@@ -200,23 +200,39 @@ async fn snapshot(pool: &PgPool) -> Result<sqlx::Transaction<'static, sqlx::Post
     Ok(tx)
 }
 
-async fn month_use(
-    conn: &mut PgConnection,
-    business_id: Option<&str>,
-) -> Result<MonthUse, AppError> {
-    Ok(sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE status = 'answered') AS questions,
-                COALESCE(sum(cost_micros) FILTER (WHERE payer = 'kawave'), 0)::bigint
-                    AS cost_micros
-         FROM kawave_control.ai_usage
-         WHERE ($1::text IS NULL OR business_id = $1)
-           AND taken_at >= date_trunc('month', clock_timestamp() AT TIME ZONE $2)
-                           AT TIME ZONE $2",
-    )
-    .bind(business_id)
-    .bind(TOTALS_ZONE)
-    .fetch_one(conn)
-    .await?)
+macro_rules! month_use_sql {
+    ($shop:literal) => {
+        concat!(
+            "SELECT count(*) FILTER (WHERE status = 'answered') AS questions,
+                    COALESCE(sum(cost_micros) FILTER (WHERE payer = 'kawave'), 0)::bigint
+                        AS cost_micros
+             FROM kawave_control.ai_usage
+             WHERE ",
+            $shop,
+            "taken_at >= (SELECT date_trunc('month', clock_timestamp() AT TIME ZONE $1)
+                                 AT TIME ZONE $1)"
+        )
+    };
+}
+
+/// Two statements, so that each finds its own index. The moment is a
+/// subquery because a bare `clock_timestamp()` is never compared with one.
+pub(crate) const MONTH_OF_ALL: &str = month_use_sql!("");
+pub(crate) const MONTH_OF_SHOP: &str = month_use_sql!("business_id = $2 AND ");
+
+async fn month_of_all(conn: &mut PgConnection) -> Result<MonthUse, AppError> {
+    Ok(sqlx::query_as(MONTH_OF_ALL)
+        .bind(TOTALS_ZONE)
+        .fetch_one(conn)
+        .await?)
+}
+
+async fn month_of_shop(conn: &mut PgConnection, business_id: &str) -> Result<MonthUse, AppError> {
+    Ok(sqlx::query_as(MONTH_OF_SHOP)
+        .bind(TOTALS_ZONE)
+        .bind(business_id)
+        .fetch_one(conn)
+        .await?)
 }
 
 async fn shop_names(conn: &mut PgConnection) -> Result<BTreeMap<String, String>, AppError> {
@@ -297,7 +313,7 @@ pub async fn overview(state: &AppState) -> Result<AiOverview, AppError> {
             .into_iter()
             .filter(|(id, _): &(String, String)| sells_to(id))
             .collect();
-    let allowances = by_shop(ledger::every_allowance(&mut tx).await?, |one| {
+    let allowances = by_shop(ledger::every_allowance(&mut tx, now).await?, |one| {
         &one.business_id
     });
     let terms = by_shop(plans::every_term(&mut tx).await?, |one| &one.business_id);
@@ -348,7 +364,7 @@ pub async fn overview(state: &AppState) -> Result<AiOverview, AppError> {
             .collect(),
         requests,
         shops,
-        month: month_use(&mut tx, None).await?,
+        month: month_of_all(&mut tx).await?,
     })
 }
 
@@ -369,6 +385,9 @@ struct StoredPayment {
     created_at: DateTime<Utc>,
     reverses_payment_id: Option<String>,
 }
+
+/// What `business_time_zone()` gives a shop without settings.
+const UNSET_TIME_ZONE: &str = "Asia/Qatar";
 
 async fn time_zone(conn: &mut PgConnection, schema: &str) -> Result<Option<String>, AppError> {
     crate::tenancy::validate_tenant_schema(schema)?;
@@ -451,7 +470,7 @@ pub async fn shop(state: &AppState, raw_business_id: &str) -> Result<ShopAi, App
         request: plans::open_request(&mut tx, &business_id)
             .await?
             .map(|request| RequestRow::of(request, shop_name)),
-        month: month_use(&mut tx, Some(&business_id)).await?,
+        month: month_of_shop(&mut tx, &business_id).await?,
     })
 }
 
@@ -867,6 +886,8 @@ pub(crate) async fn record_payment(
     Ok(response)
 }
 
+/// Runs on the control pool, so a closed shop's payment can be corrected
+/// too. The answer says which paid plans moved forward, with their dates.
 pub(crate) async fn reverse_payment(
     state: &AppState,
     session: &ConsoleSession,
@@ -889,14 +910,24 @@ pub(crate) async fn reverse_payment(
         Begun::Open(tx) => tx,
     };
     lock_shop_tx(&mut tx, &business_id).await?;
-    let reversal_id = plans::reverse_payment(
+    let schema: String = sqlx::query_scalar(
+        "SELECT schema_name FROM kawave_control.businesses WHERE business_id = $1",
+    )
+    .bind(&business_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let zone = time_zone(&mut tx, &schema)
+        .await?
+        .unwrap_or_else(|| UNSET_TIME_ZONE.to_owned());
+    let reversed = plans::reverse_payment(
         &mut tx,
         &business_id,
         &session.operator.operator_id,
         payment_id,
+        &zone,
     )
     .await?;
-    let response = json!({ "payment_id": reversal_id, "reverses_payment_id": payment_id });
+    let response = serde_json::to_value(&reversed).map_err(|_| AppError::internal())?;
     Entry::by(session, "ai.payment_reverse")
         .target("ai_payment", payment_id)
         .business(&business_id)

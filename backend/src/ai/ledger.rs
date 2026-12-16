@@ -3,9 +3,10 @@
 //! `held` and then once `answered` or `released`.
 //!
 //! Lock order everywhere: the chat row (the caller's), the shop's
-//! `ai_settings` row, the one `ai_service` row (Kawave's key only, so the
-//! daily ceiling is exact across shops), then plan, payment, allowance and
-//! usage rows.
+//! `ai_settings` row, then plan, payment, allowance and usage rows. A question
+//! on Kawave's key locks the one `ai_service` row last, right before its own
+//! usage row: the daily ceiling is exact across shops, and a question that is
+//! refused holds up nobody.
 
 use std::collections::HashMap;
 
@@ -13,6 +14,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 use serde_json::json;
 use sqlx::{PgConnection, PgPool};
+use tokio::sync::OwnedSemaphorePermit;
 
 use super::{AiConfig, Payer, Provider, Refusal, SecretKey, StopCode, keys};
 use crate::auth::console::overview::TOTALS_ZONE;
@@ -149,23 +151,31 @@ impl Allowance {
     }
 }
 
+/// Allowances with their use counted where `$counted` is true; elsewhere it
+/// reads 0.
 macro_rules! allowance_select {
-    () => {
-        "SELECT a.allowance_id, a.business_id, a.source, a.questions, a.starts_at, a.ends_at,
-                a.payment_id, a.cancelled_at,
-                (SELECT count(*) FROM kawave_control.ai_usage u
-                  WHERE u.allowance_id = a.allowance_id
-                    AND u.status IN ('held', 'answered')) AS used
-         FROM kawave_control.ai_allowances a"
+    ($counted:literal) => {
+        concat!(
+            "SELECT a.allowance_id, a.business_id, a.source, a.questions, a.starts_at, a.ends_at,
+                    a.payment_id, a.cancelled_at,
+                    CASE WHEN ",
+            $counted,
+            " THEN (SELECT count(*) FROM kawave_control.ai_usage u
+                     WHERE u.allowance_id = a.allowance_id
+                       AND u.status IN ('held', 'answered'))
+                    ELSE 0 END AS used
+             FROM kawave_control.ai_allowances a"
+        )
     };
 }
 
+/// Every allowance of one shop, past ones too, for the owner's page.
 pub(crate) async fn allowances(
     conn: &mut PgConnection,
     business_id: &str,
 ) -> Result<Vec<Allowance>, AppError> {
     Ok(sqlx::query_as(concat!(
-        allowance_select!(),
+        allowance_select!("true"),
         " WHERE a.business_id = $1 ORDER BY a.starts_at, a.allowance_id"
     ))
     .bind(business_id)
@@ -173,12 +183,45 @@ pub(crate) async fn allowances(
     .await?)
 }
 
-/// Every shop's allowances, for the Console's list.
-pub(crate) async fn every_allowance(conn: &mut PgConnection) -> Result<Vec<Allowance>, AppError> {
+/// The allowances a question can still take from, now or later: not
+/// cancelled and not ended. Years of past months are never counted again.
+async fn live_allowances(
+    conn: &mut PgConnection,
+    business_id: &str,
+    now: DateTime<Utc>,
+) -> Result<Vec<Allowance>, AppError> {
     Ok(sqlx::query_as(concat!(
-        allowance_select!(),
+        allowance_select!("true"),
+        " WHERE a.business_id = $1 AND a.cancelled_at IS NULL AND a.ends_at > $2
+          ORDER BY a.starts_at, a.allowance_id"
+    ))
+    .bind(business_id)
+    .bind(now)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Whether the shop was ever given questions, reversed ones too.
+async fn ever_had(conn: &mut PgConnection, business_id: &str) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM kawave_control.ai_allowances WHERE business_id = $1)",
+    )
+    .bind(business_id)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// Every shop's allowances, for the Console's list. Use is counted for those
+/// that run at `now`; the others read 0.
+pub(crate) async fn every_allowance(
+    conn: &mut PgConnection,
+    now: DateTime<Utc>,
+) -> Result<Vec<Allowance>, AppError> {
+    Ok(sqlx::query_as(concat!(
+        allowance_select!("a.cancelled_at IS NULL AND a.starts_at <= $1 AND a.ends_at > $1"),
         " ORDER BY a.starts_at, a.allowance_id"
     ))
+    .bind(now)
     .fetch_all(conn)
     .await?)
 }
@@ -188,8 +231,8 @@ pub(crate) async fn every_allowance(conn: &mut PgConnection) -> Result<Vec<Allow
 pub(crate) enum Next {
     /// Take from this allowance.
     Use(String),
-    NeverHad,
-    Ended {
+    /// Nothing runs now.
+    NoneRuns {
         next_start: Option<DateTime<Utc>>,
     },
     UsedUp {
@@ -205,12 +248,9 @@ fn next_start(all: &[Allowance], now: DateTime<Utc>) -> Option<DateTime<Utc>> {
 }
 
 pub(crate) fn next_question(all: &[Allowance], now: DateTime<Utc>) -> Next {
-    if all.is_empty() {
-        return Next::NeverHad;
-    }
     let mut running: Vec<&Allowance> = all.iter().filter(|one| one.runs_at(now)).collect();
     if running.is_empty() {
-        return Next::Ended {
+        return Next::NoneRuns {
             next_start: next_start(all, now),
         };
     }
@@ -352,27 +392,31 @@ async fn count_between(
     .await?)
 }
 
+/// The moment is a subquery: an index is never compared with a bare
+/// `clock_timestamp()`.
+pub(crate) const ASKED_TODAY: &str = "SELECT count(*) FROM kawave_control.ai_usage
+     WHERE payer = 'kawave'
+       AND taken_at >= (SELECT date_trunc('day', clock_timestamp() AT TIME ZONE $1)
+                               AT TIME ZONE $1)";
+
 /// Questions taken today on Kawave's key by every shop, whatever became of
 /// them.
 pub(crate) async fn asked_today(conn: &mut PgConnection) -> Result<i64, AppError> {
-    Ok(sqlx::query_scalar(
-        "SELECT count(*) FROM kawave_control.ai_usage
-         WHERE payer = 'kawave'
-           AND taken_at >= date_trunc('day', clock_timestamp() AT TIME ZONE $1) AT TIME ZONE $1",
-    )
-    .bind(TOTALS_ZONE)
-    .fetch_one(conn)
-    .await?)
+    Ok(sqlx::query_scalar(ASKED_TODAY)
+        .bind(TOTALS_ZONE)
+        .fetch_one(conn)
+        .await?)
 }
 
 /// Take one question inside the caller's shop transaction, which already
 /// holds the chat row lock and writes the question with it. Runs every
-/// check in the order of the stops; a refusal writes nothing.
+/// check in the order of the stops; a refusal writes nothing. The second
+/// value is one of the server's places, to keep until the answer is over.
 pub(crate) async fn take(
     conn: &mut PgConnection,
     config: &AiConfig,
     asker: Asker<'_>,
-) -> Result<Held, AppError> {
+) -> Result<(Held, OwnedSemaphorePermit), AppError> {
     let refuse = |refusal: Refusal| refusal.error(asker.is_owner, json!({}));
     let Some(business_id) = shop_key(conn).await? else {
         return Err(refuse(Refusal::Off));
@@ -391,12 +435,12 @@ pub(crate) async fn take(
         Payer::Off => return Err(refuse(Refusal::Off)),
         Payer::Kawave => {
             let (access, allowance_id) =
-                take_on_kawave(conn, config, &business_id, &settings, asker).await?;
+                ready_on_kawave(conn, config, &business_id, &settings, asker).await?;
             (access, Some(allowance_id), None)
         }
         Payer::OwnKey => {
             let (access, key_id) =
-                take_on_own_key(conn, config, &business_id, &settings, asker).await?;
+                ready_on_own_key(conn, config, &business_id, &settings, asker).await?;
             (access, None, Some(key_id))
         }
     };
@@ -412,7 +456,7 @@ pub(crate) async fn take(
                   WHERE business_id = $1 AND status = 'held'),
                 (SELECT count(*) FROM kawave_control.ai_usage
                   WHERE business_id = $1 AND person_id = $2
-                    AND taken_at > clock_timestamp() - make_interval(mins => $5))",
+                    AND taken_at > (SELECT clock_timestamp() - make_interval(mins => $5)))",
     )
     .bind(&business_id)
     .bind(asker.user_id)
@@ -426,6 +470,21 @@ pub(crate) async fn take(
     }
     if by_person >= HELD_PER_PERSON || by_shop >= HELD_PER_SHOP || lately >= TAKEN_PER_PERSON {
         return Err(refuse(Refusal::Busy));
+    }
+    let place = config
+        .slots
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| refuse(Refusal::Busy))?;
+    if payer == Payer::Kawave {
+        // From here on every shop's questions wait for this one, until the
+        // caller's transaction ends.
+        sqlx::query("SELECT 1 FROM kawave_control.ai_service FOR UPDATE")
+            .execute(&mut *conn)
+            .await?;
+        if !kawave_is_open(conn).await? {
+            return Err(refuse(Refusal::Paused));
+        }
     }
 
     let id = crate::ids::new_id();
@@ -459,7 +518,17 @@ pub(crate) async fn take(
         }
         _ => AppError::from(error),
     })?;
-    Ok(Held { id, access })
+    Ok((Held { id, access }, place))
+}
+
+/// Not paused, and under the daily ceiling of all shops together. Exact only
+/// while the caller holds the `ai_service` row.
+async fn kawave_is_open(conn: &mut PgConnection) -> Result<bool, AppError> {
+    let (paused, daily): (bool, i32) =
+        sqlx::query_as("SELECT paused, daily_questions FROM kawave_control.ai_service")
+            .fetch_one(&mut *conn)
+            .await?;
+    Ok(!paused && asked_today(conn).await? < i64::from(daily))
 }
 
 async fn check_person_limit(
@@ -480,7 +549,8 @@ async fn check_person_limit(
     Ok(())
 }
 
-async fn take_on_kawave(
+/// Every check that needs no lock shared with other shops.
+async fn ready_on_kawave(
     conn: &mut PgConnection,
     config: &AiConfig,
     business_id: &str,
@@ -491,20 +561,18 @@ async fn take_on_kawave(
     let Some((provider, key)) = config.kawave().filter(|_| super::sells_to(business_id)) else {
         return Err(refuse(Refusal::Paused));
     };
-    let (paused, daily): (bool, i32) =
-        sqlx::query_as("SELECT paused, daily_questions FROM kawave_control.ai_service FOR UPDATE")
-            .fetch_one(&mut *conn)
-            .await?;
-    if paused || asked_today(conn).await? >= i64::from(daily) {
+    if !kawave_is_open(conn).await? {
         return Err(refuse(Refusal::Paused));
     }
     let now = db_now(conn).await?;
-    let all = allowances(conn, business_id).await?;
+    let all = live_allowances(conn, business_id, now).await?;
     let resets = |at: Option<DateTime<Utc>>| json!({ "resets_at": at });
     let allowance_id = match next_question(&all, now) {
         Next::Use(id) => id,
-        Next::NeverHad => return Err(refuse(Refusal::NoPlan)),
-        Next::Ended { next_start } => {
+        Next::NoneRuns { next_start: None } if !ever_had(conn, business_id).await? => {
+            return Err(refuse(Refusal::NoPlan));
+        }
+        Next::NoneRuns { next_start } => {
             return Err(Refusal::PlanEnded.error(asker.is_owner, resets(next_start)));
         }
         Next::UsedUp { next_start } => {
@@ -534,7 +602,7 @@ async fn take_on_kawave(
     ))
 }
 
-async fn take_on_own_key(
+async fn ready_on_own_key(
     conn: &mut PgConnection,
     config: &AiConfig,
     business_id: &str,
@@ -735,7 +803,7 @@ pub(crate) async fn low_for(
         return Ok(None);
     }
     let now = db_now(conn).await?;
-    Ok(low(&allowances(conn, &business_id).await?, now))
+    Ok(low(&live_allowances(conn, &business_id, now).await?, now))
 }
 
 async fn release_held(control: &PgPool, older_than: Duration) -> Result<u64, AppError> {
@@ -810,17 +878,17 @@ mod tests {
     #[test]
     fn next_question_names_why_there_is_none() {
         let now = day(10);
-        assert_eq!(next_question(&[], now), Next::NeverHad);
+        assert_eq!(next_question(&[], now), Next::NoneRuns { next_start: None });
         let ended = allowance("old", "plan", (1, 10), 5, 0);
         assert_eq!(
             next_question(std::slice::from_ref(&ended), now),
-            Next::Ended { next_start: None },
+            Next::NoneRuns { next_start: None },
             "the end itself is over"
         );
         let later = allowance("later", "plan", (12, 20), 5, 0);
         assert_eq!(
             next_question(&[ended, later.clone()], now),
-            Next::Ended {
+            Next::NoneRuns {
                 next_start: Some(day(12))
             }
         );
@@ -835,7 +903,7 @@ mod tests {
         reversed.cancelled_at = Some(day(9));
         assert_eq!(
             next_question(&[reversed], now),
-            Next::Ended { next_start: None }
+            Next::NoneRuns { next_start: None }
         );
     }
 

@@ -8,7 +8,6 @@ use khanect_api::{
 };
 use tokio::net::TcpListener;
 use tokio::sync::watch;
-use tracing_subscriber::EnvFilter;
 
 fn main() {
     if let Err(error) = load_dotenv() {
@@ -21,9 +20,7 @@ fn main() {
 
 #[tokio::main]
 async fn run() {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env())
-        .init();
+    khanect_api::logs::start();
 
     let database = connect_database(env::var("DATABASE_URL").ok().as_deref());
     // Control plane first on a temporary pool (closed before state pools
