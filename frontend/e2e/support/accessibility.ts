@@ -86,6 +86,11 @@ const KNOWN_EXCEPTIONS: ReadonlyArray<KnownException> = [
     where: /data-variant="avatar-trigger"/,
     why: "A person's initials stand in for their photo. The button is named for what it does.",
   },
+  {
+    rule: "aria-hidden-focus",
+    where: /data-base-ui-focus-guard/,
+    why: "Base UI puts these empty spans around an open list to catch Tab and send it back to the message box. They never keep the cursor, so there is nothing to read.",
+  },
 ]
 
 function isKnown(rule: string, text: string): boolean {

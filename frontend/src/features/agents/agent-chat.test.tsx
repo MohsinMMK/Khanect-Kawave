@@ -1,5 +1,9 @@
 import { useState } from "react"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query"
 import {
   createMemoryHistory,
   createRootRoute,
@@ -8,6 +12,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router"
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -15,7 +20,14 @@ import {
   within,
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test"
 
 import type { AuthUser } from "@/lib/types"
 
@@ -23,7 +35,10 @@ import { AgentConversation } from "./agent-chat"
 import type { AgentChatLayout } from "./agent-chat-view"
 import type { Agent, AgentMessage } from "./agents-api"
 
-const REPLY = "The Shop helper isn't connected yet. Your message is saved."
+/** What the server saves, and what the person reads instead. */
+const SAVED_REPLY =
+  "The Shop helper isn't connected yet. Your message is saved."
+const REPLY = "This agent isn't connected yet. Your message is saved."
 
 /** The chat and customer endpoints, kept in memory. */
 const server = vi.hoisted(() => ({
@@ -32,6 +47,10 @@ const server = vi.hoisted(() => ({
   failures: 0,
   /** The message is saved, but the answer gets lost on the way back. */
   losesAnswer: false,
+  /** Every send is refused with this. */
+  refusal: null as { status: number; message: string } | null,
+  /** Reading a chat fails with this status; 0 reads it. */
+  readFails: 0,
   posts: [] as Array<{ path: string; body: Record<string, unknown> }>,
   gets: [] as string[],
   /** A job with only its own page sees no customers. */
@@ -53,7 +72,7 @@ vi.mock("@/lib/http", async (importOriginal) => {
     const id = server.messages.length
     server.messages.push(
       { id: `m${id}`, role: "user", text, created_at: at },
-      { id: `m${id + 1}`, role: "assistant", text: REPLY, created_at: at }
+      { id: `m${id + 1}`, role: "assistant", text: SAVED_REPLY, created_at: at }
     )
   }
   return {
@@ -71,6 +90,12 @@ vi.mock("@/lib/http", async (importOriginal) => {
             (post) => post.body.idempotency_key === body.idempotency_key
           )
           server.posts.push({ path, body })
+          if (server.refusal)
+            throw new actual.ApiRequestError(
+              server.refusal.message,
+              server.refusal.status,
+              "refused"
+            )
           if (server.failures > 0) {
             server.failures -= 1
             if (server.losesAnswer) save(String(body.text))
@@ -78,9 +103,11 @@ vi.mock("@/lib/http", async (importOriginal) => {
           }
           // The same key answers again without saving a second message.
           if (!(again && server.losesAnswer)) save(String(body.text))
-          return { chat: summary(), messages: [...server.messages] }
+          return { chat: summary(), messages: server.messages.slice(-2) }
         }
         server.gets.push(path)
+        if (server.readFails && url.pathname === "/api/agent-chats/chat-1")
+          throw new actual.ApiRequestError("Broken", server.readFails, "broken")
         if (url.pathname === "/api/agent-chats")
           return {
             chats: server.messages.length > 0 ? [summary()] : [],
@@ -148,6 +175,8 @@ beforeEach(() => {
   server.messages = []
   server.failures = 0
   server.losesAnswer = false
+  server.refusal = null
+  server.readFails = 0
   server.posts = []
   server.gets = []
   server.job = undefined
@@ -352,6 +381,132 @@ describe("AgentConversation", () => {
     expect(server.posts[1]!.body.idempotency_key).toMatch(/^agent-message/)
     expect(server.posts[0]!.body.idempotency_key).toMatch(/^agent-chat/)
     expect(box).toBeInTheDocument()
+  })
+
+  it("keeps both messages when the chat cannot be read again", async () => {
+    const user = userEvent.setup()
+    renderChat(null)
+    await user.type(await findBox(), "Hello{Enter}")
+    await screen.findByText(REPLY)
+    server.readFails = 500
+    await user.type(await findBox(), "And who pays late?{Enter}")
+    await waitFor(() => expect(screen.getAllByText(REPLY)).toHaveLength(2))
+    await waitFor(() =>
+      expect(server.gets).toContain("/api/agent-chats/chat-1")
+    )
+    await act(async () => undefined)
+    const log = screen.getByRole("log", { name: "Messages" })
+    expect(within(log).getByText("And who pays late?")).toBeInTheDocument()
+    expect(within(log).getAllByText(REPLY)).toHaveLength(2)
+    expect(screen.queryByText("Not sent")).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it.each([
+    [409, "This agent is switched off.", false],
+    [400, "The message is too long.", false],
+    [429, "Too many requests.", true],
+    [500, "Internal error.", true],
+  ])(
+    "says why a message was refused with %i and offers Retry only when it helps",
+    async (status, message, again) => {
+      server.refusal = { status, message }
+      const user = userEvent.setup()
+      renderChat(null)
+      await user.type(await findBox(), "Hello{Enter}")
+      expect(await screen.findByText("Not sent")).toBeInTheDocument()
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        again
+          ? "Your message was not sent. Try again."
+          : `Your message was not sent. ${message}`
+      )
+      const log = within(screen.getByRole("log", { name: "Messages" }))
+      expect(log.queryAllByRole("button", { name: "Retry" })).toHaveLength(
+        again ? 1 : 0
+      )
+      expect(log.queryAllByText(message)).toHaveLength(again ? 0 : 1)
+      expect(await findBox()).toHaveTextContent("Hello")
+    }
+  )
+
+  it("carries the words of a chat that was cleared into a new one", async () => {
+    const user = userEvent.setup()
+    renderChat(null)
+    await user.type(await findBox(), "Hello{Enter}")
+    await screen.findByText(REPLY)
+    server.refusal = { status: 404, message: "Chat not found." }
+    server.readFails = 404
+    await user.type(await findBox(), "Who pays late?{Enter}")
+    const start = await screen.findByRole("button", {
+      name: "Start a new chat",
+    })
+    // The box went away with the cursor in it.
+    expect(start).toHaveFocus()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This chat is no longer saved."
+    )
+    await user.keyboard("{Enter}")
+    expect(await findBox()).toHaveTextContent(/^Who pays late\?$/)
+    expect(screen.queryByText("Not sent")).toBeNull()
+  })
+
+  it("waits for the internet and says so", async () => {
+    const user = userEvent.setup()
+    renderChat(null)
+    const box = await findBox()
+    onlineManager.setOnline(false)
+    onTestFinished(() => onlineManager.setOnline(true))
+    await user.type(box, "Hello{Enter}")
+    const log = await screen.findByRole("log", { name: "Messages" })
+    expect(
+      await within(log).findByText("No internet. Your message will wait here.")
+    ).toBeInTheDocument()
+    expect(within(log).queryByText("Sending…")).toBeNull()
+    expect(server.posts).toHaveLength(0)
+
+    await act(async () => onlineManager.setOnline(true))
+    await screen.findByText(REPLY)
+    expect(screen.queryByText(/No internet/)).toBeNull()
+    expect(server.posts).toHaveLength(1)
+  })
+
+  it("puts the person's words in the list once, and a failure only in the alert", async () => {
+    const user = userEvent.setup()
+    renderChat(null)
+    await user.type(await findBox(), "Hello{Enter}")
+    await screen.findByText(REPLY)
+    const log = screen.getByRole("log", { name: "Messages" })
+    const added: string[] = []
+    const watch = new MutationObserver((changes) => {
+      for (const { addedNodes } of changes)
+        for (const node of addedNodes) added.push(node.textContent ?? "")
+    })
+    watch.observe(log, { childList: true, subtree: true })
+    onTestFinished(() => watch.disconnect())
+
+    server.failures = 1
+    await user.type(await findBox(), "Who pays late?{Enter}")
+    await screen.findByText("Not sent")
+    expect(log).not.toContainElement(screen.getByRole("alert"))
+    expect(
+      screen.getByText("Not sent").closest('[aria-live="off"]')
+    ).not.toBeNull()
+    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await waitFor(() => expect(within(log).getAllByText(REPLY)).toHaveLength(2))
+    await act(async () => undefined)
+    expect(
+      added.filter((words) => words.includes("Who pays late?"))
+    ).toHaveLength(1)
+  })
+
+  it("adds a suggestion after the words already typed", async () => {
+    const user = userEvent.setup()
+    renderChat(null)
+    await user.type(await findBox(), "First:")
+    await user.click(screen.getByRole("button", { name: "Who owes us money?" }))
+    const box = await findBox()
+    expect(box).toHaveTextContent(/^First: Who owes us money\?$/)
+    await waitFor(() => expect(box).toHaveFocus())
   })
 
   it("says when a chat is gone and starts a new one", async () => {

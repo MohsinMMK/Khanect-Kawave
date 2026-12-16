@@ -806,8 +806,8 @@ export function QuoteEditorPage({
       {create.isPending ? "Saving…" : "Save draft"}
     </Button>
   )
-  // Beside Save draft in the band or on the canvas (never both at once, so
-  // the id stays unique); phones read the note above the form instead.
+  // Beside Save draft on the canvas. Below its width the same words stand
+  // above the form (never both at once, so the id stays unique).
   const saveReasonNote =
     !work && saveReason ? (
       <span id="quote-save-reason" className="text-xs text-muted-foreground">
@@ -849,12 +849,28 @@ export function QuoteEditorPage({
       primaryLabel={work ? (primary?.label ?? "Primary action") : "Save draft"}
     />
   )
+  // Below the canvas width the form keeps Design in this menu, so the band
+  // has room for the title and the one Save button.
+  const designInMenu = isQuote && !paperEditing
   const actionsMenu =
-    work || settingsActions ? (
+    work || settingsActions || designInMenu ? (
       <DocumentActionsMenu
         disabled={busy || duplicate.pending || duplicatePreparing}
         compactOnPhone
         groups={[
+          {
+            id: "design",
+            actions: designInMenu
+              ? [
+                  {
+                    id: "design",
+                    label: "Design",
+                    icon: PaintBoardIcon,
+                    onSelect: () => setDesignOpen(true),
+                  },
+                ]
+              : [],
+          },
           {
             id: "record",
             actions: !work
@@ -906,23 +922,8 @@ export function QuoteEditorPage({
       }
       actions={
         <>
-          {shortcutsHelp}
-          {isQuote ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="header-action"
-              onClick={() => setDesignOpen(true)}
-            >
-              <HugeiconsIcon icon={PaintBoardIcon} aria-hidden="true" />
-              Design
-            </Button>
-          ) : null}
           {actionsMenu}
-          <span className="inline-flex items-center gap-3 max-md:hidden">
-            {saveReasonNote}
-            {primaryButton}
-          </span>
+          <span className="max-md:hidden">{primaryButton}</span>
         </>
       }
     />
@@ -1143,8 +1144,10 @@ export function QuoteEditorPage({
           {primary.label}: {primary.disabledReason}
         </p>
       ) : null}
-      {!work && saveReason ? (
-        <p className="text-sm text-muted-foreground md:hidden">{saveReason}</p>
+      {!work && saveReason && !paperEditing ? (
+        <p id="quote-save-reason" className="text-sm text-muted-foreground">
+          {saveReason}
+        </p>
       ) : null}
       {notice ? (
         <p role="status" className="text-sm">

@@ -3,13 +3,13 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
   type ReactNode,
   type RefObject,
-  type SetStateAction,
 } from "react"
 import {
   ArrowDown01Icon,
@@ -48,8 +48,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useMinWidth } from "@/hooks/use-min-width"
-import type { ComposerValue } from "@/lib/composer-editor"
 import { useT } from "@/lib/i18n/i18n"
+import { toast } from "@/lib/toast"
 
 import { AgentConversation, FavouriteButton } from "./agent-chat"
 import {
@@ -58,18 +58,19 @@ import {
   type AgentChatTarget,
 } from "./agent-chat-provider"
 import { focusBoxEnd } from "./agent-composer-text"
+import { changeDraft, useAgentDraft } from "./agent-drafts"
 import { AgentMark } from "./agent-mark"
-import { agentChatKey, agentsQueryOptions, fetchAgentChat } from "./agents-api"
+import {
+  agentChatKey,
+  agentsQueryOptions,
+  fetchAgentChat,
+  type Agent,
+} from "./agents-api"
 import { listedAgents, usableAgents } from "./agents-model"
 import { useAgentLink } from "./use-agent-move"
-import { useAgentOutbox } from "./use-agent-message"
 import { useAgentsMessages } from "./use-agents-messages"
 
 const TITLE_ID = "agent-chat-panel-title"
-
-/** The words not sent yet, and the visit they were typed in. */
-type Draft = { visit: number; value: ComposerValue }
-const NO_WORDS: ComposerValue = []
 
 /**
  * A finished conversation to look at while no AI is connected. Development
@@ -95,25 +96,9 @@ export function AgentChatPanel({
 }) {
   const wide = useMinWidth(AGENT_PANEL_MIN_WIDTH)
   const ready = useAgentsMessages()
-  const { close, opener, visit } = control
+  const { close, opener } = control
   // Kept here, where the card and the drawer share it: a window that crosses
   // 1024px moves the chat from one to the other.
-  const [draft, setDraft] = useState<Draft>({ visit, value: [] })
-  const changeDraft = useCallback(
-    (next: SetStateAction<ComposerValue>) =>
-      setDraft((current) => {
-        // A send that ends after the person moved on leaves the new words alone.
-        if (current.visit > visit) return current
-        const value = current.visit === visit ? current.value : []
-        return {
-          visit,
-          value: typeof next === "function" ? next(value) : next,
-        }
-      }),
-    [visit]
-  )
-  // Beside the words, so a crossing during a save cannot send them twice.
-  const outbox = useAgentOutbox(visit)
   const focusedVisit = useRef<number | null>(null)
   const closeByHand = useCallback(() => {
     close()
@@ -125,11 +110,6 @@ export function AgentChatPanel({
       target={target}
       wide={wide}
       onClose={closeByHand}
-      draft={{
-        value: draft.visit === visit ? draft.value : NO_WORDS,
-        onChange: changeDraft,
-        outbox,
-      }}
       focusedVisit={focusedVisit}
     />
   ) : (
@@ -163,11 +143,19 @@ export function AgentChatPanel({
 }
 
 /**
- * Focus after Close: the sheet still open beside the agent, else what opened
- * the agent, else the page's Ask button, else the page.
+ * Focus after Close: the sheet still open beside the agent, else the record
+ * open beside the table, else what opened the agent, else the page's Ask
+ * button, else the page.
  */
 function returnFocus(opener: Element | null) {
   if (focusTopSheet()) return
+  const record = document.querySelector<HTMLElement>(
+    '[data-slot="database-peek"]:not([data-closing])'
+  )
+  if (record && !record.contains(opener)) {
+    record.focus({ preventScroll: true })
+    return
+  }
   const target =
     opener instanceof HTMLElement &&
     opener.isConnected &&
@@ -211,22 +199,25 @@ function PanelBody({
   target,
   wide,
   onClose,
-  draft,
   focusedVisit,
 }: {
   control: AgentChatControl
   target: AgentChatTarget
   wide: boolean
   onClose: () => void
-  draft: NonNullable<ComponentProps<typeof AgentConversation>["draft"]>
   /** The visit whose message box already had the cursor. */
   focusedVisit: RefObject<number | null>
 }) {
   const t = useT()
   const agents = useQuery(agentsQueryOptions())
-  const agent = listedAgents(agents.data).find(
+  const listed = listedAgents(agents.data).find(
     (entry) => entry.id === target.agentId
   )
+  // An agent that is gone stays on screen until the panel closes, which needs
+  // its name and where the cursor was.
+  const [known, setKnown] = useState<Agent | null>(null)
+  if (listed && listed !== known) setKnown(listed)
+  const agent = listed ?? (known?.id === target.agentId ? known : null)
   // The same read as the conversation's, for the favourite.
   const chat = useQuery({
     queryKey: agentChatKey(target.chatId ?? ""),
@@ -240,7 +231,11 @@ function PanelBody({
   // Words still typed in the page's box come first, so this runs again with
   // them in the box: all before the next key, which then follows them.
   const { visit, takeWords } = control
-  const { value: words, onChange: changeWords } = draft
+  const {
+    draft,
+    value: words,
+    setValue: changeWords,
+  } = useAgentDraft(target.agentId, target.chatId)
   useLayoutEffect(() => {
     // The last visit's box is already gone from the page.
     if (!box?.isConnected || focusedVisit.current === visit) return
@@ -254,30 +249,47 @@ function PanelBody({
     }
     focusedVisit.current = visit
   }, [box, visit, focusedVisit, takeWords, words, changeWords])
-  // An agent that went to Trash or was switched off closes its chat.
-  const agentGone = agents.isSuccess && (!agent || !agent.enabled)
+  const canManage = agents.data?.can_manage ?? false
+  // An agent that went to Trash or was switched off closes its chat, and a
+  // line says why. Staff are not told which of the two it was.
+  const agentGone = agents.isSuccess && !listed?.enabled
+  const closeGone = useEffectEvent(() => {
+    const name = agent?.name
+    toast.info(
+      !name
+        ? t("agents.gone.unnamed")
+        : listed
+          ? t("agents.gone.switchedOff", { name })
+          : canManage
+            ? t("agents.gone.removed", { name })
+            : t("agents.gone.unavailable", { name }),
+      { id: "agent-gone" }
+    )
+    // Only a cursor that was in here needs a new place.
+    if (!wide || document.activeElement?.closest("[data-docked-agent]"))
+      onClose()
+    else control.close()
+  })
   useEffect(() => {
-    if (agentGone) control.close()
-  }, [agentGone, control])
+    if (agentGone) closeGone()
+  }, [agentGone])
 
   function startNew(agentId: string) {
     const alreadyNew =
-      agentId === target.agentId &&
-      !target.chatId &&
-      !target.example &&
-      !draft.outbox.outgoing
-    if (alreadyNew) focusBoxEnd(box)
-    else control.open({ agentId, chatId: null })
+      agentId === target.agentId && !target.chatId && !target.example
+    if (!alreadyNew) {
+      control.open({ agentId, chatId: null })
+      return
+    }
+    // The message that was not sent goes; its words are still in the box.
+    if (draft.state.outgoing?.state === "failed")
+      changeDraft(draft, { outgoing: null })
+    focusBoxEnd(box)
   }
 
-  const canManage = agents.data?.can_manage ?? false
   // On phones the drawer covers the page a link leads to, so it closes.
   const followLink = useAgentLink(wide ? undefined : control.close)
-  // The words typed here go along to the page's own message box.
-  const openFull = useAgentLink(() => {
-    if (words.length > 0) control.leaveWords({ chatId: target.chatId, words })
-    control.close()
-  })
+  const openFull = useAgentLink(control.close)
   const TitleTag = wide ? "h2" : DrawerTitle
 
   return (
@@ -317,7 +329,10 @@ function PanelBody({
                       closeOnClick
                     >
                       <AgentMark colour={entry.colour} size="xs" />
-                      <span className="truncate" dir="auto">
+                      <span
+                        className="wrap-anywhere whitespace-normal"
+                        dir="auto"
+                      >
                         {entry.name}
                       </span>
                     </DropdownMenuRadioItem>
@@ -422,10 +437,9 @@ function PanelBody({
           agent={agent}
           chatId={target.chatId}
           onChatChange={control.showChat}
-          onChatSaved={(chatId) => control.chatSaved(visit, chatId)}
+          onChatSaved={(chatId) => control.chatSaved(agent.id, chatId)}
           layout="panel"
           inputRef={setBox}
-          draft={draft}
         />
       )}
     </>

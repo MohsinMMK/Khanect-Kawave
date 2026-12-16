@@ -3,11 +3,10 @@ import {
   createContext,
   lazy,
   Suspense,
-  use,
   useCallback,
-  useEffect,
-  useEffectEvent,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
 } from "react"
 
@@ -15,6 +14,8 @@ import { ASIDE_DOCK_MIN_WIDTH } from "@/components/app-frame"
 import { DOCKED_CARD } from "@/components/docked-card"
 import type { ComposerValue } from "@/lib/composer-editor"
 import { cn } from "@/lib/utils"
+
+import type { AgentDrafts } from "./agent-drafts"
 
 /** From this width the chat sits beside the page; below it, a full-screen drawer. */
 export const AGENT_PANEL_MIN_WIDTH = ASIDE_DOCK_MIN_WIDTH
@@ -30,8 +31,6 @@ export type AgentChatTarget = {
 /** Gives up the words typed in a page's message box, and empties it. */
 export type TakeWords = () => ComposerValue
 
-export type LeftWords = { chatId: string | null; words: ComposerValue }
-
 export type AgentChatControl = {
   target: AgentChatTarget | null
   /** What had focus when the agent opened (a button, a message box). */
@@ -46,18 +45,28 @@ export type AgentChatControl = {
    * With `since`, only when nothing was opened, picked or closed since that
    * visit. With `takeWords`, the chat goes on from a page's message box: what
    * is typed there moves along the moment this chat's box takes the cursor.
+   * Says whether the chat opened.
    */
-  open: (target: AgentChatTarget, since?: number, takeWords?: TakeWords) => void
+  open: (
+    target: AgentChatTarget,
+    since?: number,
+    takeWords?: TakeWords
+  ) => boolean
   /** The page's message box this visit goes on from, if any. */
   takeWords: TakeWords | null
   /** The person picked another chat of the open agent, or a new one (null). */
   showChat: (chatId: string | null) => void
-  /** The new chat of this visit is saved: it gets its id and stays as it is. */
-  chatSaved: (visit: number, chatId: string) => void
+  /**
+   * This agent's new chat is saved. While it is the one shown, it gets its id
+   * and stays as it is; says whether it was.
+   */
+  chatSaved: (agentId: string, chatId: string) => boolean
   close: () => void
-  /** Unsent words on their way to the Agents page, for the chat they are for. */
-  leftWords: LeftWords | null
-  leaveWords: (left: LeftWords | null) => void
+  /**
+   * The unsent words and messages of every chat, for this person in this shop;
+   * null outside the shop app. `agent-drafts.ts` reads and writes them.
+   */
+  drafts: AgentDrafts | null
 }
 
 const NO_PANEL: AgentChatControl = {
@@ -65,12 +74,11 @@ const NO_PANEL: AgentChatControl = {
   opener: null,
   visit: 0,
   takeWords: null,
-  open: () => undefined,
+  open: () => false,
   showChat: () => undefined,
-  chatSaved: () => undefined,
+  chatSaved: () => false,
   close: () => undefined,
-  leftWords: null,
-  leaveWords: () => undefined,
+  drafts: null,
 }
 
 /**
@@ -88,7 +96,8 @@ export const AskAgentProvider = createContext<string | null>(null)
 /**
  * The state of the chat beside the page. It lives in the app shell, so the
  * chat stays open while staff move between pages; switching shop or signing
- * in as someone else (`scope`) closes it, as does `disabled`.
+ * in as someone else (`scope`) closes it and forgets every unsent word;
+ * `disabled` closes it.
  */
 export function useAgentChatController(
   scope: string,
@@ -100,37 +109,46 @@ export function useAgentChatController(
     opener: Element | null
     visit: number
     takeWords: TakeWords | null
-  }>({ scope, target: null, opener: null, visit: 0, takeWords: null })
-  const [leftWords, leaveWords] = useState<LeftWords | null>(null)
+    drafts: AgentDrafts
+  }>(() => ({
+    scope,
+    target: null,
+    opener: null,
+    visit: 0,
+    takeWords: null,
+    drafts: new Map(),
+  }))
   if (state.scope !== scope) {
-    leaveWords(null)
     setState({
       scope,
       target: null,
       opener: null,
       visit: state.visit + 1,
       takeWords: null,
+      drafts: new Map(),
     })
   }
   const target = disabled || state.scope !== scope ? null : state.target
+  // What is shown now, for a message that finishes saving much later.
+  const shown = useRef({ target, visit: state.visit })
+  useLayoutEffect(() => {
+    shown.current = { target, visit: state.visit }
+  })
   const open = useCallback(
     (next: AgentChatTarget, since?: number, takeWords?: TakeWords) => {
+      if (since !== undefined && shown.current.visit !== since) return false
       const focused = document.activeElement
-      setState((current) =>
-        since !== undefined && current.visit !== since
-          ? current
-          : {
-              scope,
-              target: next,
-              // Another chat in the open agent keeps the first way back.
-              opener:
-                current.scope === scope && current.target
-                  ? current.opener
-                  : focused,
-              visit: current.visit + 1,
-              takeWords: takeWords ?? null,
-            }
-      )
+      setState((current) => ({
+        ...current,
+        scope,
+        target: next,
+        // Another chat in the open agent keeps the first way back.
+        opener:
+          current.scope === scope && current.target ? current.opener : focused,
+        visit: current.visit + 1,
+        takeWords: takeWords ?? null,
+      }))
+      return true
     },
     [scope]
   )
@@ -144,15 +162,12 @@ export function useAgentChatController(
       })),
     []
   )
-  const chatSaved = useCallback(
-    (visit: number, chatId: string) =>
-      setState((current) =>
-        current.visit === visit && current.target?.chatId === null
-          ? { ...current, target: { ...current.target, chatId } }
-          : current
-      ),
-    []
-  )
+  const chatSaved = useCallback((agentId: string, chatId: string) => {
+    const now = shown.current.target
+    if (now?.agentId !== agentId || now.chatId || now.example) return false
+    setState((current) => ({ ...current, target: { agentId, chatId } }))
+    return true
+  }, [])
   const close = useCallback(
     () =>
       setState((current) => ({
@@ -173,8 +188,7 @@ export function useAgentChatController(
       showChat,
       chatSaved,
       close,
-      leftWords,
-      leaveWords,
+      drafts: state.drafts,
     }),
     [
       target,
@@ -185,28 +199,9 @@ export function useAgentChatController(
       showChat,
       chatSaved,
       close,
-      leftWords,
+      state.drafts,
     ]
   )
-}
-
-/**
- * Puts the words left by Open full width in this page's message box, after
- * any already there. Only the chat they were typed for takes them.
- */
-export function useLeftWords(
-  chatId: string | null,
-  add: (words: ComposerValue) => void,
-  active = true
-) {
-  const { leftWords, leaveWords } = use(AgentChatProvider)
-  const mine = active && leftWords?.chatId === chatId ? leftWords : null
-  const addWords = useEffectEvent(add)
-  useEffect(() => {
-    if (!mine) return
-    addWords(mine.words)
-    leaveWords(null)
-  }, [mine, leaveWords])
 }
 
 const AgentChatPanel = lazy(() =>

@@ -58,6 +58,11 @@ export function withoutSent(value: ComposerValue, sent: string): ComposerValue {
   return cut(value, 0, end + after.length - after.trimStart().length)
 }
 
+/** How long a text is as the server counts it: an emoji is one character. */
+export function messageLength(text: string): number {
+  return Array.from(text).length
+}
+
 /**
  * Keeps the box within `limit` characters: what was just typed or pasted is
  * shortened, and the words already there stay.
@@ -69,22 +74,41 @@ export function limitValue(
 ): ComposerValue {
   const text = getComposerText(next)
   if (text.length <= limit) return next
-  const before = getComposerText(previous)
+  // Whole characters, so a cut never leaves half an emoji behind.
+  const after = Array.from(text)
+  if (after.length <= limit) return next
+  const before = Array.from(getComposerText(previous))
   let prefix = 0
   while (
     prefix < before.length &&
-    prefix < text.length &&
-    before[prefix] === text[prefix]
+    prefix < after.length &&
+    before[prefix] === after[prefix]
   )
     prefix += 1
   let suffix = 0
   while (
     suffix < before.length - prefix &&
-    suffix < text.length - prefix &&
-    before[before.length - 1 - suffix] === text[text.length - 1 - suffix]
+    suffix < after.length - prefix &&
+    before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
   )
     suffix += 1
-  const end = text.length - suffix
-  const shorter = cut(next, Math.max(0, end - (text.length - limit)), end)
-  return getComposerText(shorter).length <= limit ? shorter : previous
+  const end = after.length - suffix
+  const start = Math.max(0, end - (after.length - limit))
+  // `cut` counts as strings do, where an emoji is two.
+  const place = (characters: number) =>
+    after.slice(0, characters).join("").length
+  const shorter = cut(next, place(start), place(end))
+  return messageLength(getComposerText(shorter)) <= limit ? shorter : previous
+}
+
+/** Words put after the ones already in the box, one space apart. */
+export function joinWords(
+  value: ComposerValue,
+  added: ComposerValue
+): ComposerValue {
+  const text = getComposerText(value)
+  if (!text.trim()) return added
+  if (!getComposerText(added).trim()) return value
+  const space: ComposerValue = /\s$/u.test(text) ? [] : composerValue(" ")
+  return limitValue(value, [...value, ...space, ...added])
 }

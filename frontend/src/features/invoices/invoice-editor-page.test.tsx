@@ -806,6 +806,30 @@ describe("InvoiceEditorPage", () => {
     await waitFor(() => expect(autosaveStatus()).toBe("saved"))
   })
 
+  it("offers the shortcuts help only where the header has room for it", async () => {
+    const help = () =>
+      screen.queryByRole("button", { name: "Keyboard shortcuts" })
+    vi.stubGlobal("innerWidth", 1279)
+    // The wide layout's resizable panes measure themselves.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    stubApi(() => undefined)
+    renderInvoices("/invoices/new")
+    expect(await screen.findByRole("banner")).toBeInTheDocument()
+    expect(help()).toBeNull()
+    act(() => {
+      vi.stubGlobal("innerWidth", 1280)
+      window.dispatchEvent(new Event("resize"))
+    })
+    expect(help()).toBeInTheDocument()
+  })
+
   it("shows a closed draft with a link to its invoice, also when a save finds it closed", async () => {
     stubApi((call) =>
       call.url.includes("/api/invoice-drafts/draft-1")

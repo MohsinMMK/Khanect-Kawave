@@ -470,11 +470,12 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
   },
   "toast.tsx": {
     missing: [
+      "Toasts: data-[position*=right]:end-(--toast-inset)",
       "Toasts: data-[position*=top]:top-(--toast-inset)",
       "upsertReplayClassName (part removed)",
     ],
     reason:
-      "no replaying shake or pulse when a toast updates (DESIGN.md Motion); the top edge reads --toast-top so toasts start below an open sheet's header",
+      "no replaying shake or pulse when a toast updates (DESIGN.md Motion); the top edge reads --toast-top so toasts start below an open sheet's header, and the end edge reads --app-aside-space so they stay on the page beside a docked agent",
   },
   "toggle-group.tsx": {
     missing: ["ToggleGroup: gap-0.5"],

@@ -140,6 +140,8 @@ export function AgentSettingsSheet({
         dirty={dirty}
         pending={pending}
         size="lg"
+        // Cancel already closes it.
+        showMobileClose={false}
         form={{
           id: `${id}-form`,
           noValidate: true,

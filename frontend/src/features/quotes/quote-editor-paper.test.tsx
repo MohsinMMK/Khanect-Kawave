@@ -225,6 +225,18 @@ describe("QuoteEditorPage on the paper", () => {
     expect(screen.queryByText("Latest changes not saved")).toBeNull()
   })
 
+  it("says why Save draft waits once, above the form, where the band is short of room", async () => {
+    stubWindowWidth(1024)
+    stubDraftServer(draftQuote(), storesLook)
+    renderQuotes("/quotes/new")
+    const header = await screen.findByRole("banner")
+    const save = within(header).getByRole("button", { name: "Save draft" })
+    const notes = screen.getAllByText("Add an item to save the draft.")
+    expect(notes).toHaveLength(1)
+    expect(header).not.toContainElement(notes[0] ?? null)
+    expect(save).toHaveAccessibleDescription("Add an item to save the draft.")
+  })
+
   it("opens Design in a sheet on narrow windows and keeps the form", async () => {
     stubWindowWidth(390)
     stubDraftServer(draftQuote({ title: "Event tablets" }), storesLook)
@@ -232,7 +244,12 @@ describe("QuoteEditorPage on the paper", () => {
     renderQuotes("/quotes/work-1")
     expect(await screen.findByLabelText("Title")).toHaveValue("Event tablets")
     expect(screen.queryByRole("complementary", { name: "Design" })).toBeNull()
-    await user.click(screen.getByRole("button", { name: "Design" }))
+    // The band keeps room for the title and Save: Design is in Actions.
+    expect(
+      screen.queryByRole("button", { name: "Keyboard shortcuts" })
+    ).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Actions" }))
+    await user.click(await screen.findByRole("menuitem", { name: "Design" }))
     const sheet = await screen.findByRole("dialog", { name: "Design" })
     expect(
       within(sheet).getByRole("radio", { name: "Ledger" })

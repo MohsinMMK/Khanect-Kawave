@@ -109,7 +109,7 @@ export function TillPage({
     labels.find(([value]) => value === search.tab)?.[0] ?? "sales"
 
   const tabs: ReactNode = (
-    <TabsList variant={phone ? "scroll" : "toolbar"} aria-label="Till views">
+    <TabsList variant="scroll" aria-label="Till views">
       {labels.map(([value, label]) => (
         <TabsTrigger key={value} value={value}>
           {label}

@@ -198,7 +198,7 @@ export function AgentAnswer({
       <span className="sr-only">{agent.name}</span>
       <AgentMessageParts parts={body} mentions={mentions} {...handlers} />
       {actions || sentAt ? (
-        <ChatMessageFooter>
+        <ChatMessageFooter className="px-0">
           {actions}
           {sentAt ? <MessageTime at={sentAt} /> : null}
         </ChatMessageFooter>

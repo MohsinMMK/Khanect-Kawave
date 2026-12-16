@@ -200,7 +200,23 @@ export type AgentPartHandlers = {
   onOpenPage?: () => void
 }
 
-/** A saved message is one text part: its text, as it was written. */
-export function messageParts(message: AgentMessage): readonly AgentPart[] {
-  return [{ type: "text", text: message.text }]
+/**
+ * What the server saves as the agent's side until an AI is connected
+ * (`ASSISTANT_REPLY`, `backend/src/domain/agents.rs`): always English, and it
+ * names an agent the shop may not have.
+ */
+const SAVED_FIXED_REPLY =
+  "The Shop helper isn't connected yet. Your message is saved."
+
+/**
+ * A saved message is one text part: its text, as it was written. Only the
+ * server's fixed reply is shown in the person's language instead.
+ */
+export function messageParts(
+  message: AgentMessage,
+  fixedReply: string
+): readonly AgentPart[] {
+  const isFixedReply =
+    message.role === "assistant" && message.text === SAVED_FIXED_REPLY
+  return [{ type: "text", text: isFixedReply ? fixedReply : message.text }]
 }

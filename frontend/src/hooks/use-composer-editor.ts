@@ -1,4 +1,9 @@
-/** The editing behaviour of coss UI's Composer (`@coss/composer`), unchanged. */
+/**
+ * The editing behaviour of coss UI's Composer (`@coss/composer`), with two
+ * changes: a value set from outside during a composition is merged with the
+ * composed words when it ends, instead of replacing them; and `desktop` leaves
+ * Enter to the new line only where the main pointer is a finger.
+ */
 /* oxlint-disable react/refs, react/set-state-in-effect, react-hooks/exhaustive-deps -- vendored coss editor: it keeps the latest handlers in refs and checks the DOM after every commit on purpose. */
 import { Autocomplete as AutocompletePrimitive } from "@base-ui/react/autocomplete"
 import type { ComponentProps, FormEvent, KeyboardEvent, RefObject } from "react"
@@ -35,6 +40,7 @@ import {
   restoreSelection,
   writeValue,
 } from "@/lib/composer-document"
+import { mergeComposition } from "@/lib/composer-merge"
 import { continuesPastQuery } from "@/lib/composer-query"
 
 type ComposerChangeDetails = {
@@ -277,6 +283,10 @@ export function useComposerEditor({
     }
   })
 
+  /** A value as the box holds it: a textarea has only its text. */
+  const asShown = (shown: ComposerValue): ComposerValue =>
+    isTextarea ? [{ type: "text", text: getComposerText(shown) }] : shown
+
   const updateQuery = (): void => {
     const input = inputRef.current
     const next =
@@ -481,7 +491,7 @@ export function useComposerEditor({
       !event.shiftKey &&
       (submitOnEnter === "always" ||
         (submitOnEnter === "desktop" &&
-          window.matchMedia("(pointer: fine)").matches))
+          !window.matchMedia("(pointer: coarse)").matches))
     ) {
       event.preventDefault()
       submit()
@@ -563,7 +573,30 @@ export function useComposerEditor({
         queueMicrotask(() => {
           ignoreCompositionInput.current = false
         })
-        if (equalValue(compositionValue.current, value)) publish()
+        const input = inputRef.current
+        if (input && !equalValue(compositionValue.current, value)) {
+          // The owner changed the value meanwhile, such as taking out words
+          // that were sent: what was composed goes into the new value.
+          const merged = mergeComposition(
+            asShown(compositionValue.current),
+            readValue(input),
+            asShown(value)
+          )
+          history.current = {
+            current: { value: asShown(value), selection: null },
+            past: [],
+            future: [],
+            inputType: "",
+            timestamp: 0,
+          }
+          writeValue(input, merged.value)
+          if (document.activeElement === input)
+            restoreSelection(input, {
+              anchor: merged.caret,
+              focus: merged.caret,
+            })
+        }
+        publish()
         forceReconcile((revision) => revision + 1)
       },
       onCopy: (event) => {

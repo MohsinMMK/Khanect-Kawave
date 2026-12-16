@@ -79,6 +79,18 @@ import { useT } from "@/lib/i18n/i18n"
 const WORKSPACE_TOOLBAR_ONE_LINE_MIN_WIDTH = 704
 /** From this header width the Filters label and the full search hint fit. */
 const WORKSPACE_TOOLBAR_ROOMY_MIN_WIDTH = 880
+/**
+ * Below this a title band (an agent beside the page) borrows two phone
+ * habits: the primary action's short label, and `metaOnPhone` on its own line.
+ */
+const WORKSPACE_TOOLBAR_ROOMY_BAND_MIN_WIDTH = 640
+/**
+ * Below this (a small tablet, its sidebar open) the fullest bands cannot hold
+ * their buttons and Ask on one line, so the band may grow a second one.
+ */
+const WORKSPACE_TOOLBAR_BAND_MIN_WIDTH = 540
+const SMALL_TABLET_BAND_CLASS =
+  "md:has-data-[slot=ask-agent-button]:h-auto md:has-data-[slot=ask-agent-button]:min-h-(--header-band) md:has-data-[slot=ask-agent-button]:flex-wrap md:has-data-[slot=ask-agent-button]:justify-start md:has-data-[slot=ask-agent-button]:gap-y-1.5 md:has-data-[slot=ask-agent-button]:py-1.5"
 
 type WorkspaceToolbarSearch = {
   value: string
@@ -203,7 +215,10 @@ export type WorkspaceToolbarProps = Omit<
    * status). The compact layout drops them unless `metaOnPhone` is set.
    */
   meta?: ReactNode
-  /** Keep `meta` on its own line under the compact header (a status, autosave). */
+  /**
+   * Keep `meta` (a status, autosave) on its own line under the compact header,
+   * and under a title band too narrow to hold it beside the title.
+   */
   metaOnPhone?: boolean
   /**
    * The page's view switch: a `TabsList variant="toolbar"` inside the page's
@@ -248,6 +263,8 @@ export type WorkspaceToolbarProps = Omit<
   onMorePrefetch?: () => void
   /** The page's one direct primary action. */
   primaryAction?: WorkspaceToolbarPrimaryAction | null
+  /** `false` drops the Ask button on phones, for a page that offers Ask in More (Sell). */
+  askOnPhone?: boolean
 }
 
 /**
@@ -527,6 +544,7 @@ export function WorkspaceToolbar({
   moreLabel,
   onMorePrefetch,
   primaryAction,
+  askOnPhone = true,
   className,
   ...headerProps
 }: WorkspaceToolbarProps) {
@@ -553,6 +571,8 @@ export function WorkspaceToolbar({
   }
   const tabsRow = viewRow && Boolean(view) && !phone
   const band = tabsRow || (titleBand && !phone)
+  const narrowBand =
+    band && width !== null && width < WORKSPACE_TOOLBAR_ROOMY_BAND_MIN_WIDTH
   // The band's own search field; a phone (no band) takes it as its search.
   const bandField = band && !tabsRow ? bandSearch : undefined
   const search = searchProp ?? (bandField ? undefined : bandSearch)
@@ -628,7 +648,10 @@ export function WorkspaceToolbar({
       {...titleProps}
       className={cn(
         oneLine || band
-          ? cn(titleProps?.compact ? "min-w-0" : "shrink-0 whitespace-nowrap")
+          ? titleProps?.compact
+            ? // The band holds one line, so a long title there truncates.
+              cn("min-w-0", band && "md:text-nowrap md:whitespace-nowrap")
+            : "shrink-0 whitespace-nowrap"
           : titleProps?.wrapOnPhone
             ? "min-w-0 flex-1"
             : moreBesideTitle
@@ -669,6 +692,17 @@ export function WorkspaceToolbar({
       className="size-4 shrink-0 text-muted-foreground max-md:hidden"
     />
   ) : null
+
+  const metaBelow = metaOnPhone && (!band || narrowBand)
+  const metaLine =
+    meta && metaBelow ? (
+      <div
+        data-slot="workspace-toolbar-meta"
+        className="mb-2 flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground"
+      >
+        {meta}
+      </div>
+    ) : null
 
   const viewNode = view ? (
     <div
@@ -802,10 +836,13 @@ export function WorkspaceToolbar({
 
   const primaryLabels = primaryAction ? (
     <>
-      <span className="md:hidden" aria-hidden="true">
+      <span className={narrowBand ? undefined : "md:hidden"} aria-hidden="true">
         {primaryAction.shortLabel ?? primaryAction.label}
       </span>
-      <span className="hidden md:inline" aria-hidden="true">
+      <span
+        className={narrowBand ? "hidden" : "hidden md:inline"}
+        aria-hidden="true"
+      >
         {primaryAction.label}
       </span>
     </>
@@ -913,17 +950,29 @@ export function WorkspaceToolbar({
             ref={setHeader}
             band
             data-layout={tabsRow ? "view-row" : "title-band"}
-            className={className}
+            className={cn(
+              width !== null &&
+                width < WORKSPACE_TOOLBAR_BAND_MIN_WIDTH &&
+                SMALL_TABLET_BAND_CLASS,
+              className
+            )}
             {...headerProps}
           >
             {leading}
             {headingNode}
-            {meta ? (
+            {meta && !metaBelow ? (
               <div className="flex min-w-0 shrink items-center gap-2 text-sm text-muted-foreground empty:hidden">
                 {meta}
               </div>
             ) : null}
-            <div className="flex flex-1 items-center justify-end gap-2">
+            <div
+              className={cn(
+                "flex flex-1 items-center justify-end gap-2",
+                // Only a switch that scrolls (the Till's) gives way to the
+                // title; one with icons drops its names instead.
+                narrowBand && "has-data-[variant=scroll]:min-w-0"
+              )}
+            >
               {bandField ? <BandSearch search={bandField} /> : null}
               {tabsRow ? null : (
                 <>
@@ -935,6 +984,7 @@ export function WorkspaceToolbar({
               <AskAgentButton />
             </div>
           </WorkspaceHeader>
+          {metaLine}
           {tabsRow ? (
             <div
               ref={setViewRowElement}
@@ -1100,19 +1150,12 @@ export function WorkspaceToolbar({
                   {viewRow ? null : actions}
                   {trailingMore}
                   {primaryNode}
-                  <AskAgentButton />
+                  {phone && !askOnPhone ? null : <AskAgentButton />}
                 </div>
               </>
             )}
           </WorkspaceHeader>
-          {meta && metaOnPhone ? (
-            <div
-              data-slot="workspace-toolbar-meta"
-              className="mb-2 flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground"
-            >
-              {meta}
-            </div>
-          ) : null}
+          {metaLine}
           {viewNode || filtersNode || (viewRow && actions) ? (
             <div
               // The phone view row drops its labels the same way.

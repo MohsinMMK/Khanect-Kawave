@@ -1,4 +1,4 @@
-import { use, useRef, useState, type SetStateAction } from "react"
+import { use, useEffect, useRef, useState } from "react"
 import {
   Add01Icon,
   PencilEdit02Icon,
@@ -10,6 +10,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
+import { cn } from "cn"
 
 import { ErrorAlert } from "@/components/query-state"
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert"
@@ -24,9 +25,10 @@ import { jobOf } from "@/lib/jobs"
 import { useT } from "@/lib/i18n/i18n"
 
 import { AgentConversation, FavouriteButton } from "./agent-chat"
-import { AgentChatProvider, useLeftWords } from "./agent-chat-provider"
+import { AgentChatProvider } from "./agent-chat-provider"
 import { AgentComposer } from "./agent-composer"
-import { composerValue } from "./agent-composer-text"
+import { composerValue, focusBoxEnd, joinWords } from "./agent-composer-text"
+import { carryWords, draftOf, moveDraft } from "./agent-drafts"
 import { AgentMark } from "./agent-mark"
 import { PART_ICONS } from "./agent-part-icons"
 import { AgentSettingsSheet } from "./agent-settings-sheet"
@@ -46,7 +48,7 @@ import { FALLBACK_AGENT_COLOUR, pickAgent, usableAgents } from "./agents-model"
 import { CreateAgentDialog } from "./create-agent-dialog"
 import { useAgentComposerTriggers } from "./use-agent-composer-triggers"
 import { useAgentGreeting } from "./use-agent-greeting"
-import { useAgentMessage } from "./use-agent-message"
+import { useAgentMessage, useNotSentWords } from "./use-agent-message"
 
 type OpenTarget = { agent?: string; chat?: string; replace?: boolean }
 
@@ -88,38 +90,36 @@ export function AgentsPage({
   const title = agent ? (
     <span className="flex min-w-0 items-center gap-2">
       {chatId ? (
-        <Link
-          to="/agents"
-          search={{ agent: agent.id }}
-          className="shrink-0 font-normal text-muted-foreground hover:text-foreground"
-        >
-          {t("agents.title")}
-        </Link>
-      ) : (
-        <span className="shrink-0 font-normal text-muted-foreground">
-          {t("agents.title")}
-        </span>
-      )}
-      <span aria-hidden="true" className="text-muted-foreground">
-        /
-      </span>
-      {chatId ? (
         <>
-          <span className="shrink-0 font-normal text-muted-foreground max-sm:hidden">
+          <Link
+            to="/agents"
+            search={{ agent: agent.id }}
+            className="shrink-0 font-normal text-muted-foreground hover:text-foreground max-sm:hidden"
+          >
+            {t("agents.title")}
+          </Link>
+          <CrumbSlash className="max-sm:hidden" />
+          <span
+            dir="auto"
+            className="shrink-0 font-normal text-muted-foreground max-xl:hidden"
+          >
             {agent.name}
           </span>
-          <span
-            aria-hidden="true"
-            className="text-muted-foreground max-sm:hidden"
-          >
-            /
+          <CrumbSlash className="max-xl:hidden" />
+          <span dir="auto" className="truncate">
+            {chatTitle}
           </span>
-          <span className="truncate">{chatTitle}</span>
         </>
       ) : (
-        <span className="truncate">
-          {t("agents.ask", { name: agent.name })}
-        </span>
+        <>
+          <span className="shrink-0 font-normal text-muted-foreground">
+            {t("agents.title")}
+          </span>
+          <CrumbSlash />
+          <span dir="auto" className="truncate">
+            {t("agents.ask", { name: agent.name })}
+          </span>
+        </>
       )}
     </span>
   ) : (
@@ -274,7 +274,7 @@ export function AgentsPage({
               }
             />
           ) : (
-            <AskAgent agent={agent} />
+            <AskAgent agent={agent} agents={list} />
           )}
         </>
       )}
@@ -295,6 +295,14 @@ export function AgentsPage({
         </>
       ) : null}
     </section>
+  )
+}
+
+function CrumbSlash({ className }: { className?: string }) {
+  return (
+    <span aria-hidden="true" className={cn("text-muted-foreground", className)}>
+      /
+    </span>
   )
 }
 
@@ -334,45 +342,59 @@ function AgentTabs({
  * Ask: the agent's greeting, the message box and a few examples. Sending
  * starts a chat that opens beside the page.
  */
-function AskAgent({ agent }: { agent: Agent }) {
+function AskAgent({
+  agent,
+  agents,
+}: {
+  agent: Agent
+  agents: readonly Agent[]
+}) {
   const t = useT()
   const panel = use(AgentChatProvider)
   const greeting = useAgentGreeting()
-  const [value, setValue] = useState<ComposerValue>([])
-  // Beside the state, so the chat that opens takes the words of this moment.
-  const typed = useRef(value)
-  function changeValue(next: SetStateAction<ComposerValue>) {
-    typed.current = typeof next === "function" ? next(typed.current) : next
-    setValue(typed.current)
-  }
-  useLeftWords(null, (words) =>
-    changeValue((current) => [...current, ...words])
-  )
+  const suggestions = useAgentComposerTriggers()
+  const notSentWords = useNotSentWords()
+  const { send, drafts, draft, value, setValue, outgoing, pending, waiting } =
+    useAgentMessage({
+      agentId: agent.id,
+      chatId: null,
+      // A chat opened beside the page meanwhile is not taken away. The chat
+      // belongs to the agent it was sent to, whichever tab was picked since.
+      onSaved: ({ agentId, chatId, visit }) => {
+        const here = agentId === agent.id
+        const opened = panel.open(
+          { agentId, chatId },
+          visit,
+          here ? takeWords : undefined
+        )
+        // Words typed since go with the chat; from this page's own box they
+        // are handed over above, the moment the chat's box takes the cursor.
+        if (opened ? !here : panel.chatSaved(agentId, chatId))
+          moveDraft(drafts, agentId, chatId)
+      },
+    })
   function takeWords(): ComposerValue {
     // Leaving the box first ends a word a phone's keyboard still composes.
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur()
-    const words = typed.current
-    changeValue([])
+    const words = draft.state.value
+    setValue([])
     return words
   }
-  const suggestions = useAgentComposerTriggers()
-  const sent = useRef({ visit: panel.visit, agentId: agent.id })
-  const { send, outgoing, pending } = useAgentMessage({
-    agentId: agent.id,
-    chatId: null,
-    // A chat opened beside the page meanwhile is not taken away. The chat
-    // belongs to the agent it was sent to, whichever tab was picked since;
-    // words typed under another tab stay here.
-    onSaved: (chatId) => {
-      const { visit, agentId } = sent.current
-      panel.open(
-        { agentId, chatId },
-        visit,
-        agentId === agent.id ? takeWords : undefined
-      )
-    },
-  })
+  const box = useRef<HTMLElement>(null)
+  function fill(text: string) {
+    setValue((current) => joinWords(current, composerValue(text)))
+    // After the words are in the box: the cursor goes to their end.
+    requestAnimationFrame(() => focusBoxEnd(box.current))
+  }
+  // Switched off or removed meanwhile: its words go to the agent shown now.
+  const shown = useRef(agent.id)
+  useEffect(() => {
+    const before = shown.current
+    shown.current = agent.id
+    if (before !== agent.id && !agents.some(({ id }) => id === before))
+      carryWords(draftOf(drafts, before, null), draftOf(drafts, agent.id, null))
+  }, [agent.id, agents, drafts])
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6">
@@ -384,25 +406,29 @@ function AskAgent({ agent }: { agent: Agent }) {
         {agent.job ? (
           <p className="max-w-md text-sm text-muted-foreground">{agent.job}</p>
         ) : null}
-        <p className="max-w-md text-xs text-muted-foreground">
+        <p className="max-w-md text-xs text-balance text-muted-foreground">
           {t("agents.notConnected")}
         </p>
         <AgentComposer
           agentName={agent.name}
           value={value}
-          onValueChange={changeValue}
-          onSend={(text) => {
-            sent.current = { visit: panel.visit, agentId: agent.id }
-            return send(text)
-          }}
+          onValueChange={setValue}
+          onSend={send}
           pending={pending}
           shortcut
+          inputRef={box}
           {...suggestions}
         />
         {outgoing?.state === "failed" ? (
           <Alert variant="destructive" className="text-start">
-            <AlertDescription>{t("agents.chat.sendFailed")}</AlertDescription>
+            <AlertDescription>
+              <span dir="auto">{notSentWords(outgoing.error)}</span>
+            </AlertDescription>
           </Alert>
+        ) : waiting ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t("agents.chat.waiting")}
+          </p>
         ) : null}
         <ul
           aria-label={t("agents.examples")}
@@ -415,7 +441,7 @@ function AskAgent({ agent }: { agent: Agent }) {
                 variant="outline"
                 size="sm"
                 className="max-sm:w-full"
-                onClick={() => changeValue(composerValue(t(example.text)))}
+                onClick={() => fill(t(example.text))}
               >
                 <HugeiconsIcon
                   icon={PART_ICONS[example.icon]}
@@ -518,7 +544,10 @@ function PreviousChats() {
                   colour={colourOf(chat.agent_id) ?? FALLBACK_AGENT_COLOUR}
                   size="xs"
                 />
-                <span className="line-clamp-2 text-sm font-normal">
+                <span
+                  dir="auto"
+                  className="line-clamp-2 text-sm font-normal wrap-anywhere"
+                >
                   {chat.title}
                 </span>
               </Button>

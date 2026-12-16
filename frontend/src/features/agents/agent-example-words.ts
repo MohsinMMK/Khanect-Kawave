@@ -228,7 +228,7 @@ const ar: Record<keyof typeof en, string> = {
   beforeQuestions: "قبل أن أكتبها، لدي سؤالان سريعان.",
   toneTitle: "كيف تريد أسلوب التذكيرات؟",
   toneText: "يمكنك تعديل كل تذكير قبل إرساله.",
-  toneFriendly: "ودّي",
+  toneFriendly: "ودود",
   toneFriendlyText: "تذكير لطيف يبدأ بالشكر.",
   toneFirm: "حازم",
   toneFirmText: "قصير ويطلب موعدًا للدفع.",
@@ -238,7 +238,7 @@ const ar: Record<keyof typeof en, string> = {
   whenAll: "كل المتأخرات",
   whenOldest: "الفاتورة الأقدم فقط",
   typeAnswer: "أو اكتب إجابتك…",
-  answered: "ودّي من فضلك.",
+  answered: "ودود من فضلك.",
   skipped: "اختر أنت.",
 
   ready: "التذكيرات الثلاثة جاهزة. افتح أي واحد لقراءته أو تعديله.",
@@ -279,7 +279,7 @@ const ar: Record<keyof typeof en, string> = {
   doReport: "تقرير المبيعات",
   areaSales: "المبيعات",
   areaDashboard: "لوحة المعلومات",
-  askOwes: "من عليه مال لنا؟",
+  askOwes: "من يدين لنا بالمال؟",
   askReorder: "ماذا أعيد طلبه؟",
   askSold: "ما الأكثر مبيعًا هذا الأسبوع؟",
 

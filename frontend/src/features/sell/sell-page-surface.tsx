@@ -102,6 +102,8 @@ export function SellPageSurface({
         // header, so it stays off here.
         className={onItems ? "md:relative md:top-auto!" : undefined}
         moreLabel="More sale actions"
+        // On phones Ask is a row in More, so the title can be read.
+        askOnPhone={false}
       />
       <div
         data-slot="sell-page-body"

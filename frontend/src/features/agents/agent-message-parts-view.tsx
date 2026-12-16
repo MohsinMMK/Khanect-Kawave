@@ -255,8 +255,10 @@ function DetailTable({ label, table }: { label: string; table: AgentTable }) {
                 key={column}
                 variant="records"
                 numeric={index === last && index > 0}
+                className="whitespace-normal"
               >
-                {column}
+                {/* Its own line height, for a heading on two lines. */}
+                <span className="text-sm">{column}</span>
               </TableHead>
             ))}
           </TableRow>
@@ -268,7 +270,8 @@ function DetailTable({ label, table }: { label: string; table: AgentTable }) {
                 <TableCell
                   key={column}
                   variant={index === last && index > 0 ? "numeric" : "default"}
-                  wrap={index === 0}
+                  // An amount may break after its currency, never out of sight.
+                  wrap
                 >
                   <span className="text-foreground">{row[index]}</span>
                 </TableCell>
@@ -389,17 +392,22 @@ function RecordRow({
           <PartIcon name={record.icon} />
         </ItemMedia>
       ) : null}
-      <ItemContent className="min-w-0">
-        <ItemTitle>{record.title}</ItemTitle>
-        {record.description ? (
-          <ItemDescription>{record.description}</ItemDescription>
+      {/* The amount goes under the words only when both do not fit. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+        <ItemContent className="min-w-40">
+          <ItemTitle>{record.title}</ItemTitle>
+          {record.description ? (
+            <ItemDescription variant="multiline">
+              {record.description}
+            </ItemDescription>
+          ) : null}
+        </ItemContent>
+        {record.amount ? (
+          <span className="shrink-0 font-medium tabular-nums">
+            {record.amount}
+          </span>
         ) : null}
-      </ItemContent>
-      {record.amount ? (
-        <span className="shrink-0 font-medium tabular-nums">
-          {record.amount}
-        </span>
-      ) : null}
+      </div>
       {opens ? (
         <HugeiconsIcon
           icon={ArrowRight01Icon}
@@ -522,13 +530,7 @@ function QuestionPart({
                 ) : null}
               </QuestionnaireChoice>
             ))}
-            {question.ownAnswer ? (
-              <QuestionnaireInput
-                aria-label={t("agents.part.ownAnswer")}
-                placeholder={t("agents.part.ownAnswerHint")}
-                dir="auto"
-              />
-            ) : null}
+            {question.ownAnswer ? <OwnAnswerInput /> : null}
           </QuestionnaireChoices>
           <QuestionnaireError>
             {t("agents.part.answerNeeded")}
@@ -546,6 +548,24 @@ function QuestionPart({
         <QuestionnaireSubmit>{t("agents.part.answer")}</QuestionnaireSubmit>
       </QuestionnaireActions>
     </Questionnaire>
+  )
+}
+
+/**
+ * An answer in the person's own words. While it is empty it follows the page,
+ * so the hint starts on the right side in Arabic; typed words then set their
+ * own direction.
+ */
+function OwnAnswerInput() {
+  const t = useT()
+  const [hasText, setHasText] = useState(false)
+  return (
+    <QuestionnaireInput
+      aria-label={t("agents.part.ownAnswer")}
+      placeholder={t("agents.part.ownAnswerHint")}
+      dir={hasText ? "auto" : undefined}
+      onChange={(event) => setHasText(event.target.value !== "")}
+    />
   )
 }
 
@@ -810,11 +830,11 @@ export function AgentSuggestionList({
             type="button"
             variant={tone}
             size="lg"
-            className="w-full"
+            className="h-auto min-h-10 w-full whitespace-normal md:min-h-9"
             onClick={() => onSuggestion(suggestion)}
           >
             {suggestion.icon ? <PartIcon name={suggestion.icon} /> : null}
-            <span className="min-w-0 flex-1 truncate text-start">
+            <span className="min-w-0 flex-1 py-2 text-start text-pretty">
               {suggestion.text}
             </span>
             <HugeiconsIcon

@@ -15,6 +15,8 @@ import { ArrowRight01Icon } from "@hugeicons/core-free-icons"
  * From shadcn's Trace: the steps an agent took, each one quiet line that may
  * open. Changed: the app's motion tokens, a chevron that turns the right way
  * in Arabic, 36px triggers on phones, a quiet focus ring, and `TraceLink`.
+ * Results and waiting steps keep the full muted colour: faded, as the official
+ * part draws them, they fall below the 4.5:1 that small text needs.
  */
 function Trace({ className, ...props }: React.ComponentProps<"div">) {
   return (
@@ -41,7 +43,7 @@ function TraceLine({
       data-slot="trace-line"
       data-status={status}
       className={cn(
-        "flex w-fit max-w-full min-w-0 items-center gap-2 text-sm text-muted-foreground transition-colors in-[a,button]:cursor-pointer in-[a:hover,button:hover]:text-foreground data-[status=error]:text-destructive-foreground data-[status=error]:in-[a:hover,button:hover]:text-destructive-foreground data-[status=pending]:opacity-60 data-[status=running]:*:data-[slot=trace-title]:shimmer",
+        "flex w-fit max-w-full min-w-0 items-center gap-2 text-sm text-muted-foreground transition-colors in-[a,button]:cursor-pointer in-[a:hover,button:hover]:text-foreground data-[status=error]:text-destructive-foreground data-[status=error]:in-[a:hover,button:hover]:text-destructive-foreground data-[status=running]:*:data-[slot=trace-title]:shimmer",
         className
       )}
       {...props}
@@ -102,10 +104,7 @@ function TraceDescription({
   return (
     <span
       data-slot="trace-description"
-      className={cn(
-        "shrink-0 text-muted-foreground/70 tabular-nums",
-        className
-      )}
+      className={cn("shrink-0 text-muted-foreground tabular-nums", className)}
       {...props}
     />
   )

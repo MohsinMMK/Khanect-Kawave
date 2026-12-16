@@ -189,22 +189,23 @@ export async function startAgentChat(
 }
 
 /**
- * Adds a message to a chat. The answer's shape is open in the contract, so
- * the chat is read again afterwards rather than trusted. Pass the same `key`
- * to try the same message again.
+ * Adds a message to a chat; the answer holds the two new messages. Pass the
+ * same `key` to try the same message again.
  */
 export async function sendAgentMessage(
   chatId: string,
   text: string,
   key: string = newIdempotencyKey("agent-message")
-): Promise<void> {
-  await apiRequest(
+): Promise<AgentMessage[]> {
+  const answer = await apiRequest<{ messages?: AgentMessage[] }>(
     "POST",
     `/api/agent-chats/${encodeURIComponent(chatId)}/messages`,
     {
       body: { text, idempotency_key: key },
     }
   )
+  // Saved either way: the reload that follows shows what is missing here.
+  return answer.messages ?? []
 }
 
 /** Turns a chat's favourite mark on or off. */

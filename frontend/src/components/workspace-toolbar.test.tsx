@@ -14,6 +14,7 @@ import { Invoice01Icon } from "@hugeicons/core-free-icons"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { AskAgentProvider } from "@/features/agents/agent-chat-provider"
 import {
   WorkspaceToolbar,
   type WorkspaceToolbarProps,
@@ -552,5 +553,72 @@ describe("WorkspaceToolbar", () => {
     const phoneHeader = screen.getByRole("banner")
     expect(phoneHeader).toHaveAttribute("data-layout", "compact")
     expect(phoneHeader).toHaveClass("border-b")
+  })
+
+  it("keeps a narrow title band on one line: a short primary label, and a kept status under it", () => {
+    stubHeaderWidth(496)
+    const band = (
+      <WorkspaceToolbar
+        titleBand
+        title="New quote"
+        titleProps={{ compact: true }}
+        meta={<span>Draft incomplete</span>}
+        metaOnPhone
+        primaryAction={{
+          label: "Save quote",
+          shortLabel: "Save",
+          onClick: onPrimary,
+        }}
+      />
+    )
+    const { unmount } = render(band)
+    const header = screen.getByRole("banner")
+    expect(header).toHaveAttribute("data-layout", "title-band")
+    expect(header).toHaveClass("md:flex-nowrap")
+    expect(within(header).queryByText("Draft incomplete")).toBeNull()
+    expect(screen.getByText("Draft incomplete")).toBeInTheDocument()
+    expect(within(header).getByText("Save quote")).toHaveClass("hidden")
+    expect(within(header).getByText("Save quote")).not.toHaveClass("md:inline")
+    // The spoken name stays whole.
+    expect(
+      within(header).getByRole("button", { name: "Save quote" })
+    ).toBeInTheDocument()
+    unmount()
+
+    stubHeaderWidth(952)
+    render(band)
+    const wide = screen.getByRole("banner")
+    expect(within(wide).getByText("Draft incomplete")).toBeInTheDocument()
+    expect(within(wide).getByText("Save quote")).toHaveClass("md:inline")
+  })
+
+  it("lets a small tablet's band take a second line, so Ask never leaves the page", () => {
+    const grows = "md:has-data-[slot=ask-agent-button]:flex-wrap"
+    stubHeaderWidth(481)
+    const { unmount } = render(<WorkspaceToolbar titleBand title="Money" />)
+    expect(screen.getByRole("banner")).toHaveClass(grows)
+    unmount()
+    stubHeaderWidth(561)
+    render(<WorkspaceToolbar titleBand title="Money" />)
+    expect(screen.getByRole("banner")).not.toHaveClass(grows)
+  })
+
+  it("leaves the Ask button out on phones when the page offers Ask in More", () => {
+    const page = (askOnPhone: boolean) => (
+      <AskAgentProvider value="helper">
+        <WorkspaceToolbar titleBand title="New sale" askOnPhone={askOnPhone} />
+      </AskAgentProvider>
+    )
+    const ask = () => document.querySelector('[data-slot="ask-agent-button"]')
+    const desktop = render(page(false))
+    expect(ask()).not.toBeNull()
+    desktop.unmount()
+
+    vi.stubGlobal("innerWidth", 390)
+    const phone = render(page(true))
+    expect(ask()).not.toBeNull()
+    phone.unmount()
+    render(page(false))
+    expect(ask()).toBeNull()
   })
 })

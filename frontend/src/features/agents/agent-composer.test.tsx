@@ -8,13 +8,21 @@ import {
   within,
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test"
 
 import type { ComposerTrigger, ComposerValue } from "@/lib/composer-editor"
 
 import { AgentComposer } from "./agent-composer"
 import {
   composerValue,
+  joinWords,
   limitValue,
   MAX_MESSAGE_LENGTH,
   messageText,
@@ -215,6 +223,85 @@ describe("AgentComposer", () => {
     const long = composerValue("a".repeat(MAX_MESSAGE_LENGTH + 50))
     const kept = limitValue(composerValue(""), long)
     expect(messageText(kept).length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH)
+  })
+
+  it("counts an emoji as one character, as the server does", () => {
+    const before = composerValue("a".repeat(MAX_MESSAGE_LENGTH - 1))
+    const last = [...before, ...composerValue("😀")]
+    expect(messageText(limitValue(before, last))).toBe(messageText(last))
+    const past = [...last, ...composerValue("😀")]
+    expect(messageText(limitValue(last, past))).toBe(messageText(last))
+    // Typed in the middle, the new one goes and the words after it stay.
+    const middle = composerValue(`😀b${"a".repeat(MAX_MESSAGE_LENGTH - 1)}`)
+    const full = composerValue(`😀${"a".repeat(MAX_MESSAGE_LENGTH - 1)}`)
+    expect(messageText(limitValue(full, middle))).toBe(messageText(full))
+  })
+
+  it("puts a question after the words already typed, one space apart", () => {
+    const question = composerValue("Who owes us?")
+    expect(messageText(joinWords([], question))).toBe("Who owes us?")
+    expect(messageText(joinWords(composerValue("Hi"), question))).toBe(
+      "Hi Who owes us?"
+    )
+    expect(messageText(joinWords(composerValue("Hi "), question))).toBe(
+      "Hi Who owes us?"
+    )
+    const sara = {
+      type: "mention",
+      id: "1",
+      label: "Sara",
+      trigger: "@",
+    } as const
+    expect(joinWords([sara], question)[0]).toEqual(sara)
+  })
+
+  it("leaves Enter to a new line on a touch screen", async () => {
+    const media = vi.spyOn(window, "matchMedia").mockImplementation(
+      (query) =>
+        ({
+          matches: query === "(pointer: coarse)",
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList
+    )
+    onTestFinished(() => media.mockRestore())
+    const user = userEvent.setup()
+    const onSend = vi.fn().mockResolvedValue(undefined)
+    render(<AgentComposer agentName="Shop helper" onSend={onSend} />)
+    await user.type(box(), "Hello")
+    // Not prevented: the browser adds the line itself.
+    expect(fireEvent.keyDown(box(), { key: "Enter" })).toBe(true)
+    expect(onSend).not.toHaveBeenCalled()
+    await user.click(screen.getByRole("button", { name: "Send" }))
+    expect(onSend).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps a word composed while the sent ones leave the box", async () => {
+    const user = userEvent.setup()
+    let saved = () => {}
+    const onSend = vi.fn(
+      () => new Promise<void>((resolve) => (saved = () => resolve()))
+    )
+    render(<AgentComposer agentName="Shop helper" onSend={onSend} />)
+    await user.type(box(), "Hello{Enter}")
+    fireEvent.compositionStart(box())
+    box().firstChild!.textContent = "Helloمرحبا"
+    await act(async () => saved())
+    expect(box()).toHaveTextContent("Helloمرحبا")
+    fireEvent.compositionEnd(box())
+    await waitFor(() => expect(box()).toHaveTextContent(/^مرحبا$/))
+    // The box and the message it would send agree.
+    await user.click(screen.getByRole("button", { name: "Send" }))
+    expect(onSend).toHaveBeenLastCalledWith("مرحبا", expect.anything())
+  })
+
+  it("follows the page's direction until there are words", async () => {
+    const user = userEvent.setup()
+    render(<AgentComposer agentName="Shop helper" onSend={vi.fn()} />)
+    expect(box()).not.toHaveAttribute("dir")
+    await user.type(box(), "Hi")
+    expect(box()).toHaveAttribute("dir", "auto")
   })
 
   it("shows only the controls it was given a handler for", () => {

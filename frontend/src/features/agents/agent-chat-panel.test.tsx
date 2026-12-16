@@ -34,11 +34,13 @@ import { FormSheet } from "@/components/form-sheet"
 import { ThemeProvider } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { DatabasePeekPanel } from "@/components/ui/database"
 import { useSidebar } from "@/components/ui/sidebar"
 import {
   APPEARANCE_STORAGE_KEY,
   DEFAULT_APPEARANCE_PREFERENCES,
 } from "@/lib/appearance"
+import { keys } from "@/lib/query-keys"
 
 import {
   AgentChatAside,
@@ -218,7 +220,8 @@ function renderFrame(path = "/") {
     defaultOptions: { queries: { retry: false } },
   })
   function Shell() {
-    const control = useAgentChatController("shop-1:1", false)
+    const [shop, setShop] = useState(1)
+    const control = useAgentChatController(`shop-${shop}:1`, false)
     return (
       <AgentChatProvider value={control}>
         <AskAgentProvider value={control.target ? null : "helper"}>
@@ -236,6 +239,9 @@ function renderFrame(path = "/") {
               }
             >
               Open saved chat
+            </button>
+            <button type="button" onClick={() => setShop(shop + 1)}>
+              Change shop
             </button>
             <Outlet />
           </AppFrame>
@@ -287,7 +293,12 @@ function renderFrame(path = "/") {
     history: createMemoryHistory({ initialEntries: [path] }),
   })
   render(<RouterProvider router={router} />)
-  return { router }
+  return {
+    router,
+    /** The server's list of agents is read again. */
+    readAgents: () =>
+      act(() => queryClient.invalidateQueries({ queryKey: keys.agents })),
+  }
 }
 
 type User = ReturnType<typeof userEvent.setup>
@@ -302,6 +313,14 @@ async function ask(user: User) {
   )
   await waitFor(() => expect(box).toHaveFocus())
   return box
+}
+
+/** Closes the agent and waits until the cursor is back in the page. */
+async function close(user: User) {
+  await user.click(screen.getByRole("button", { name: "Close chat" }))
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Ask" })).toHaveFocus()
+  )
 }
 
 const dockedCard = () =>
@@ -549,7 +568,7 @@ describe("a side sheet beside the docked agent", () => {
     )
   })
 
-  it("clears a message that was not sent for New chat", async () => {
+  it("clears a message that was not sent for New chat and keeps its words", async () => {
     const user = userEvent.setup()
     server.failSave = true
     renderFrame()
@@ -558,7 +577,9 @@ describe("a side sheet beside the docked agent", () => {
     expect(await card.findByText("Not sent")).toBeInTheDocument()
     await user.click(card.getByRole("button", { name: "New chat" }))
     await waitFor(() => expect(card.queryByText("Not sent")).toBeNull())
-    expect(card.getByRole("textbox", { name: /Message/ })).toHaveTextContent("")
+    expect(card.getByRole("textbox", { name: /Message/ })).toHaveTextContent(
+      /^Hello$/
+    )
   })
 
   it("stays for a later move to the same page that the agent did not start", async () => {
@@ -790,22 +811,182 @@ describe("saving the first message of a new chat", () => {
     expect(within(dockedCard()!).queryByRole("log")).toBeNull()
   })
 
-  it("does not come back into a panel closed and opened again", async () => {
+  it("goes on in a panel closed and opened again meanwhile", async () => {
+    const user = userEvent.setup()
+    renderFrame()
+    const typed = await send(user)
+    await user.type(typed, " And who pays late?")
+    await close(user)
+    const box = await ask(user)
+    // Still on its way, so it cannot be sent a second time.
+    expect(within(dockedCard()!).getByRole("log")).toHaveTextContent("Sending")
+    await user.keyboard("{Enter}")
+    expect(server.sent).toBe(1)
+    await finishSave()
+    expect(
+      await within(dockedCard()!).findByRole("button", { name: /favourite/i })
+    ).toBeInTheDocument()
+    expect(box).toHaveTextContent(/^And who pays late\?$/)
+    expect(box).toHaveFocus()
+  })
+
+  it("stays closed once the person closed it", async () => {
     const user = userEvent.setup()
     renderFrame()
     await send(user)
     await user.click(screen.getByRole("button", { name: "Close chat" }))
+    await finishSave()
+    await act(frame)
+    expect(dockedCard()).toBeNull()
+    const box = await ask(user)
+    expect(within(dockedCard()!).queryByRole("log")).toBeNull()
+    expect(box).toBeEmptyDOMElement()
+  })
+})
+
+describe("words that were not sent", () => {
+  const messageBox = () =>
+    within(dockedCard()!).getByRole("textbox", { name: /Message/ })
+  const pick = async (user: User, from: string, to: string) => {
+    await user.click(screen.getByRole("button", { name: from }))
+    await user.click(await screen.findByRole("menuitemradio", { name: to }))
+    await screen.findByRole("textbox", { name: `Message ${to}` })
+  }
+
+  it("are back after Close", async () => {
+    const user = userEvent.setup()
+    renderFrame()
+    await user.type(await ask(user), "Who owes us?")
+    await close(user)
+    expect(await ask(user)).toHaveTextContent(/^Who owes us\?$/)
+  })
+
+  it("stay with their agent and their chat", async () => {
+    const user = userEvent.setup()
+    renderFrame()
+    await user.type(await ask(user), "For the helper")
+    await pick(user, "Shop helper", "Stock watcher")
+    expect(messageBox()).toBeEmptyDOMElement()
+    await user.type(messageBox(), "For stock")
+    await pick(user, "Stock watcher", "Shop helper")
+    expect(messageBox()).toHaveTextContent(/^For the helper$/)
+
+    await user.click(screen.getByRole("button", { name: "Open saved chat" }))
+    await within(dockedCard()!).findByRole("log")
+    expect(messageBox()).toBeEmptyDOMElement()
+    await user.type(messageBox(), "For the saved chat")
+    await user.click(screen.getByRole("button", { name: "New chat" }))
+    await waitFor(() =>
+      expect(messageBox()).toHaveTextContent(/^For the helper$/)
+    )
+    await user.click(screen.getByRole("button", { name: "Open saved chat" }))
+    await waitFor(() =>
+      expect(messageBox()).toHaveTextContent(/^For the saved chat$/)
+    )
+  })
+
+  it("are back with the message that failed", async () => {
+    const user = userEvent.setup()
+    server.failSave = true
+    renderFrame()
+    await user.type(await ask(user), "Hello{Enter}")
+    await screen.findByText("Not sent")
+    await close(user)
+    expect(await ask(user)).toHaveTextContent(/^Hello$/)
+    expect(screen.getByText("Not sent")).toBeInTheDocument()
+  })
+
+  it("are forgotten when the shop or the person changes", async () => {
+    const user = userEvent.setup()
+    renderFrame()
+    await user.type(await ask(user), "Who owes us?")
+    await user.click(screen.getByRole("button", { name: "Change shop" }))
+    expect(dockedCard()).toBeNull()
+    expect(await ask(user)).toBeEmptyDOMElement()
+  })
+})
+
+describe("an agent that is gone while its chat is open", () => {
+  const switchOff = () => {
+    server.agents = server.agents.map((entry) =>
+      entry.id === "helper" ? { ...entry, enabled: false } : entry
+    )
+  }
+
+  it("says so and gives the cursor back to the Ask button", async () => {
+    const user = userEvent.setup()
+    const { readAgents } = renderFrame()
+    await ask(user)
+    switchOff()
+    await readAgents()
+    await waitFor(() => expect(dockedCard()).toBeNull())
+    expect(toast.info).toHaveBeenCalledExactlyOnceWith(
+      "Shop helper was switched off.",
+      expect.anything()
+    )
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Ask" })).toHaveFocus()
     )
-    await ask(user)
-    await finishSave()
-    await act(frame)
-    expect(within(dockedCard()!).queryByRole("log")).toBeNull()
-    expect(
-      within(dockedCard()!).queryByRole("button", { name: /favourite/i })
-    ).toBeNull()
   })
+
+  it("gives the cursor to the sheet open beside it", async () => {
+    const user = userEvent.setup()
+    const { readAgents } = renderFrame()
+    const box = await ask(user)
+    await user.click(screen.getByRole("button", { name: "Add location" }))
+    const sheet = await screen.findByRole("dialog", { name: "New location" })
+    await act(frame)
+    await user.click(box)
+    server.agents = server.agents.filter(({ id }) => id !== "helper")
+    await readAgents()
+    await waitFor(() => expect(dockedCard()).toBeNull())
+    expect(toast.info).toHaveBeenCalledWith(
+      "Shop helper was removed.",
+      expect.anything()
+    )
+    await waitFor(() =>
+      expect(sheet.contains(document.activeElement)).toBe(true)
+    )
+  })
+
+  it("leaves the cursor in the page where the person types", async () => {
+    const user = userEvent.setup()
+    server.canManage = false
+    const { readAgents } = renderFrame()
+    await ask(user)
+    await user.click(screen.getByRole("button", { name: "Add location" }))
+    const field = await screen.findByLabelText("Location name")
+    await user.type(field, "Pearl")
+    server.agents = server.agents.filter(({ id }) => id !== "helper")
+    await readAgents()
+    await waitFor(() => expect(dockedCard()).toBeNull())
+    await act(frame)
+    expect(field).toHaveFocus()
+    expect(toast.info).toHaveBeenCalledWith(
+      "Shop helper is no longer available.",
+      expect.anything()
+    )
+  })
+})
+
+it("gives the cursor to a record open beside the table when it closes", async () => {
+  const user = userEvent.setup()
+  renderFrame()
+  await ask(user)
+  const peek = render(<DatabasePeekPanel aria-label="Adil Mirza" />)
+  await user.click(screen.getByRole("button", { name: "Close chat" }))
+  await waitFor(() =>
+    expect(
+      screen.getByRole("complementary", { name: "Adil Mirza" })
+    ).toHaveFocus()
+  )
+  // One on its way out is no place for the cursor.
+  await ask(user)
+  peek.rerender(<DatabasePeekPanel aria-label="Adil Mirza" closing />)
+  await user.click(screen.getByRole("button", { name: "Close chat" }))
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Ask" })).toHaveFocus()
+  )
 })
 
 /** Lets a test resize the window; the app hears it as a browser would tell. */

@@ -210,7 +210,10 @@ export default function AgentExampleChat({
           </AgentChatBody>
         ) : (
           <AgentChatLog layout="panel" scroll={scroll}>
-            <ChatDatePill>{t("agents.history.today")}</ChatDatePill>
+            {/* A normal line of the chat: a pinned one covers the words. */}
+            <ChatDatePill className="static">
+              {t("agents.history.today")}
+            </ChatDatePill>
             {chat.turns.map((turn) => (
               <Turn
                 key={`${example.round}-${turn.id}`}
@@ -244,7 +247,7 @@ function ExampleBar({
       <Badge variant="secondary" size="lg">
         {words.badge}
       </Badge>
-      <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+      <p className="min-w-0 flex-1 text-xs text-pretty text-muted-foreground">
         {words.note}
       </p>
       <DropdownMenu>

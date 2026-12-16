@@ -113,7 +113,8 @@ function Toasts({
           "data-[position*=bottom]:bottom-(--toast-inset)",
           // Horizontal positioning
           "data-[position*=left]:start-(--toast-inset)",
-          "data-[position*=right]:end-(--toast-inset)",
+          // Clear of an agent docked beside the page: its own header is there.
+          "data-[position*=right]:end-[calc(var(--toast-inset)+var(--app-aside-space,0px))]",
           "data-[position*=center]:start-1/2 data-[position*=center]:-translate-x-1/2 rtl:data-[position*=center]:translate-x-1/2"
         )}
         data-position={position}

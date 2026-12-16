@@ -1,117 +1,190 @@
-import { useCallback, useState } from "react"
+import { use, useCallback, useSyncExternalStore } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 
+import { ApiRequestError, isNotFound, serverRefusalReason } from "@/lib/http"
+import { useT } from "@/lib/i18n/i18n"
+import { keys } from "@/lib/query-keys"
 import { useBusinessMutation } from "@/lib/use-business-mutation"
 
+import { AgentChatProvider } from "./agent-chat-provider"
+import { withoutSent } from "./agent-composer-text"
+import { changeDraft, useAgentDraft, type AgentDraft } from "./agent-drafts"
 import {
   agentChatKey,
   agentChatsKey,
-  messageKeys,
   sendAgentMessage,
   startAgentChat,
+  type AgentChatDetail,
+  type AgentMessage,
 } from "./agents-api"
 
-/** The message on its way: shown until the saved chat comes back. */
-export type OutgoingMessage = { text: string; state: "sending" | "failed" }
-
-/** A visit's message on its way, and the keys that save it only once. */
-export type AgentOutbox = {
-  outgoing: OutgoingMessage | null
-  setOutgoing: (outgoing: OutgoingMessage | null) => void
-  // A new chat turns into a saved one in place, so both kinds of key are kept.
-  startKeys: ReturnType<typeof messageKeys>
-  addKeys: ReturnType<typeof messageKeys>
-  /** Set at once: a second Enter can arrive before the next render. */
-  busy: { current: boolean }
+/** A message and where it was sent from, whatever is on screen by the end. */
+type Sending = {
+  draft: AgentDraft
+  agentId: string
+  chatId: string | null
+  text: string
+  key: string
+  /** The shell's `visit` at that moment. */
+  visit: number
 }
 
-const newOutbox = (visit: number) => ({
-  visit,
-  outgoing: null as OutgoingMessage | null,
-  startKeys: messageKeys("agent-chat"),
-  addKeys: messageKeys("agent-message"),
-  busy: { current: false },
-})
+export type SavedMessage = Pick<Sending, "agentId" | "visit"> & {
+  chatId: string
+  /** The message started this chat. */
+  started: boolean
+}
 
-/**
- * Keeps the outbox of one visit. Held above the conversation, so a window that
- * crosses 1024px while a message is being saved cannot send it twice; another
- * visit starts with an empty one, and what ends later leaves that one alone.
- */
-export function useAgentOutbox(visit = 0): AgentOutbox {
-  const [kept, setKept] = useState(() => newOutbox(visit))
-  const outbox = kept.visit === visit ? kept : newOutbox(visit)
-  if (outbox !== kept) setKept(outbox)
-  const setOutgoing = useCallback(
-    (outgoing: OutgoingMessage | null) =>
-      setKept((current) =>
-        current.visit === visit ? { ...current, outgoing } : current
-      ),
-    [visit]
+/** Whether the same message may go through when it is tried again. */
+export function canTryAgain(error: unknown): boolean {
+  return (
+    !(error instanceof ApiRequestError) ||
+    error.status === 0 ||
+    error.status === 429 ||
+    error.status >= 500
   )
-  return { ...outbox, setOutgoing }
+}
+
+/** Says that a message was not sent: the server's reason, or to try again. */
+export function useNotSentWords(): (error: unknown) => string {
+  const t = useT()
+  return (error) => {
+    if (canTryAgain(error)) return t("agents.chat.sendFailed")
+    const reason = serverRefusalReason(error)
+    const refused = t("agents.chat.sendRefused")
+    return reason ? `${refused} ${reason}` : refused
+  }
 }
 
 /**
  * Sends a person's message: the first one starts a chat, the next ones join
- * it. One message at a time. A message that failed keeps its key, so trying
- * the same words again can never save them twice, even when only the answer
- * got lost; other words are a new message.
+ * it. One message at a time in a chat. A message that failed keeps its key,
+ * so trying the same words again can never save them twice, even when only
+ * the answer got lost; other words are a new message.
  */
 export function useAgentMessage({
   agentId,
   chatId,
-  outbox,
   onSaved,
 }: {
   agentId: string
   chatId: string | null
-  /** Kept by a parent that outlives this chat's place; else its own. */
-  outbox?: AgentOutbox
-  /** The message is saved, in this chat. */
-  onSaved: (chatId: string) => void
+  /** The message is saved. Runs even after the person moved on. */
+  onSaved: (saved: SavedMessage) => void
 }) {
   const queryClient = useQueryClient()
-  const own = useAgentOutbox()
-  const { startKeys, addKeys, busy, outgoing, setOutgoing } = outbox ?? own
+  const { visit } = use(AgentChatProvider)
+  const { drafts, draft, outgoing, rows, value, setValue } = useAgentDraft(
+    agentId,
+    chatId
+  )
   const { mutateAsync } = useBusinessMutation({
-    mutationFn: async (text: string) => {
-      if (!chatId) {
-        const key = startKeys.keyFor(`${agentId}\n${text}`)
-        const started = await startAgentChat(agentId, text, key)
-        queryClient.setQueryData(agentChatKey(started.chat.id), started)
-        return started.chat.id
+    mutationFn: async ({ agentId, chatId, text, key }: Sending) =>
+      chatId
+        ? { chatId, messages: await sendAgentMessage(chatId, text, key) }
+        : startAgentChat(agentId, text, key),
+    onSuccess: (saved, { draft, agentId, chatId, text, visit }) => {
+      draft.startKeys.sent()
+      draft.addKeys.sent()
+      const savedId = "chat" in saved ? saved.chat.id : saved.chatId
+      // What the server saved is shown at once. The message is saved, so a
+      // reload that fails after this is not a failed send.
+      if ("chat" in saved)
+        queryClient.setQueryData(agentChatKey(savedId), saved)
+      else {
+        queryClient.setQueryData<AgentChatDetail>(
+          agentChatKey(savedId),
+          (current) => current && withMessages(current, saved.messages)
+        )
+        void queryClient.invalidateQueries({ queryKey: agentChatKey(savedId) })
       }
-      const key = addKeys.keyFor(`${chatId}\n${text}`)
-      await sendAgentMessage(chatId, text, key)
-      await queryClient.refetchQueries({ queryKey: agentChatKey(chatId) })
-      return chatId
-    },
-    onSuccess: (savedChatId) => {
-      startKeys.sent()
-      addKeys.sent()
       void queryClient.invalidateQueries({
         queryKey: agentChatsKey(),
         predicate: (query) => query.queryKey.includes("list"),
       })
-      setOutgoing(null)
-      onSaved(savedChatId)
+      const { outgoing, rows, value } = draft.state
+      const message = saved.messages.find(({ role }) => role === "user")
+      // All at once: the sent words leave the box as their row is saved, and
+      // what was typed after them stays, ready to move to another box.
+      changeDraft(draft, {
+        value: withoutSent(value, text),
+        outgoing: null,
+        rows:
+          message && outgoing ? { ...rows, [message.id]: outgoing.id } : rows,
+      })
+      onSaved({
+        agentId,
+        chatId: savedId,
+        started: chatId === null,
+        visit,
+      })
     },
   })
 
-  async function send(text: string): Promise<void> {
-    if (busy.current) throw new Error("A message is already on its way")
-    busy.current = true
-    setOutgoing({ text, state: "sending" })
+  async function send(text: string): Promise<"cleared"> {
+    if (draft.busy) throw new Error("A message is already on its way")
+    draft.busy = true
+    const key = (chatId ? draft.addKeys : draft.startKeys).keyFor(text)
+    // The key names the row too: the same words tried again stay in place.
+    changeDraft(draft, { outgoing: { id: key, text, state: "sending" } })
     try {
-      await mutateAsync(text)
+      await mutateAsync({ draft, agentId, chatId, text, key, visit })
+      return "cleared"
     } catch (error) {
-      setOutgoing({ text, state: "failed" })
+      changeDraft(draft, {
+        outgoing: { id: key, text, state: "failed", error },
+      })
+      // What was refused is out of date on this screen: read it again.
+      if (chatId && isNotFound(error))
+        void queryClient.invalidateQueries({ queryKey: agentChatKey(chatId) })
+      else if (!canTryAgain(error))
+        void queryClient.invalidateQueries({
+          queryKey: keys.agents,
+          exact: true,
+        })
       throw error
     } finally {
-      busy.current = false
+      draft.busy = false
     }
   }
 
-  return { send, outgoing, pending: outgoing?.state === "sending" }
+  // Read from the mutations themselves: the message may have been sent before
+  // this chat was closed and opened again.
+  const mutations = queryClient.getMutationCache()
+  const waiting = useSyncExternalStore(
+    useCallback((onChange) => mutations.subscribe(onChange), [mutations]),
+    () =>
+      mutations
+        .getAll()
+        .some(
+          ({ state }) =>
+            state.isPaused &&
+            (state.variables as Partial<Sending> | undefined)?.draft === draft
+        )
+  )
+
+  return {
+    send,
+    drafts,
+    draft,
+    value,
+    setValue,
+    outgoing,
+    rows,
+    pending: outgoing?.state === "sending",
+    /** There is no internet, so the message goes once it is back. */
+    waiting,
+  }
+}
+
+/** The chat with these messages at its end, each one once. */
+function withMessages(
+  chat: AgentChatDetail,
+  added: readonly AgentMessage[]
+): AgentChatDetail {
+  const known = new Set(chat.messages.map(({ id }) => id))
+  return {
+    ...chat,
+    messages: [...chat.messages, ...added.filter(({ id }) => !known.has(id))],
+  }
 }

@@ -66,6 +66,7 @@ import { useT, type MessageKey } from "@/lib/i18n/i18n"
 import {
   limitValue,
   MAX_MESSAGE_LENGTH,
+  messageLength,
   messageText,
   withoutSent,
 } from "./agent-composer-text"
@@ -89,7 +90,8 @@ const TRIGGER_BUTTONS: readonly {
 ]
 
 /**
- * The message box, on coss's Composer: Enter sends, Shift+Enter adds a line.
+ * The message box, on coss's Composer: Enter sends and Shift+Enter adds a
+ * line; on a touch screen Enter adds a line and the send button sends.
  * With `shortcut` it declares `/`, so the page's search shortcut moves the
  * cursor here (`command-palette.tsx`). The text stays when a send fails, and
  * it never grows past the longest message the server saves.
@@ -122,7 +124,10 @@ export function AgentComposer({
   /** The box's contents when the page fills it (an example); else it keeps its own. */
   value?: ComposerValue
   onValueChange?: Dispatch<SetStateAction<ComposerValue>>
-  /** Resolves once the message is saved; a rejection keeps the text. */
+  /**
+   * Resolves once the message is saved, as `"cleared"` when its words have
+   * left the box already; a rejection keeps the text.
+   */
   onSend: (text: string, value: ComposerValue) => Promise<unknown>
   pending?: boolean
   shortcut?: boolean
@@ -152,13 +157,17 @@ export function AgentComposer({
     onSend(text, next).then(
       // From what is in the box by now: the person may have typed on, even in
       // another place of the same chat.
-      () => setValue((current) => withoutSent(current, text)),
+      (result) => {
+        if (result !== "cleared")
+          setValue((current) => withoutSent(current, text))
+      },
       () => undefined
     )
   }
 
   const loading = triggers.some((trigger) => trigger.status === "loading")
-  const full = getComposerText(value).length >= MAX_MESSAGE_LENGTH
+  const typed = getComposerText(value)
+  const full = messageLength(typed) >= MAX_MESSAGE_LENGTH
   const setInput = useCallback(
     (element: HTMLElement | null) => {
       if (typeof inputRef === "function") inputRef(element)
@@ -209,6 +218,7 @@ export function AgentComposer({
           onQueryChange={onQueryChange}
           onAction={onAction}
           submitDisabled={pending}
+          submitOnEnter="desktop"
           // A name still being looked up is never sent by a quick Enter.
           submitOnEmptySuggestions={!loading}
           getSuggestionsAnnouncement={(count) =>
@@ -248,7 +258,9 @@ export function AgentComposer({
             aria-label={t("agents.composer.label", { name: agentName })}
             aria-keyshortcuts={shortcut ? "/" : undefined}
             placeholder={placeholder ?? t("agents.composer.placeholder")}
-            dir="auto"
+            // An empty box has no words to tell its direction by, so its hint
+            // follows the page.
+            dir={typed ? "auto" : undefined}
           />
           {full ? (
             <ComposerStatus>{t("agents.composer.limit")}</ComposerStatus>

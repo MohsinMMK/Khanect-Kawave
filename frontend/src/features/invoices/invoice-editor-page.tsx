@@ -78,6 +78,7 @@ import {
   type AutosaveStatus,
 } from "@/hooks/use-autosave"
 import { autosaveNeedsLeaveGuard, useLeaveGuard } from "@/hooks/use-leave-guard"
+import { usePageMinWidth } from "@/hooks/use-min-width"
 import {
   fetchParties,
   fetchSettings,
@@ -148,6 +149,11 @@ import { invoiceTermsError, plannedInvoiceTerms } from "./invoice-terms"
 import { useDuplicateInvoiceDraft } from "./use-duplicate-invoice"
 
 const NO_CART_LINES: CartLine[] = []
+/**
+ * From this page width (the editor's split layout) the band also has room for
+ * the keyboard help; below it the title and Save invoice come first.
+ */
+const SHORTCUTS_HELP_MIN_WIDTH = 1280
 
 /**
  * Draft-content field names held behind "More details". A server validation
@@ -601,6 +607,7 @@ export function InvoiceEditorPage({
       MORE_DETAILS_ERROR_FIELDS.some((field) => error.fieldErrors[field])
   )
   const [moreOpen, setMoreOpen] = useState(false)
+  const shortcutsFit = usePageMinWidth(SHORTCUTS_HELP_MIN_WIDTH)
   const moreExpanded = moreOpen || moreDetailsHasValue || moreDetailsHasError
   // Latch: once the section opens for a value or error it stays open until
   // the user closes it, so clearing a field never collapses it mid-edit.
@@ -847,7 +854,9 @@ export function InvoiceEditorPage({
       }
       actions={
         <>
-          <EditorShortcutsHelp primaryLabel="Save invoice" />
+          {shortcutsFit ? (
+            <EditorShortcutsHelp primaryLabel="Save invoice" />
+          ) : null}
           {draft || settingsActions ? (
             <DocumentActionsMenu
               disabled={

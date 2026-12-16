@@ -5,7 +5,6 @@
 export const agentsEn = {
   "agents.title": "Agents",
   "agents.region": "Agents",
-  "agents.breadcrumb": "Where you are",
   "agents.ask": "Ask {name}",
   "agents.newChat": "New chat",
   "agents.newChatHint": "Start a new chat with {name}",
@@ -15,7 +14,6 @@ export const agentsEn = {
   "agents.chatHistory": "Chat history",
   "agents.allAgentSettings": "All agent settings",
   "agents.tabs": "Agents",
-  "agents.default": "Default",
   "agents.off": "Off",
 
   // Greeting
@@ -25,10 +23,12 @@ export const agentsEn = {
   "agents.greeting.noName": "Hello",
   "agents.notConnected":
     "Not connected yet: your messages are saved, and answers come later.",
+  "agents.chat.fixedReply":
+    "This agent isn't connected yet. Your message is saved.",
 
   // Composer
   "agents.composer.label": "Message {name}",
-  "agents.composer.placeholder": "Ask about sales, stock, money or customers…",
+  "agents.composer.placeholder": "Ask about your shop…",
   "agents.composer.send": "Send",
   "agents.composer.sending": "Sending…",
   "agents.composer.panelPlaceholder": "Ask about this page or the shop…",
@@ -72,14 +72,19 @@ export const agentsEn = {
   "agents.chat.you": "You",
   "agents.chat.favourite": "Favourite",
   "agents.chat.openFull": "Open full width",
-  "agents.chat.openBeside": "Open beside the page",
   "agents.chat.close": "Close chat",
   "agents.chat.loading": "Loading chat",
   "agents.chat.failed": "This chat could not load.",
   "agents.chat.gone": "This chat is no longer saved.",
   "agents.chat.startNew": "Start a new chat",
   "agents.chat.sendFailed": "Your message was not sent. Try again.",
+  "agents.chat.sendRefused": "Your message was not sent.",
+  "agents.chat.waiting": "No internet. Your message will wait here.",
   "agents.chat.stillSaving": "Still saving. Try again in a moment.",
+  "agents.gone.switchedOff": "{name} was switched off.",
+  "agents.gone.removed": "{name} was removed.",
+  "agents.gone.unavailable": "{name} is no longer available.",
+  "agents.gone.unnamed": "This agent is no longer available.",
   "agents.chat.favouriteFailed": "Favourite was not saved. Try again.",
   "agents.chat.messages": "Messages",
   "agents.chat.untitled": "New chat",
@@ -132,7 +137,6 @@ export const agentsEn = {
   "agents.create.steps": "Create agent steps",
   "agents.create.stepOf": "Step {step} of {count}",
   "agents.create.back": "Back",
-  "agents.create.continue": "Continue",
   "agents.create.next": "Next: {step}",
   "agents.create.finish": "Create agent",
   "agents.create.saving": "Creating…",
@@ -172,10 +176,8 @@ export const agentsEn = {
     "e.g. Suggest what to reorder each Sunday. Never promise delivery dates.",
   "agents.create.alwaysKnowPlaceholder":
     "e.g. Reorder Apple items from Apple Gulf; others from Doha Wholesale.",
-  "agents.create.discardTitle": "Discard this agent?",
   "agents.create.discardText": "What you typed here will be lost.",
   "agents.create.keep": "Keep editing",
-  "agents.create.discard": "Discard",
 
   // Fields
   "agents.field.name": "Name",
@@ -185,12 +187,7 @@ export const agentsEn = {
   "agents.field.model": "Model",
   "agents.field.tone": "Tone",
   "agents.field.instructions": "Instructions",
-  "agents.field.instructionsHint":
-    "How it writes and what it should always or never do.",
   "agents.field.canRead": "Can read",
-  "agents.field.canReadHint":
-    "Records this agent may use once it is connected. Not connected yet.",
-  "agents.field.alwaysKnow": "Always know",
   "agents.field.alwaysKnowLong": "Anything it should always know?",
   "agents.field.on": "On",
   "agents.model.fast": "Fast",
@@ -228,7 +225,6 @@ export const agentsEn = {
   "agents.sheet.archiveText":
     "It leaves the Agents page. Its chats stay, and you can restore it from Trash.",
   "agents.sheet.archived": "{name} moved to Trash.",
-  "agents.sheet.defaultKeeps": "The default agent cannot be moved to Trash.",
 
   // Chat history
   "agents.history.title": "Chat history",
@@ -250,7 +246,6 @@ export const agentsEn = {
   "agents.history.clear": "Clear search",
   "agents.history.loadMore": "Load more",
   "agents.history.failed": "Chats could not load.",
-  "agents.history.favourite": "Favourite",
 
   // Settings › Agents
   "agents.settings.description":
@@ -287,7 +282,6 @@ export const agentsEn = {
 export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.title": "المساعدون",
   "agents.region": "المساعدون",
-  "agents.breadcrumb": "مكانك",
   "agents.ask": "اسأل {name}",
   "agents.newChat": "محادثة جديدة",
   "agents.newChatHint": "ابدأ محادثة جديدة مع {name}",
@@ -297,7 +291,6 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.chatHistory": "سجل المحادثات",
   "agents.allAgentSettings": "كل إعدادات المساعدين",
   "agents.tabs": "المساعدون",
-  "agents.default": "الافتراضي",
   "agents.off": "متوقف",
 
   "agents.greeting.morning": "صباح الخير، {name}",
@@ -305,10 +298,10 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.greeting.evening": "مساء الخير، {name}",
   "agents.greeting.noName": "مرحبًا",
   "agents.notConnected": "غير متصل بعد: رسائلك تُحفظ، والإجابات تأتي لاحقًا.",
+  "agents.chat.fixedReply": "هذا المساعد غير متصل بعد. تم حفظ رسالتك.",
 
   "agents.composer.label": "رسالة إلى {name}",
-  "agents.composer.placeholder":
-    "اسأل عن المبيعات أو المخزون أو المال أو العملاء…",
+  "agents.composer.placeholder": "اسأل عن متجرك…",
   "agents.composer.send": "إرسال",
   "agents.composer.sending": "جارٍ الإرسال…",
   "agents.composer.panelPlaceholder": "اسأل عن هذه الصفحة أو عن المتجر…",
@@ -350,14 +343,19 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.chat.you": "أنت",
   "agents.chat.favourite": "مفضلة",
   "agents.chat.openFull": "فتح بعرض كامل",
-  "agents.chat.openBeside": "فتح بجانب الصفحة",
   "agents.chat.close": "إغلاق المحادثة",
   "agents.chat.loading": "جارٍ تحميل المحادثة",
   "agents.chat.failed": "تعذّر تحميل هذه المحادثة.",
   "agents.chat.gone": "لم تعد هذه المحادثة محفوظة.",
   "agents.chat.startNew": "ابدأ محادثة جديدة",
   "agents.chat.sendFailed": "لم تُرسل رسالتك. حاول مرة أخرى.",
+  "agents.chat.sendRefused": "لم تُرسل رسالتك.",
+  "agents.chat.waiting": "لا يوجد إنترنت. ستنتظر رسالتك هنا.",
   "agents.chat.stillSaving": "ما زال الحفظ جاريًا. حاول مرة أخرى بعد قليل.",
+  "agents.gone.switchedOff": "تم إيقاف {name}.",
+  "agents.gone.removed": "تمت إزالة {name}.",
+  "agents.gone.unavailable": "لم يعد {name} متاحًا.",
+  "agents.gone.unnamed": "لم يعد هذا المساعد متاحًا.",
   "agents.chat.favouriteFailed": "لم تُحفظ المفضلة. حاول مرة أخرى.",
   "agents.chat.messages": "الرسائل",
   "agents.chat.untitled": "محادثة جديدة",
@@ -406,7 +404,6 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.create.steps": "خطوات إنشاء المساعد",
   "agents.create.stepOf": "الخطوة {step} من {count}",
   "agents.create.back": "رجوع",
-  "agents.create.continue": "متابعة",
   "agents.create.next": "التالي: {step}",
   "agents.create.finish": "إنشاء المساعد",
   "agents.create.saving": "جارٍ الإنشاء…",
@@ -416,7 +413,7 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.create.previewName": "مساعد جديد",
   "agents.create.previewReadsNone": "لا يقرأ شيئًا بعد",
   "agents.create.previewReadsOne": "يقرأ مجالًا واحدًا",
-  "agents.create.previewReads": "يقرأ {count} مجالات",
+  "agents.create.previewReads": "عدد المجالات التي يقرؤها: {count}",
   "agents.create.previewTone": "أسلوب {tone}",
   "agents.create.step1.title": "أنشئ مساعدك",
   "agents.create.step1.text": "اختر له اسمًا ووظيفة ولونًا. يمكنك تغييرها لاحقًا.",
@@ -442,10 +439,8 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
     "مثلًا: اقترح ما يجب إعادة طلبه كل أحد. لا تَعِد بمواعيد توصيل.",
   "agents.create.alwaysKnowPlaceholder":
     "مثلًا: اطلب منتجات Apple من Apple Gulf، والباقي من Doha Wholesale.",
-  "agents.create.discardTitle": "تجاهل هذا المساعد؟",
   "agents.create.discardText": "سيضيع ما كتبته هنا.",
   "agents.create.keep": "متابعة التعديل",
-  "agents.create.discard": "تجاهل",
 
   "agents.field.name": "الاسم",
   "agents.field.job": "الوظيفة",
@@ -454,12 +449,7 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.field.model": "النموذج",
   "agents.field.tone": "الأسلوب",
   "agents.field.instructions": "التعليمات",
-  "agents.field.instructionsHint":
-    "كيف يكتب وما الذي يفعله دائمًا أو لا يفعله أبدًا.",
   "agents.field.canRead": "يمكنه قراءة",
-  "agents.field.canReadHint":
-    "السجلات التي قد يستخدمها هذا المساعد بعد ربطه. غير متصل بعد.",
-  "agents.field.alwaysKnow": "يعرف دائمًا",
   "agents.field.alwaysKnowLong": "هل هناك شيء يجب أن يعرفه دائمًا؟",
   "agents.field.on": "مفعّل",
   "agents.model.fast": "سريع",
@@ -495,7 +485,6 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.sheet.archiveText":
     "سيختفي من صفحة المساعدين. تبقى محادثاته، ويمكنك استعادته من المحذوفات.",
   "agents.sheet.archived": "نُقل {name} إلى المحذوفات.",
-  "agents.sheet.defaultKeeps": "لا يمكن نقل المساعد الافتراضي إلى المحذوفات.",
 
   "agents.history.title": "سجل المحادثات",
   "agents.history.search": "ابحث في المحادثات",
@@ -505,7 +494,7 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.history.yesterday": "أمس",
   "agents.history.week": "آخر 7 أيام",
   "agents.history.older": "أقدم",
-  "agents.history.messages": "{count} رسائل",
+  "agents.history.messages": "عدد الرسائل: {count}",
   "agents.history.oneMessage": "رسالة واحدة",
   "agents.history.empty": "لا توجد محادثات محفوظة بعد.",
   "agents.history.emptyText":
@@ -516,7 +505,6 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.history.clear": "مسح البحث",
   "agents.history.loadMore": "تحميل المزيد",
   "agents.history.failed": "تعذّر تحميل المحادثات.",
-  "agents.history.favourite": "مفضلة",
 
   "agents.settings.description":
     "غير متصل بعد: يحفظ المساعدون رسائلك، والإجابات تأتي لاحقًا. لن يرحّلوا مالًا أو مخزونًا أبدًا. أوقف أحدهم فيختفي من صفحة المساعدين.",

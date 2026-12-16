@@ -35,6 +35,7 @@ import { AgentsPage } from "./agents-page"
 import { ChatHistoryPage } from "./chat-history-page"
 import { CreateAgentDialog } from "./create-agent-dialog"
 
+const SHOWN_REPLY = "This agent isn't connected yet. Your message is saved."
 const FIXED_REPLY =
   "The Shop helper isn't connected yet. Your message is saved."
 
@@ -124,10 +125,12 @@ vi.mock("@/lib/http", async (importOriginal) => {
         if (chat && method === "GET" && !one?.[2])
           return { chat: summary(chat), messages: chat.messages }
         if (chat && method === "POST" && one?.[2]) {
-          chat.messages.push(
-            ...reply(String(options.body?.text), new Date().toISOString())
+          const added = reply(
+            String(options.body?.text),
+            new Date().toISOString()
           )
-          return undefined
+          chat.messages.push(...added)
+          return { chat: summary(chat), messages: added }
         }
         throw new actual.ApiRequestError("Not found", 404, "not_found")
       }
@@ -297,7 +300,7 @@ function renderApp(path = "/agents") {
     history: createMemoryHistory({ initialEntries: [path] }),
   })
   render(<RouterProvider router={router} />)
-  return { router }
+  return { router, queryClient }
 }
 
 describe("AgentComposer", () => {
@@ -345,7 +348,7 @@ describe("Agents page", () => {
     })
     const log = await within(panel).findByRole("log")
     expect(within(log).getByText("Best sellers this week")).toBeInTheDocument()
-    expect(within(log).getByText(FIXED_REPLY)).toBeInTheDocument()
+    expect(within(log).getByText(SHOWN_REPLY)).toBeInTheDocument()
     expect(server.requests).toContainEqual(
       expect.objectContaining({
         method: "POST",
@@ -483,6 +486,50 @@ describe("Agents page", () => {
     }
   )
 
+  it("adds an example after the words already typed", async () => {
+    const user = userEvent.setup()
+    renderApp()
+    const box = await screen.findByRole("textbox", { name: /Message/ })
+    await user.type(box, "First:")
+    const example = within(
+      screen.getByRole("list", { name: "Examples" })
+    ).getAllByRole("button")[0]!
+    await user.click(example)
+    expect(box).toHaveTextContent(`First: ${example.textContent}`)
+    // The cursor waits after them, so typing goes on from there.
+    await waitFor(() => expect(box).toHaveFocus())
+    const cursor = window.getSelection()
+    expect(cursor?.isCollapsed).toBe(true)
+    expect(box.contains(cursor?.anchorNode ?? null)).toBe(true)
+    expect(cursor?.anchorOffset).toBeGreaterThan(0)
+  })
+
+  it("keeps each agent's unsent words and gives up none when one is removed", async () => {
+    server.agents.push(
+      agent({ id: "stock", name: "Stock watcher", is_default: false })
+    )
+    const user = userEvent.setup()
+    const { queryClient } = renderApp()
+    const pageBox = (name: string) =>
+      screen.findByRole("textbox", { name: `Message ${name}` })
+    await user.type(await pageBox("Shop helper"), "For the helper")
+    await user.click(screen.getByRole("tab", { name: /Stock watcher/ }))
+    expect(await pageBox("Stock watcher")).toBeEmptyDOMElement()
+    await user.type(await pageBox("Stock watcher"), "For stock")
+    await user.click(screen.getByRole("tab", { name: /Shop helper/ }))
+    expect(await pageBox("Shop helper")).toHaveTextContent(/^For the helper$/)
+
+    await user.click(screen.getByRole("tab", { name: /Stock watcher/ }))
+    await pageBox("Stock watcher")
+    server.agents = [agent()]
+    await act(() => queryClient.invalidateQueries())
+    await waitFor(async () =>
+      expect(await pageBox("Shop helper")).toHaveTextContent(
+        /^For the helper For stock$/
+      )
+    )
+  })
+
   it("marks a chat at full width so only its messages scroll", async () => {
     const at = new Date().toISOString()
     server.chats = [
@@ -523,7 +570,7 @@ describe("Agents page", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/sales"))
     expect(screen.getByText("Sales body")).toBeInTheDocument()
     const panel = screen.getByRole("complementary", { name: /Shop helper/ })
-    expect(within(panel).getByText(FIXED_REPLY)).toBeInTheDocument()
+    expect(within(panel).getByText(SHOWN_REPLY)).toBeInTheDocument()
 
     await user.click(within(panel).getByRole("button", { name: "Close chat" }))
     await waitFor(() =>

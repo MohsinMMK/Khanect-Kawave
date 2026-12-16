@@ -105,6 +105,7 @@ import { SellBarcodeScanField, SellPageScanField } from "./sell-scan-fields"
 import { useDefaultSaleTill } from "./use-default-sale-till"
 import { SaleLoadingBody } from "./sale-sheet-parts"
 import { SellPageSurface } from "./sell-page-surface"
+import { useAskMoreActions } from "./use-ask-more-action"
 import { filterCatalog } from "./sell-catalog"
 import { useCartBeside } from "./use-cart-beside"
 import { SellSalePanes } from "./sell-sale-panes"
@@ -369,6 +370,7 @@ export function SellWorkspace({
   }, [open, checkoutStep, queryClient])
   const settings = useQuery(settingsQueryOptions())
   const isPhone = useIsMobile()
+  const askActions = useAskMoreActions(isPhone)
 
   const [periodId, setPeriodId] = useState("")
   const [reviewPeriodLabel, setReviewPeriodLabel] = useState<string>()
@@ -1819,6 +1821,7 @@ export function SellWorkspace({
         itemsRef={cartSwitch}
         icon={ShoppingCart01Icon}
         moreActions={[
+          ...askActions,
           {
             label: "Keyboard shortcuts",
             icon: KeyboardIcon,
@@ -1854,9 +1857,11 @@ export function SellWorkspace({
               onPressedChange={switchCart}
               aria-label={`Cart ${lines.length} ${lines.length === 1 ? "item" : "items"}`}
             >
+              {/* A phone drops the icon, so "New sale" reads in full. */}
               <HugeiconsIcon
                 icon={ShoppingCart01Icon}
                 data-icon="inline-start"
+                className="max-md:hidden"
               />
               {/* The space makes the visible text "Cart 0", part of
                   the spoken name, as the gap alone does not. */}

@@ -46,7 +46,7 @@ export function AgentWelcome({
           <p className="text-sm text-muted-foreground">
             {t("agents.welcome.text")}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-balance text-muted-foreground">
             {t("agents.notConnected")}
           </p>
         </div>
@@ -122,7 +122,6 @@ function PreviousChats({
                   type="button"
                   variant="menu-row"
                   size="menu-row"
-                  aria-label={t("agents.previous.open", { title: chat.title })}
                   onClick={() => onOpenChat(chat.id)}
                 >
                   <HugeiconsIcon icon={Clock01Icon} aria-hidden="true" />
@@ -133,11 +132,13 @@ function PreviousChats({
                     {chat.title}
                   </span>
                   <span className="shrink-0 text-xs font-normal text-muted-foreground">
-                    {group === "week"
-                      ? weekday.format(day)
-                      : group === "older"
-                        ? formatShopDay(chat.last_message_at)
-                        : t(CHAT_GROUP_LABELS[group])}
+                    {group === "week" ? (
+                      weekday.format(day)
+                    ) : group === "older" ? (
+                      <bdi dir="ltr">{formatShopDay(chat.last_message_at)}</bdi>
+                    ) : (
+                      t(CHAT_GROUP_LABELS[group])
+                    )}
                   </span>
                 </Button>
               </li>

@@ -44,16 +44,30 @@ const QUESTION: AgentPart = {
 describe("AgentMessageParts", () => {
   it("shows a saved message as one text part, never as HTML", () => {
     const text = '<img src=x onerror="alert(1)"> **hello**\nsecond line'
-    const parts = messageParts({
-      id: "m1",
-      role: "assistant",
-      text,
-      created_at: "2026-12-16T09:00:00Z",
-    })
+    const parts = messageParts(
+      {
+        id: "m1",
+        role: "assistant",
+        text,
+        created_at: "2026-12-16T09:00:00Z",
+      },
+      "Not connected"
+    )
     expect(parts).toEqual([{ type: "text", text }])
     const { container } = renderParts([...parts])
     expect(container.querySelector("img")).toBeNull()
     expect(container).toHaveTextContent('<img src=x onerror="alert(1)">')
+  })
+
+  it("replaces only the agent's fixed reply, never what a person wrote", () => {
+    const text = "The Shop helper isn't connected yet. Your message is saved."
+    const saved = { id: "m1", text, created_at: "2026-12-16T09:00:00Z" }
+    expect(
+      messageParts({ ...saved, role: "assistant" }, "Not connected")
+    ).toEqual([{ type: "text", text: "Not connected" }])
+    expect(messageParts({ ...saved, role: "user" }, "Not connected")).toEqual([
+      { type: "text", text },
+    ])
   })
 
   it("shows a mentioned name as a chip and leaves other names alone", () => {
@@ -350,5 +364,70 @@ describe("AgentMessageParts", () => {
     unmount()
     renderParts([part])
     expect(screen.queryByText("Check again on Sunday")).toBeNull()
+  })
+
+  it("lets a typed answer choose its own direction, and the hint the page's", async () => {
+    const user = userEvent.setup()
+    renderParts([QUESTION], { onAnswer: vi.fn() })
+    const own = screen.getByRole("textbox")
+    expect(own).not.toHaveAttribute("dir")
+    await user.type(own, "مرحبا")
+    expect(own).toHaveAttribute("dir", "auto")
+    await user.clear(own)
+    expect(own).not.toHaveAttribute("dir")
+  })
+
+  it("wraps long suggestions and every table cell, so nothing is cut off", () => {
+    renderParts(
+      [
+        {
+          type: "trace",
+          steps: [
+            {
+              id: "paid",
+              title: "Checked their last payments",
+              icon: "payments",
+              open: true,
+              table: {
+                columns: ["Customer", "Still owed"],
+                rows: [["Amber Reef Hospitality", "QAR 2,350.00"]],
+              },
+            },
+          ],
+        },
+        {
+          type: "suggestions",
+          suggestions: [
+            { id: "a", text: "Draft reminders for customers", icon: "time" },
+          ],
+        },
+      ],
+      { onSuggestion: vi.fn() }
+    )
+    expect(
+      screen.getByRole("cell", { name: "Amber Reef Hospitality" })
+    ).toHaveClass("whitespace-normal")
+    expect(screen.getByRole("cell", { name: "QAR 2,350.00" })).toHaveClass(
+      "whitespace-normal"
+    )
+    expect(
+      screen.getByRole("button", { name: "Draft reminders for customers" })
+    ).toHaveClass("whitespace-normal")
+    expect(screen.getByText("Draft reminders for customers")).not.toHaveClass(
+      "truncate"
+    )
+  })
+
+  it("does not fade a waiting step, so it stays readable", () => {
+    const { container } = renderParts([
+      {
+        type: "plan",
+        title: "Chase overdue customers",
+        open: true,
+        steps: [{ id: "ok", title: "Wait for your OK", state: "waiting" }],
+      },
+    ])
+    expect(screen.getByText("Wait for your OK")).toBeInTheDocument()
+    expect(container.innerHTML).not.toContain("opacity-60")
   })
 })

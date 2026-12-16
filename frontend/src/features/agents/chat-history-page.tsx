@@ -270,11 +270,12 @@ function ChatRow({
       <Item variant="list-row" size="row-flush" interactive="text">
         <AgentMark colour={agent?.colour ?? FALLBACK_AGENT_COLOUR} size="xs" />
         <ItemContent className="min-w-0">
-          <ItemTitle>
+          <ItemTitle className="max-w-full">
             <Link
               to="/agents"
               search={{ agent: chat.agent_id, chat: chat.id }}
-              className="truncate after:absolute after:inset-0 hover:underline focus-visible:underline"
+              dir="auto"
+              className="min-w-0 truncate after:absolute after:inset-0 hover:underline focus-visible:underline"
             >
               {chat.title}
             </Link>
@@ -298,9 +299,11 @@ function ChatRow({
           dateTime={chat.last_message_at}
           className="shrink-0 text-xs text-muted-foreground tabular-nums"
         >
-          {recent
-            ? formatShopTime(new Date(chat.last_message_at))
-            : formatShopDay(chat.last_message_at)}
+          {recent ? (
+            formatShopTime(new Date(chat.last_message_at))
+          ) : (
+            <bdi dir="ltr">{formatShopDay(chat.last_message_at)}</bdi>
+          )}
         </time>
         <span className="relative z-10">
           <FavouriteButton
