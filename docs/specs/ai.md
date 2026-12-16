@@ -37,7 +37,7 @@ Each shop has one payer, kept in `ai_settings.payer`:
 1. **Take.** In one shop transaction: chat row lock, every check below, `ai_settings` row lock, then the question and its `held` row are written together. A refusal writes nothing.
 2. **Ask.** A task of its own, outside any transaction and holding no connection. Closing the page does not stop it.
 3. **Finish.** In one shop transaction: chat row lock, the answer is written and `held` becomes `answered` with tokens and cost. Both or neither.
-4. **Give back.** Any failure, an empty answer, or a chat cleared meanwhile: `held` becomes `released` with its stop code. Both changes are conditional on `held`, so a late finish and the sweep cannot both count.
+4. **Give back.** Any failure, a time-out, an empty answer, a chat cleared, or a person who may no longer use agents: whatever was already shown is dropped and `held` becomes `released` with its stop code. Both changes are conditional on `held`, so a late finish and the sweep cannot both count.
 
 The minute sweep releases rows held for more than 5 minutes (an answer is cut off at 2 minutes). Startup releases every held row: the server is one process, so nobody is still answering.
 
@@ -59,7 +59,7 @@ All in `kawave_control`, so a shop's export never holds a key.
 | `ai_keys` | one per shop: provider, sealed key, last four characters, who, when, last check, `ok`, `refused` or `no_credit` |
 | `ai_notices` | which owner emails were already queued |
 
-- A mistyped payment is corrected with a reversal, which cancels its allowances from that moment. A payment is never changed or deleted; a payment is reversed once; a reversal cannot be reversed.
+- A mistyped payment is corrected with a reversal, which cancels its allowances from that moment. Terms paid after it that have not started move forward, so a shop is never left with a paid plan that starts later than it should. A payment is never changed or deleted; a payment is reversed once; a reversal cannot be reversed.
 - Usage keeps no question or answer text.
 
 ## A shop's own key
@@ -75,13 +75,13 @@ All in `kawave_control`, so a shop's export never holds a key.
 | Look-up | Agent area | Who | Same figures as |
 | --- | --- | --- | --- |
 | `sales_today` | `sales` | owner, accountant, cashier roles | Home |
-| `sales_by_day` (up to 31 days) | `sales` | as the screen it mirrors | the sales figures |
+| `sales_by_day` (up to 31 days, one row a day) | `sales` | as the daily sales report | the daily sales report; tips are in it, which Home leaves out |
 | `who_owes` (part of a name, overdue only) | `money` | owner, accountant, cashier roles | money owed to the shop |
 | `what_we_owe` | `purchases` | owner, accountant roles | money the shop owes |
 | `low_stock` | `stock` | owner, accountant roles | Reorder planning; only items with a reorder rule |
 
-- A look-up is offered only when the agent's `can_read` holds its area **and** the person asking passes the gate of the screen it mirrors. A look-up the person may not use is not mentioned to the AI. Kitchen and Housekeeping have none.
-- Each runs in its own `READ ONLY` transaction with a 5 second limit and returns at most 20 rows with the full count and total. An answer uses at most 4 rounds and 8 look-ups.
+- A look-up is offered only when the agent's `can_read` holds its area **and** the person asking passes the gate of the screen it mirrors. A look-up the person may not use is not mentioned to the AI; if it asks for one anyway it is told "not available". Kitchen and Housekeeping have none.
+- Each runs in its own `READ ONLY` transaction with a 5 second limit and returns at most 20 rows with the full count and total (`sales_by_day`: one row a day). An answer uses at most 4 rounds and 8 look-ups.
 - Agents read. No look-up, route or instruction lets an answer change a record, post or send.
 
 ## What leaves the server
@@ -91,7 +91,8 @@ Sent to the AI: the question, up to 10 earlier messages of the same chat, the ag
 Names are replaced before anything is sent and put back in the answer:
 
 - Customer and supplier names in look-up rows become codes such as `[[C1]]`.
-- In typed text (the question, earlier messages, instructions), full names of the shop's customers and suppliers, email addresses and numbers of 8 or more digits become codes.
+- In typed text (the question, earlier messages, instructions and the "always know" text), full names of the shop's customers and suppliers, email addresses and numbers of 8 or more digits become codes.
+- Text that already looks like a code is changed before it is sent (`[[C1]]` becomes `((C1))`), so nobody can borrow a name. Names are read once per question, up to 200,000 customers and suppliers; past that the question fails and is given back, rather than sending names.
 - **Not covered:** part of a name, a nickname, a different spelling, or any other private detail a person types. It is sent as typed.
 
 Item names and amounts are sent as they are.
@@ -191,4 +192,4 @@ Queued once each, in English, only when email is on and within 7 days of the eve
 
 ## Models
 
-`KHANECT_AI_OPENAI_MODEL` and `KHANECT_AI_DEEPSEEK_MODEL` name the model (defaults `gpt-6-luna` and `deepseek-flash`). An agent's Fast, Balanced and Thorough choose how long that model thinks (low, medium, high), not a dearer model. An answer is at most 4,000 characters.
+`KHANECT_AI_OPENAI_MODEL` and `KHANECT_AI_DEEPSEEK_MODEL` name the model (defaults `gpt-6-luna` and `deepseek-flash`). An agent's Fast, Balanced and Thorough choose how long that model thinks (low, medium, high; DeepSeek has no medium, so Balanced is high there), not a dearer model. OpenAI also gets a hashed id of the person, so misuse can be traced without naming anyone. An answer is at most 4,000 characters.
