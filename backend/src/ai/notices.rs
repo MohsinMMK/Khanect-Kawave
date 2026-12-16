@@ -59,22 +59,37 @@ pub(crate) async fn send_due(state: &AppState) -> Result<usize, AppError> {
         return Ok(0);
     };
     let control = crate::db::require_pool(&state.control)?;
-    let mut due = paid(control).await?;
-    due.extend(ending(control).await?);
-    due.extend(used(control).await?);
-    due.extend(key_stopped(control).await?);
+    // One kind's or one shop's trouble never stops the others' emails.
+    let mut due = Vec::new();
+    for (kind, found) in [
+        ("paid", paid(control).await),
+        ("ending", ending(control).await),
+        ("used", used(control).await),
+        ("key_stopped", key_stopped(control).await),
+    ] {
+        match found {
+            Ok(found) => due.extend(found),
+            Err(error) => {
+                tracing::warn!(kind, code = error.code, "AI emails could not be looked for");
+            }
+        }
+    }
     let mut told = 0;
     for one in due {
-        let mut tx = control.begin().await?;
-        // One shop's trouble never stops the others' emails.
-        match tell(&mut tx, &mail, &one).await {
-            Ok(true) => {
-                tx.commit().await?;
-                told += 1;
-            }
+        match queue(control, &mail, &one).await {
+            Ok(true) => told += 1,
             Ok(false) => {}
             Err(error) => tracing::warn!(code = error.code, "an AI email was not queued"),
         }
+    }
+    Ok(told)
+}
+
+async fn queue(control: &sqlx::PgPool, mail: &MailCtx, one: &Due) -> Result<bool, AppError> {
+    let mut tx = control.begin().await?;
+    let told = tell(&mut tx, mail, one).await?;
+    if told {
+        tx.commit().await?;
     }
     Ok(told)
 }

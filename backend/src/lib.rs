@@ -1,9 +1,5 @@
 #![allow(clippy::too_many_arguments)]
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the agent chat that takes questions comes next")
-)]
 mod ai;
 mod auth;
 mod config;
@@ -31,6 +27,8 @@ mod live_tests;
 mod live_tests_agents;
 #[cfg(test)]
 mod live_tests_ai;
+#[cfg(test)]
+mod live_tests_ai_answers;
 #[cfg(test)]
 mod live_tests_business;
 #[cfg(test)]
@@ -227,6 +225,8 @@ pub struct AppState {
     pub(crate) live: std::sync::Arc<live::LiveHub>,
     /// AI answers: Kawave's key, the key that seals shop keys and addresses.
     pub(crate) ai: std::sync::Arc<ai::AiConfig>,
+    /// The AI answers being written now.
+    pub(crate) answers: std::sync::Arc<ai::run::Answers>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -270,6 +270,7 @@ impl AppState {
             product_lookup: std::sync::Arc::new(product_lookup::ProductLookup::disabled()),
             live: live::LiveHub::new(),
             ai: std::sync::Arc::new(ai::AiConfig::disabled()),
+            answers: std::sync::Arc::default(),
         }
     }
 
@@ -296,6 +297,7 @@ impl AppState {
             product_lookup: std::sync::Arc::new(product_lookup::ProductLookup::disabled()),
             live: live::LiveHub::new(),
             ai: std::sync::Arc::new(ai::AiConfig::disabled()),
+            answers: std::sync::Arc::default(),
         }
     }
 
@@ -342,6 +344,7 @@ impl AppState {
             product_lookup: std::sync::Arc::new(product_lookup),
             live: live::LiveHub::new(),
             ai: std::sync::Arc::new(ai::AiConfig::from_env()),
+            answers: std::sync::Arc::default(),
         }
     }
 

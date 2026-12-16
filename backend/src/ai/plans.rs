@@ -329,6 +329,9 @@ pub(crate) async fn create_request(
     idempotency_key: &str,
 ) -> Result<bool, AppError> {
     require_idempotency_key(idempotency_key)?;
+    if !super::sells_to(business_id) {
+        return Err(super::Refusal::Paused.error(true, json!({})));
+    }
     let hash = hash_payload(&json!({ "plan_id": plan_id, "months": months }));
     ledger::lock_settings(conn, business_id).await?;
     let earlier: Option<String> = sqlx::query_scalar(

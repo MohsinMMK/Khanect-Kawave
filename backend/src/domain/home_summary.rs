@@ -1,6 +1,6 @@
 use rust_decimal::Decimal;
 use serde::Serialize;
-use sqlx::{PgPool, Row};
+use sqlx::{PgConnection, PgPool, Row};
 
 use crate::error::AppError;
 use crate::money::{money_string, quantity_string, round_money};
@@ -37,6 +37,11 @@ pub struct TopItem {
 }
 
 pub async fn home_summary(pool: &PgPool) -> Result<HomeSummary, AppError> {
+    home_summary_on(&mut *pool.acquire().await?).await
+}
+
+/// The same figures on the caller's connection.
+pub async fn home_summary_on(conn: &mut PgConnection) -> Result<HomeSummary, AppError> {
     // Aggregate in PostgreSQL so the Home counts are not capped by list-page limits.
     // A sale counts on its business date (a back-dated sale posted today is not
     // today's), and today follows the shop's time zone, regardless of server time.
@@ -74,13 +79,13 @@ pub async fn home_summary(pool: &PgPool) -> Result<HomeSummary, AppError> {
                (SELECT capability_table_service FROM shop_settings WHERE id = 1) AS table_service
         FROM sales",
     )
-    .fetch_one(pool)
+    .fetch_one(&mut *conn)
     .await?;
 
     let sales_total: Decimal = row.try_get("sales_total")?;
     let transactions: i64 = row.try_get("transactions")?;
     let table_service = if row.try_get::<Option<bool>, _>("table_service")? == Some(true) {
-        Some(table_service_summary(pool, sales_total, transactions).await?)
+        Some(table_service_summary(conn, sales_total, transactions).await?)
     } else {
         None
     };
@@ -95,7 +100,7 @@ pub async fn home_summary(pool: &PgPool) -> Result<HomeSummary, AppError> {
 }
 
 async fn table_service_summary(
-    pool: &PgPool,
+    conn: &mut PgConnection,
     sales_total: Decimal,
     transactions: i64,
 ) -> Result<TableServiceSummary, AppError> {
@@ -106,7 +111,7 @@ async fn table_service_summary(
          WHERE status = 'open' AND table_label IS NOT NULL
            AND (order_type IS NULL OR order_type = 'dine_in')",
     )
-    .fetch_one(pool)
+    .fetch_one(&mut *conn)
     .await?;
     // Today's sales on the same rule as the sales figure above: business
     // date today, cancelled sales left out. Items only, by quantity.
@@ -130,7 +135,7 @@ async fn table_service_summary(
          ORDER BY SUM(dl.quantity) DESC, MIN(dl.identity_snapshot->>'product_name')
          LIMIT 3",
     )
-    .fetch_all(pool)
+    .fetch_all(conn)
     .await?;
     let top_items = top
         .into_iter()

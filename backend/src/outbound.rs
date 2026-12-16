@@ -58,7 +58,8 @@ pub(crate) fn ai_client(https_only: bool) -> reqwest::Result<reqwest::Client> {
     reqwest::Client::builder()
         .tls_backend_preconfigured(tls_config())
         .connect_timeout(AI_CONNECT_TIMEOUT)
-        .read_timeout(AI_IDLE_TIMEOUT)
+        // Only a backstop: the answer's own idle limit ends it first, as slow.
+        .read_timeout(AI_IDLE_TIMEOUT + Duration::from_secs(5))
         .timeout(AI_TIMEOUT)
         // A shop's key never passes through a proxy or follows a redirect.
         .no_proxy()

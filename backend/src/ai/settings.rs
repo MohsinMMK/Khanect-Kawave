@@ -9,7 +9,7 @@ use sqlx::{PgConnection, PgPool};
 
 use super::ledger::{self, Period, SavedSettings};
 use super::plans::{self, Offer, PlanNow};
-use super::{AiConfig, Payer, Provider, SecretKey, keys};
+use super::{AiConfig, Payer, Provider, Refusal, SecretKey, keys};
 use crate::domain::job_permissions::Authority;
 use crate::error::AppError;
 
@@ -141,7 +141,7 @@ pub(crate) async fn page(pool: &PgPool, config: &AiConfig) -> Result<Page, AppEr
         person_limit: saved.person_limit,
         month_limit: saved.month_limit,
         available: Available {
-            kawave: config.kawave().is_some() && !paused,
+            kawave: config.kawave().is_some() && !paused && super::sells_to(&business_id),
             own_key: !providers.is_empty(),
             providers,
         },
@@ -324,6 +324,9 @@ pub(crate) async fn update(
     if before.version != choices.expected_version || (payer != choices.payer && authority.is_none())
     {
         return Err(AppError::version_conflict(before.version));
+    }
+    if payer != choices.payer && choices.payer == Payer::Kawave && !super::sells_to(&business_id) {
+        return Err(Refusal::Paused.error(true, json!({})));
     }
     if payer != choices.payer && choices.payer == Payer::OwnKey {
         let key = keys::saved(&mut tx, &business_id)

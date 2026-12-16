@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
+use sqlx::{PgConnection, PgPool, Row};
 
 use crate::error::AppError;
 use crate::ids::new_id;
@@ -203,6 +203,14 @@ fn map_category(row: sqlx::postgres::PgRow) -> Result<ExpenseCategoryView, AppEr
 }
 
 pub async fn due_queue(pool: &PgPool, entry_kind: &str) -> Result<Vec<DueQueueRow>, AppError> {
+    due_queue_on(&mut *pool.acquire().await?, entry_kind).await
+}
+
+/// The same list on the caller's connection.
+pub async fn due_queue_on(
+    conn: &mut PgConnection,
+    entry_kind: &str,
+) -> Result<Vec<DueQueueRow>, AppError> {
     if !matches!(entry_kind, "receivable" | "payable") {
         return Err(AppError::validation(
             "Choose money owed to you or money you owe.",
@@ -226,11 +234,11 @@ pub async fn due_queue(pool: &PgPool, entry_kind: &str) -> Result<Vec<DueQueueRo
          ORDER BY s.due_on NULLS LAST,COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date),COALESCE(d.transaction_sequence,0),d.posted_at,d.doc_number",
     )
     .bind(entry_kind)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     let today: NaiveDate =
         sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date")
-            .fetch_one(pool)
+            .fetch_one(conn)
             .await?;
     rows.into_iter()
         .map(|row| {

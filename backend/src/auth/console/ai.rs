@@ -12,9 +12,9 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool};
 
 use crate::AppState;
-use crate::ai::Payer;
 use crate::ai::ledger::{self, Allowance};
 use crate::ai::plans::{self, Method, OpenRequest, Plan, PlanState, Received, Start, Term};
+use crate::ai::{Payer, sells_to};
 use crate::auth::console::audit::{Entry, TableAction};
 use crate::auth::console::canonical_business_id;
 use crate::auth::console::overview::TOTALS_ZONE;
@@ -184,6 +184,8 @@ pub struct PaymentRow {
 #[derive(Debug, Serialize)]
 pub struct ShopAi {
     payer: Payer,
+    /// Plan months follow it. `None` when the shop's records are gone.
+    time_zone: Option<String>,
     allowances: Vec<AllowanceRow>,
     payments: Vec<PaymentRow>,
     request: Option<RequestRow>,
@@ -217,7 +219,6 @@ async fn month_use(
     .await?)
 }
 
-/// A shop with no `businesses` row (the original shop) shows its id.
 async fn shop_names(conn: &mut PgConnection) -> Result<BTreeMap<String, String>, AppError> {
     let rows: Vec<(String, String)> =
         sqlx::query_as("SELECT business_id, display_name FROM kawave_control.businesses")
@@ -294,6 +295,7 @@ pub async fn overview(state: &AppState) -> Result<AiOverview, AppError> {
             .fetch_all(&mut *tx)
             .await?
             .into_iter()
+            .filter(|(id, _): &(String, String)| sells_to(id))
             .collect();
     let allowances = by_shop(ledger::every_allowance(&mut tx).await?, |one| {
         &one.business_id
@@ -302,6 +304,7 @@ pub async fn overview(state: &AppState) -> Result<AiOverview, AppError> {
     let requests: Vec<RequestRow> = plans::every_open_request(&mut tx)
         .await?
         .into_iter()
+        .filter(|request| sells_to(&request.business_id))
         .map(|request| {
             let shop_name = name_of(&request.business_id);
             RequestRow::of(request, shop_name)
@@ -313,7 +316,12 @@ pub async fn overview(state: &AppState) -> Result<AiOverview, AppError> {
         .iter()
         .filter(|(_, payer)| payer.as_str() != "off")
         .map(|(id, _)| id.as_str())
-        .chain(allowances.keys().map(String::as_str))
+        .chain(
+            allowances
+                .keys()
+                .map(String::as_str)
+                .filter(|id| sells_to(id)),
+        )
         .chain(requests.iter().map(|one| one.business_id.as_str()))
         .collect();
     let mut shops: Vec<ShopAiRow> = ids
@@ -362,12 +370,28 @@ struct StoredPayment {
     reverses_payment_id: Option<String>,
 }
 
+async fn time_zone(conn: &mut PgConnection, schema: &str) -> Result<Option<String>, AppError> {
+    crate::tenancy::validate_tenant_schema(schema)?;
+    let there: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
+        .bind(format!("\"{schema}\".shop_settings"))
+        .fetch_one(&mut *conn)
+        .await?;
+    if !there {
+        return Ok(None);
+    }
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT time_zone FROM \"{schema}\".shop_settings WHERE id = 1"
+    )))
+    .fetch_optional(conn)
+    .await?)
+}
+
 /// One shop's AI, newest first.
 pub async fn shop(state: &AppState, raw_business_id: &str) -> Result<ShopAi, AppError> {
     let business_id = canonical_business_id(raw_business_id)?;
     let mut tx = snapshot(require_pool(&state.control)?).await?;
-    let shop_name: String = sqlx::query_scalar(
-        "SELECT display_name FROM kawave_control.businesses WHERE business_id = $1",
+    let (shop_name, schema): (String, String) = sqlx::query_as(
+        "SELECT display_name, schema_name FROM kawave_control.businesses WHERE business_id = $1",
     )
     .bind(&business_id)
     .fetch_optional(&mut *tx)
@@ -403,6 +427,7 @@ pub async fn shop(state: &AppState, raw_business_id: &str) -> Result<ShopAi, App
     let settings = ledger::read_settings(&mut tx, &business_id).await?;
     Ok(ShopAi {
         payer: Payer::stored(&settings.payer),
+        time_zone: time_zone(&mut tx, &schema).await?,
         allowances,
         payments: payments
             .into_iter()

@@ -7,6 +7,8 @@
 //! daily ceiling is exact across shops), then plan, payment, allowance and
 //! usage rows.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 use serde_json::json;
@@ -486,7 +488,7 @@ async fn take_on_kawave(
     asker: Asker<'_>,
 ) -> Result<(Access, String), AppError> {
     let refuse = |refusal: Refusal| refusal.error(asker.is_owner, json!({}));
-    let Some((provider, key)) = config.kawave() else {
+    let Some((provider, key)) = config.kawave().filter(|_| super::sells_to(business_id)) else {
         return Err(refuse(Refusal::Paused));
     };
     let (paused, daily): (bool, i32) =
@@ -679,6 +681,25 @@ pub(crate) async fn state_of_question(
         ("answered", _) => QuestionState::Answered,
         (_, code) => QuestionState::Failed(StopCode::stored(code.as_deref().unwrap_or_default())),
     }))
+}
+
+/// The look-ups behind the answers to these questions, by question.
+pub(crate) async fn lookups_of(
+    conn: &mut PgConnection,
+    question_ids: &[String],
+) -> Result<HashMap<String, Vec<String>>, AppError> {
+    let Some(business_id) = shop_key(conn).await? else {
+        return Ok(HashMap::new());
+    };
+    let rows: Vec<(String, Vec<String>)> = sqlx::query_as(
+        "SELECT question_id, lookups FROM kawave_control.ai_usage
+         WHERE business_id = $1 AND question_id = ANY($2) AND status = 'answered'",
+    )
+    .bind(business_id)
+    .bind(question_ids)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 /// Few questions left on Kawave AI.

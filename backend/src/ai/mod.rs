@@ -5,13 +5,17 @@
 
 pub(crate) mod keys;
 pub(crate) mod ledger;
+pub(crate) mod lookups;
 pub(crate) mod models;
+pub(crate) mod names;
 pub(crate) mod notices;
 pub(crate) mod plans;
+pub(crate) mod run;
 pub(crate) mod settings;
 
 use std::fmt;
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -24,8 +28,16 @@ use crate::error::AppError;
 const KAWAVE_KEY_ENV: &str = "KHANECT_AI_OPENAI_KEY";
 const SEAL_KEY_ENV: &str = "KHANECT_AI_SEAL_KEY";
 
+/// Whether Kawave can sell its AI to this shop. The Console keeps no record
+/// of the original shop, so nobody could note its payment.
+pub(crate) fn sells_to(business_id: &str) -> bool {
+    business_id != crate::tenancy::LEGACY_BUSINESS_ID
+}
+
 /// Questions answered at once on the whole server.
 pub(crate) const SERVER_QUESTIONS: usize = 8;
+/// Well inside the 5 minutes after which the sweep gives a question back.
+const ANSWER_LIMIT: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Provider {
@@ -195,6 +207,8 @@ pub(crate) struct AiConfig {
     /// `SERVER_QUESTIONS` places for the whole server: hold one permit while
     /// a question is being answered, and answer `ai_busy` without one.
     pub(crate) slots: Arc<Semaphore>,
+    /// How long one answer may take. Only tests change it.
+    pub(crate) answer_limit: Duration,
 }
 
 impl fmt::Debug for AiConfig {
@@ -278,6 +292,7 @@ impl AiConfig {
             deepseek,
             warnings,
             slots: Arc::new(Semaphore::new(SERVER_QUESTIONS)),
+            answer_limit: ANSWER_LIMIT,
         }
     }
 

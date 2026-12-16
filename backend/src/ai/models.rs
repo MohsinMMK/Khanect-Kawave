@@ -123,8 +123,12 @@ pub(crate) fn stop_of_report(report: &ErrorReport) -> StopCode {
             "insufficient_quota"
             | "billing_hard_limit_reached"
             | "billing_not_active"
-            | "insufficient_balance",
+            | "insufficient_balance"
+            | "credit_balance_exhausted"
+            | "organization_usage_limit_exceeded"
+            | "project_usage_limit_exceeded",
         ) => return StopCode::KeyNoCredit,
+        Some(code) if code.ends_with("_spend_limit_exceeded") => return StopCode::KeyNoCredit,
         Some("invalid_api_key" | "account_deactivated") => return StopCode::KeyRefused,
         // The server's place or settings, not the key.
         Some("unsupported_country_region_territory" | "model_not_found") => {
@@ -183,19 +187,38 @@ fn add(total: &mut Option<i64>, more: Option<i64>) {
 }
 
 impl Spent {
-    /// Add one model call's tokens and cost. A model Rig has no price for
-    /// adds no cost.
+    /// Add one model call's tokens.
     pub(crate) fn add_usage(&mut self, usage: &Usage) {
         let tokens = |count: Option<u64>| count.and_then(|count| i64::try_from(count).ok());
         add(&mut self.tokens_in, tokens(usage.input_tokens));
         add(&mut self.tokens_cached, tokens(usage.cached_input_tokens));
         add(&mut self.tokens_out, tokens(usage.output_tokens));
-        let micros = usage
-            .cost
-            .map(|cost| (cost.total * 1_000_000.0).ceil())
-            .filter(|micros| (0.0..1e15).contains(micros))
-            .map(|micros| micros as i64);
-        add(&mut self.cost_micros, micros);
+    }
+
+    /// What the tokens cost, in millionths of a US dollar, rounded up. Both
+    /// providers count cached tokens inside the tokens they read. `None` for
+    /// a model without a price here.
+    ///
+    /// Not Rig's own figure: its price list has only DeepSeek's cheaper hours,
+    /// and it would change with a Rig update.
+    pub(crate) fn price(&mut self, provider: Provider, model: &str) {
+        // Hundredths of a millionth of a dollar for one token: read, read
+        // from cache, written.
+        let (read, cached, written) = match (provider, model) {
+            (Provider::OpenAi, "gpt-6-luna") => (10, 1, 50),
+            // DeepSeek's dearest hours.
+            (Provider::DeepSeek, "deepseek-flash") => (30, 30, 120),
+            _ => return,
+        };
+        let (Some(tokens_in), Some(tokens_out)) = (self.tokens_in, self.tokens_out) else {
+            return;
+        };
+        let tokens_cached = self.tokens_cached.unwrap_or(0).clamp(0, tokens_in);
+        let hundredths = (tokens_in - tokens_cached)
+            .saturating_mul(read)
+            .saturating_add(tokens_cached.saturating_mul(cached))
+            .saturating_add(tokens_out.saturating_mul(written));
+        self.cost_micros = Some(hundredths.saturating_add(99) / 100);
     }
 }
 
@@ -212,6 +235,11 @@ mod tests {
     #[test]
     fn failures_map_by_status_and_stable_code() {
         let quota = r#"{"error":{"message":"You exceeded","type":"insufficient_quota","code":"insufficient_quota"}}"#;
+        let credit = r#"{"error":{"message":"No","code":"credit_balance_exhausted"}}"#;
+        let spend = r#"{"error":{"message":"No","code":"project_spend_limit_exceeded"}}"#;
+        let project = r#"{"error":{"message":"No","code":"project_usage_limit_exceeded"}}"#;
+        let organization =
+            r#"{"error":{"message":"No","code":"organization_usage_limit_exceeded"}}"#;
         let pace =
             r#"{"error":{"message":"Slow down","type":"requests","code":"rate_limit_exceeded"}}"#;
         let region = r#"{"error":{"message":"No","code":"unsupported_country_region_territory"}}"#;
@@ -231,6 +259,10 @@ mod tests {
                 StopCode::KeyNoCredit,
             ),
             (429, quota, StopCode::KeyNoCredit),
+            (429, credit, StopCode::KeyNoCredit),
+            (403, spend, StopCode::KeyNoCredit),
+            (429, project, StopCode::KeyNoCredit),
+            (429, organization, StopCode::KeyNoCredit),
             (429, pace, StopCode::ServiceDown),
             (404, model, StopCode::ServiceDown),
             (400, "", StopCode::ServiceDown),
@@ -294,5 +326,22 @@ mod tests {
         assert_eq!(spent.tokens_cached, Some(200));
         assert_eq!(spent.tokens_out, Some(80));
         assert_eq!(spent.cost_micros, None);
+        spent.price(Provider::OpenAi, "another-model");
+        assert_eq!(spent.cost_micros, None);
+        // 1600 at 0.10, 200 at 0.01 and 80 at 0.50: 202, and nothing twice.
+        spent.price(Provider::OpenAi, "gpt-6-luna");
+        assert_eq!(spent.cost_micros, Some(202));
+        spent.price(Provider::DeepSeek, "deepseek-flash");
+        assert_eq!(spent.cost_micros, Some(636));
+        let mut unknown = Spent::default();
+        unknown.price(Provider::OpenAi, "gpt-6-luna");
+        assert_eq!(unknown.cost_micros, None);
+        let mut small = Spent {
+            tokens_in: Some(1),
+            tokens_out: Some(0),
+            ..Spent::default()
+        };
+        small.price(Provider::OpenAi, "gpt-6-luna");
+        assert_eq!(small.cost_micros, Some(1));
     }
 }

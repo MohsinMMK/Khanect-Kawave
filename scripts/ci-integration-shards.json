@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 442.5,
+      "estimated_seconds": 460.3,
       "tests": [
         {
           "name": "document_delivery::live_tests::admission_defers_without_attempt_and_source_lock_survives_dispatch_ack",
@@ -110,6 +110,10 @@
         {
           "name": "live_tests_ai::owners_are_told_once_and_only_while_email_is_on",
           "estimated_seconds": 4.3
+        },
+        {
+          "name": "live_tests_ai_answers::every_failure_gives_the_question_back_and_says_which",
+          "estimated_seconds": 9.5
         },
         {
           "name": "live_tests_business_access::configuration::configuration_persists_profile_completion_replay_and_me_without_postings",
@@ -427,7 +431,7 @@
     },
     {
       "index": 1,
-      "estimated_seconds": 444.8,
+      "estimated_seconds": 461.0,
       "tests": [
         {
           "name": "document_delivery::live_tests::snapshot_history_filters_revision_hash_business_and_document_before_limit",
@@ -552,6 +556,10 @@
         {
           "name": "live_tests_catalog_media::migration_43_backfills_case_and_whitespace_brand_duplicates_on_postgres18",
           "estimated_seconds": 0.6
+        },
+        {
+          "name": "live_tests_console::approving_needs_a_recent_code_a_reason_and_a_request_key",
+          "estimated_seconds": 8.2
         },
         {
           "name": "live_tests_console::signup_settings_announcements_roles_and_the_team_follow_the_contract",
@@ -889,23 +897,11 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 443.6,
+      "estimated_seconds": 459.9,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
           "estimated_seconds": 31.7
-        },
-        {
-          "name": "live_tests_ai::an_own_key_has_its_own_limits_and_its_trouble_marks_it",
-          "estimated_seconds": 4.3
-        },
-        {
-          "name": "live_tests_ai::the_original_shop_has_ai_and_a_missing_schema_has_none",
-          "estimated_seconds": 4.3
-        },
-        {
-          "name": "live_tests_business_access::sell_loads_and_a_write_share_a_busy_shop_pool",
-          "estimated_seconds": 4.0
         },
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -996,6 +992,22 @@
           "estimated_seconds": 0.6
         },
         {
+          "name": "live_tests_ai::an_own_key_has_its_own_limits_and_its_trouble_marks_it",
+          "estimated_seconds": 4.3
+        },
+        {
+          "name": "live_tests_ai::the_original_shop_has_only_an_own_key_and_a_missing_schema_has_no_ai",
+          "estimated_seconds": 4.3
+        },
+        {
+          "name": "live_tests_ai_answers::a_question_is_answered_once_whoever_repeats_stops_or_clears",
+          "estimated_seconds": 5.0
+        },
+        {
+          "name": "live_tests_ai_answers::an_answer_reads_the_screens_figures_and_sends_no_names",
+          "estimated_seconds": 4.6
+        },
+        {
           "name": "live_tests_business_access::configuration::configuration_adds_the_kept_starter_parts_once",
           "estimated_seconds": 7.0
         },
@@ -1010,6 +1022,10 @@
         {
           "name": "live_tests_business_access::reciprocal_admin_removal_revokes_stale_presenter_and_cannot_remove_both",
           "estimated_seconds": 4.1
+        },
+        {
+          "name": "live_tests_business_access::sell_loads_and_a_write_share_a_busy_shop_pool",
+          "estimated_seconds": 4.0
         },
         {
           "name": "live_tests_business_access::shop_location::whole_unit_currency_and_business_date_follow_the_shop_zone",
@@ -1331,15 +1347,11 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 443.4,
+      "estimated_seconds": 459.2,
       "tests": [
         {
           "name": "document_delivery::line_discount_tests::chrome_renders_line_discount_pdf",
           "estimated_seconds": 7.8
-        },
-        {
-          "name": "domain::transaction_date::tests::historical_terms_receipts_deposit_advance_children_and_role_boundaries",
-          "estimated_seconds": 2.0
         },
         {
           "name": "document_delivery::live_tests::two_connection_pool_keeps_reserved_marker_and_ack_connection",
@@ -1394,6 +1406,10 @@
           "estimated_seconds": 1.1
         },
         {
+          "name": "domain::transaction_date::tests::historical_terms_receipts_deposit_advance_children_and_role_boundaries",
+          "estimated_seconds": 2.0
+        },
+        {
           "name": "email::live_tests::binding_mismatch_deadletters_without_send",
           "estimated_seconds": 0.4
         },
@@ -1430,6 +1446,10 @@
           "estimated_seconds": 4.3
         },
         {
+          "name": "live_tests_ai_answers::an_answer_stays_with_its_shop_its_person_and_their_work",
+          "estimated_seconds": 17.0
+        },
+        {
           "name": "live_tests_business::purchase_sale_payment_return_tradein_and_guards",
           "estimated_seconds": 3.7
         },
@@ -1452,10 +1472,6 @@
         {
           "name": "live_tests_catalog_registers::catalog_registers_page_brands_and_models_and_search_down_the_tree",
           "estimated_seconds": 3.4
-        },
-        {
-          "name": "live_tests_console::approving_needs_a_recent_code_a_reason_and_a_request_key",
-          "estimated_seconds": 8.2
         },
         {
           "name": "live_tests_console::declining_asking_again_and_asking_for_details_follow_the_contract",

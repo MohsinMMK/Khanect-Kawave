@@ -11,7 +11,8 @@ use crate::test_support::{
 
 const OWNER_PASSWORD: &str = "correct-horse-battery";
 const STAFF_PASSWORD: &str = "staff-pass-1234";
-const REPLY: &str = "The Shop helper isn't connected yet. Your message is saved.";
+/// The reply every message got before agents were connected.
+const OLD_REPLY: &str = "The Shop helper isn't connected yet. Your message is saved.";
 
 async fn login(router: axum::Router, username: &str, password: &str) -> SessionCookies {
     let response = send(
@@ -81,6 +82,41 @@ async fn shop(
         sessions.push(login(router.clone(), name, STAFF_PASSWORD).await);
     }
     (owner, sessions)
+}
+
+/// A chat from before agents were connected: each message with its reply.
+async fn old_chat(pool: &sqlx::PgPool, username: &str, agent_id: &str, asked: &[&str]) -> String {
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO agent_chats (id, agent_id, user_id, title, message_count)
+         SELECT $1, $2, id, $3, $4 FROM users WHERE username = $5",
+    )
+    .bind(&id)
+    .bind(agent_id)
+    .bind(asked[0])
+    .bind(i32::try_from(asked.len() * 2).unwrap())
+    .bind(username)
+    .execute(pool)
+    .await
+    .unwrap();
+    let said = asked
+        .iter()
+        .flat_map(|text| [("user", *text), ("assistant", OLD_REPLY)]);
+    for (sequence, (role, text)) in (1..).zip(said) {
+        sqlx::query(
+            "INSERT INTO agent_messages (id, chat_id, sequence, role, text)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&id)
+        .bind(sequence)
+        .bind(role)
+        .bind(text)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    id
 }
 
 fn capabilities(me: &Value) -> Vec<String> {
@@ -247,63 +283,63 @@ async fn agents_are_shaped_by_their_manager_and_chats_stay_with_their_person() {
     let (_, listed) = read(&router, "/api/agents", &owner).await;
     assert_eq!(listed["agents"].as_array().unwrap().len(), 2);
 
-    // Chats: the fixed reply, kept per person.
-    let (status, started) = call(
+    // AI is off: a question is refused and nothing of it is kept. Old chats
+    // with the old reply stay readable (answers: live_tests_ai_answers.rs).
+    let start = |agent: &str, text: &str, key: &str| json!({"agent_id": agent, "text": text, "idempotency_key": key});
+    let (status, refused) = call(
         &router,
         Method::POST,
         "/api/agent-chats",
-        json!({"agent_id": helper_id, "text": "Who owes us money past the due date?\nThanks"}),
+        start(&helper_id, "Who owes us money?", "chat-1"),
         manager,
     )
     .await;
-    assert_eq!(status, StatusCode::CREATED, "{started}");
-    assert_eq!(
-        started["chat"]["title"],
-        json!("Who owes us money past the due date?")
-    );
-    assert_eq!(started["chat"]["message_count"], json!(2));
-    assert_eq!(started["messages"][0]["role"], json!("user"));
-    assert_eq!(
-        started["messages"][1],
-        json!({
-            "id": started["messages"][1]["id"], "role": "assistant", "text": REPLY,
-            "created_at": started["messages"][1]["created_at"]
-        })
-    );
-    let chat_id = started["chat"]["id"].as_str().unwrap().to_owned();
-    let (status, more) = call(
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!(refused["error"]["code"], json!("ai_off"));
+    assert_eq!(refused["error"]["details"], json!({"owner": false}));
+    let (_, none) = read(&router, "/api/agent-chats", manager).await;
+    assert_eq!(none["chats"], json!([]));
+    let chat_id = old_chat(
+        &pool,
+        "agent_manager",
+        &helper_id,
+        &["Who owes us money past the due date?", "And the oldest?"],
+    )
+    .await;
+    let messages_path = format!("/api/agent-chats/{chat_id}/messages");
+    let (status, refused) = call(
         &router,
         Method::POST,
-        &format!("/api/agent-chats/{chat_id}/messages"),
-        json!({"text": "And the oldest?", "idempotency_key": "msg-1"}),
+        &messages_path,
+        json!({"text": "And now?", "idempotency_key": "msg-1"}),
         manager,
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "{more}");
-    assert_eq!(more["chat"]["message_count"], json!(4));
-    assert_eq!(more["messages"].as_array().unwrap().len(), 2);
-    let (_, again) = call(
+    assert_eq!(
+        (status, &refused["error"]["code"]),
+        (StatusCode::CONFLICT, &json!("ai_off"))
+    );
+    let (status, _) = call(
         &router,
         Method::POST,
-        &format!("/api/agent-chats/{chat_id}/messages"),
-        json!({"text": "And the oldest?", "idempotency_key": "msg-1"}),
+        &messages_path,
+        json!({"text": "And now?"}),
         manager,
     )
     .await;
-    assert_eq!(again["chat"]["message_count"], json!(4));
-    assert_eq!(again["messages"][0]["id"], more["messages"][0]["id"]);
+    assert!(status.is_client_error(), "a request key is needed");
     // A switched-off agent takes no new chat.
     assert_eq!(
         call(
             &router,
             Method::POST,
             "/api/agent-chats",
-            json!({"agent_id": stock_id, "text": "Hello"}),
+            start(&stock_id, "Hello", "chat-2"),
             manager
         )
         .await
-        .0,
-        StatusCode::CONFLICT
+        .1["error"]["message"],
+        json!("This agent is switched off.")
     );
     // Someone else's chat is not found; a person who may not chat is refused.
     assert_eq!(
@@ -318,6 +354,11 @@ async fn agents_are_shaped_by_their_manager_and_chats_stay_with_their_person() {
     );
     let (_, opened) = read(&router, &format!("/api/agent-chats/{chat_id}"), manager).await;
     assert_eq!(opened["messages"].as_array().unwrap().len(), 4);
+    assert_eq!(opened["messages"][1]["text"], json!(OLD_REPLY));
+    assert_eq!(
+        (&opened["answer"], &opened["low"]),
+        (&Value::Null, &Value::Null)
+    );
     let (_, fav) = call(
         &router,
         Method::POST,
@@ -347,14 +388,7 @@ async fn agents_are_shaped_by_their_manager_and_chats_stay_with_their_person() {
     .await;
     assert_eq!(again["favourite"], json!(true));
     for text in ["Stock count", "What sold today"] {
-        call(
-            &router,
-            Method::POST,
-            "/api/agent-chats",
-            json!({"agent_id": helper_id, "text": text}),
-            manager,
-        )
-        .await;
+        old_chat(&pool, "agent_manager", &helper_id, &[text]).await;
     }
     let (_, found) = read(&router, "/api/agent-chats?q=oldest", manager).await;
     assert_eq!(found["chats"].as_array().unwrap().len(), 1);

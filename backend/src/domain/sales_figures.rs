@@ -133,7 +133,7 @@ pub fn change_percent(now: Decimal, before: Decimal) -> Option<String> {
     Some(format!("{change:.1}"))
 }
 
-async fn business_date(conn: &mut PgConnection) -> Result<NaiveDate, AppError> {
+pub async fn business_date(conn: &mut PgConnection) -> Result<NaiveDate, AppError> {
     Ok(
         sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date")
             .fetch_one(&mut *conn)
@@ -398,9 +398,18 @@ pub async fn daily_sales_series(
         Some(date) => date,
         None => business_date(conn).await?,
     };
+    daily_sales(conn, end, 14).await
+}
+
+/// The same rows for any number of shop days ending `end`.
+pub async fn daily_sales(
+    conn: &mut PgConnection,
+    end: NaiveDate,
+    days: i32,
+) -> Result<Vec<Value>, AppError> {
     let rows = sqlx::query(concat!(
         "WITH days AS (
-            SELECT ($1::date - n) AS day FROM generate_series(0, 13) AS n
+            SELECT ($1::date - n) AS day FROM generate_series(0, $2 - 1) AS n
          ), sales AS (",
         counted_sales_sql!(),
         ")
@@ -409,6 +418,7 @@ pub async fn daily_sales_series(
          GROUP BY d.day ORDER BY d.day"
     ))
     .bind(end)
+    .bind(days)
     .fetch_all(&mut *conn)
     .await?;
     rows.into_iter()

@@ -1,6 +1,6 @@
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
 
 use crate::error::AppError;
 use crate::ids::new_id;
@@ -286,6 +286,13 @@ fn exact_transaction_quantity(
 
 pub async fn list_suggestions(pool: &PgPool) -> Result<Vec<ReorderSuggestion>, AppError> {
     load_suggestions(pool, None).await
+}
+
+/// The same list on the caller's connection.
+pub async fn list_suggestions_on(
+    conn: &mut PgConnection,
+) -> Result<Vec<ReorderSuggestion>, AppError> {
+    load_suggestions(conn, None).await
 }
 
 /// Suggestions for every reorder rule, or only for `variant_id` when given.

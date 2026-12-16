@@ -1,20 +1,25 @@
 //! Agents (12 Dec 2026, migration 0137): the shop's named helpers, who may
-//! chat with them, and each person's saved chats.
+//! chat with them, and each person's saved chats (`docs/specs/ai.md`).
 //!
-//! No helper is connected yet: every message gets the fixed reply
-//! [`ASSISTANT_REPLY`] and is saved. Nothing here reads or changes money or
-//! stock. Agents are archived and chats are cleared, never deleted.
+//! A question is saved and taken in one transaction; its answer is written
+//! by `crate::ai::run` and saved here together with the count. Nothing here
+//! reads or changes money or stock. Agents are archived and chats are
+//! cleared, never deleted.
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
-use crate::auth::extract::Role;
+use crate::ai::ledger::{self as questions, Low, QuestionState, Spent};
+use crate::ai::run::{Question, Said};
+use crate::ai::{AiConfig, Refusal, StopCode};
+use crate::auth::extract::{AuthUser, Role};
 use crate::auth::job::Job;
 use crate::error::AppError;
 use crate::ids::new_id;
 
-pub const ASSISTANT_REPLY: &str = "The Shop helper isn't connected yet. Your message is saved.";
+/// Every reply from before agents were connected. Still shown, never sent.
+const OLD_REPLY: &str = "The Shop helper isn't connected yet. Your message is saved.";
 pub const MODELS: [&str; 3] = ["fast", "balanced", "thorough"];
 pub const TONES: [&str; 3] = ["friendly", "short", "formal"];
 pub const READ_AREAS: [&str; 5] = ["sales", "stock", "purchases", "money", "team"];
@@ -25,6 +30,8 @@ const ALWAYS_KNOW_MAX: usize = 2000;
 const TEXT_MAX: usize = 4000;
 const TITLE_MAX: usize = 80;
 const CHAT_PAGE: i64 = 30;
+/// Earlier messages sent with a question.
+const EARLIER: i64 = 10;
 const QUERY_MAX: usize = 100;
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -735,6 +742,54 @@ pub struct Message {
     pub role: String,
     pub text: String,
     pub created_at: DateTime<Utc>,
+    /// Only for a reply: what it looked up.
+    #[sqlx(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lookups: Option<Vec<String>>,
+}
+
+/// The chat's last question, while it has no answer.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum AnswerState {
+    Writing {
+        question_id: String,
+    },
+    Failed {
+        question_id: String,
+        code: &'static str,
+    },
+}
+
+/// A saved answer, as the answer stream ends with it.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct Answered {
+    pub(crate) message: Message,
+    pub(crate) chat: Chat,
+    pub(crate) low: Option<Low>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum Outcome {
+    Writing,
+    Done(Box<Answered>),
+    Failed(StopCode),
+}
+
+/// The person asking, as the chat rules see them.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Person<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) is_owner: bool,
+}
+
+impl<'a> Person<'a> {
+    pub(crate) fn of(user: &'a AuthUser) -> Self {
+        Self {
+            id: &user.id,
+            is_owner: user.role == Role::Owner,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -744,9 +799,11 @@ pub struct ChatPage {
 }
 
 #[derive(Debug, Serialize)]
-pub struct ChatWithMessages {
-    pub chat: Chat,
-    pub messages: Vec<Message>,
+pub(crate) struct ChatWithMessages {
+    chat: Chat,
+    messages: Vec<Message>,
+    answer: Option<AnswerState>,
+    low: Option<Low>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -754,14 +811,14 @@ pub struct ChatWithMessages {
 pub struct ChatStart {
     pub agent_id: String,
     pub text: String,
-    pub idempotency_key: Option<String>,
+    pub idempotency_key: String,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MessageWrite {
     pub text: String,
-    pub idempotency_key: Option<String>,
+    pub idempotency_key: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -858,12 +915,12 @@ pub async fn list_chats(
     Ok(ChatPage { chats, next_cursor })
 }
 
-async fn own_chat(
+async fn find_chat(
     executor: impl sqlx::PgExecutor<'_>,
     user_id: &str,
     id: &str,
     lock: bool,
-) -> Result<Chat, AppError> {
+) -> Result<Option<Chat>, AppError> {
     const PLAIN: &str = concat!(
         "SELECT ",
         chat_columns!(),
@@ -874,197 +931,547 @@ async fn own_chat(
         chat_columns!(),
         " FROM agent_chats WHERE id = $1 AND user_id = $2 AND cleared_at IS NULL FOR UPDATE"
     );
-    sqlx::query_as::<_, Chat>(if lock { LOCKED } else { PLAIN })
+    Ok(sqlx::query_as::<_, Chat>(if lock { LOCKED } else { PLAIN })
         .bind(id)
         .bind(user_id)
         .fetch_optional(executor)
+        .await?)
+}
+
+async fn own_chat(
+    executor: impl sqlx::PgExecutor<'_>,
+    user_id: &str,
+    id: &str,
+    lock: bool,
+) -> Result<Chat, AppError> {
+    find_chat(executor, user_id, id, lock)
         .await?
         .ok_or_else(|| AppError::not_found("Chat not found."))
 }
 
+/// Messages from one place in the chat on, at most `limit`, each reply with
+/// its look-ups. A reply always comes right after its question.
 async fn messages(
-    executor: impl sqlx::PgExecutor<'_>,
+    conn: &mut PgConnection,
     chat_id: &str,
     from_sequence: i32,
+    limit: Option<i64>,
 ) -> Result<Vec<Message>, AppError> {
-    Ok(sqlx::query_as(
+    let mut messages: Vec<Message> = sqlx::query_as(
         "SELECT id, role, text, created_at FROM agent_messages
-         WHERE chat_id = $1 AND sequence >= $2 ORDER BY sequence",
+         WHERE chat_id = $1 AND sequence >= $2 ORDER BY sequence LIMIT $3",
     )
     .bind(chat_id)
     .bind(from_sequence)
-    .fetch_all(executor)
-    .await?)
+    .bind(limit)
+    .fetch_all(&mut *conn)
+    .await?;
+    let question_of: Vec<Option<String>> = messages
+        .iter()
+        .enumerate()
+        .map(|(at, message)| {
+            let before = at.checked_sub(1).map(|at| &messages[at])?;
+            (message.role == "assistant" && before.role == "user").then(|| before.id.clone())
+        })
+        .collect();
+    let asked: Vec<String> = question_of.iter().flatten().cloned().collect();
+    if asked.is_empty() {
+        return Ok(messages);
+    }
+    let mut lookups = questions::lookups_of(conn, &asked).await?;
+    for (message, question) in messages.iter_mut().zip(question_of) {
+        if let Some(question) = question {
+            message.lookups = Some(lookups.remove(&question).unwrap_or_default());
+        }
+    }
+    Ok(messages)
 }
 
-pub async fn open_chat(
+/// The state of the chat's last question; `None` when it has its answer.
+async fn last_answer(
+    conn: &mut PgConnection,
+    chat_id: &str,
+) -> Result<Option<AnswerState>, AppError> {
+    let last: Option<(String, String)> = sqlx::query_as(
+        "SELECT id, role FROM agent_messages WHERE chat_id = $1 ORDER BY sequence DESC LIMIT 1",
+    )
+    .bind(chat_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((question_id, _)) = last.filter(|(_, role)| role == "user") else {
+        return Ok(None);
+    };
+    Ok(
+        match questions::state_of_question(conn, &question_id).await? {
+            Some(QuestionState::Writing) => Some(AnswerState::Writing { question_id }),
+            Some(QuestionState::Failed(code)) => Some(AnswerState::Failed {
+                question_id,
+                code: code.as_str(),
+            }),
+            Some(QuestionState::Answered) | None => None,
+        },
+    )
+}
+
+async fn with_answer(
+    conn: &mut PgConnection,
+    person: Person<'_>,
+    chat: Chat,
+    messages: Vec<Message>,
+) -> Result<ChatWithMessages, AppError> {
+    Ok(ChatWithMessages {
+        answer: last_answer(conn, &chat.id).await?,
+        low: questions::low_for(conn, person.is_owner).await?,
+        chat,
+        messages,
+    })
+}
+
+/// One moment of the shop, so an answer saved meanwhile is either all there
+/// or not there yet.
+async fn one_moment(pool: &PgPool) -> Result<Transaction<'static, Postgres>, AppError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+pub(crate) async fn open_chat(
     pool: &PgPool,
-    user_id: &str,
+    person: Person<'_>,
     id: &str,
 ) -> Result<ChatWithMessages, AppError> {
     expire(pool).await?;
-    let chat = own_chat(pool, user_id, id, false).await?;
-    let messages = messages(pool, id, 1).await?;
-    Ok(ChatWithMessages { chat, messages })
+    let mut tx = one_moment(pool).await?;
+    let chat = own_chat(&mut *tx, person.id, id, false).await?;
+    let messages = messages(&mut tx, id, 1, None).await?;
+    let opened = with_answer(&mut tx, person, chat, messages).await?;
+    tx.commit().await?;
+    Ok(opened)
 }
 
-/// The person's message and the fixed reply, as the next two in the chat.
-async fn append_pair(
-    tx: &mut Transaction<'_, Postgres>,
-    chat_id: &str,
-    next: i32,
-    text: &str,
-    key: Option<(&str, &str)>,
-) -> Result<(), AppError> {
-    sqlx::query(
-        "INSERT INTO agent_messages (id, chat_id, sequence, role, text, idempotency_key, request_hash)
-         VALUES ($1, $2, $3, 'user', $4, $5, $6),
-                ($7, $2, $3 + 1, 'assistant', $8, NULL, NULL)",
-    )
-    .bind(new_id())
-    .bind(chat_id)
-    .bind(next)
-    .bind(text)
-    .bind(key.map(|(key, _)| key))
-    .bind(key.map(|(_, hash)| hash))
-    .bind(new_id())
-    .bind(ASSISTANT_REPLY)
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
-}
-
-async fn chat_agent_usable(
+async fn usable_agent(
     tx: &mut Transaction<'_, Postgres>,
     agent_id: &str,
-) -> Result<(), AppError> {
-    let usable: Option<bool> =
-        sqlx::query_scalar("SELECT enabled AND archived_at IS NULL FROM agents WHERE id = $1")
-            .bind(agent_id)
-            .fetch_optional(&mut **tx)
-            .await?;
-    match usable {
-        Some(true) => Ok(()),
-        Some(false) => Err(AppError::conflict("This agent is switched off.")),
-        None => Err(AppError::not_found("Agent not found.")),
+) -> Result<Agent, AppError> {
+    let agent = fetch(&mut **tx, agent_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("Agent not found."))?;
+    if agent.enabled && agent.archived_at.is_none() {
+        Ok(agent)
+    } else {
+        Err(AppError::conflict("This agent is switched off."))
     }
 }
 
-fn optional_key(key: Option<&str>) -> Result<Option<&str>, AppError> {
-    match key {
-        None => Ok(None),
-        Some(key) => {
-            super::ledger::require_idempotency_key(key)?;
-            Ok(Some(key))
-        }
-    }
+/// A question to take, already saved in the open transaction. The chat row
+/// is locked, or new.
+struct Asked {
+    agent: Agent,
+    chat_id: String,
+    question_id: String,
+    sequence: i32,
+    text: String,
 }
 
-pub async fn start_chat(
+/// Takes the question, or refuses; a refusal undoes the whole transaction,
+/// so neither the question nor a new chat is kept.
+async fn take(
+    tx: &mut Transaction<'_, Postgres>,
+    config: &AiConfig,
+    person: Person<'_>,
+    asked: Asked,
+) -> Result<Question, AppError> {
+    let held = questions::take(
+        tx,
+        config,
+        questions::Asker {
+            user_id: person.id,
+            is_owner: person.is_owner,
+            agent_id: &asked.agent.id,
+            chat_id: &asked.chat_id,
+            question_id: &asked.question_id,
+        },
+    )
+    .await?;
+    let place = config
+        .slots
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| Refusal::Busy.error(person.is_owner, json!({})))?;
+    let mut earlier: Vec<(String, String)> = sqlx::query_as(
+        "SELECT role, text FROM agent_messages
+         WHERE chat_id = $1 AND sequence < $2 AND NOT (role = 'assistant' AND text = $3)
+         ORDER BY sequence DESC LIMIT $4",
+    )
+    .bind(&asked.chat_id)
+    .bind(asked.sequence)
+    .bind(OLD_REPLY)
+    .bind(EARLIER)
+    .fetch_all(&mut **tx)
+    .await?;
+    earlier.reverse();
+    Ok(Question {
+        held,
+        _place: place,
+        agent: asked.agent,
+        chat_id: asked.chat_id,
+        id: asked.question_id,
+        text: asked.text,
+        earlier: earlier
+            .into_iter()
+            .map(|(role, text)| Said {
+                by_person: role == "user",
+                text,
+            })
+            .collect(),
+    })
+}
+
+/// A new chat with its first question. The second value is the question to
+/// answer now; `None` for a repeat of an earlier request.
+pub(crate) async fn start_chat(
     pool: &PgPool,
-    user_id: &str,
+    config: &AiConfig,
+    person: Person<'_>,
     start: ChatStart,
-) -> Result<(ChatWithMessages, bool), AppError> {
+) -> Result<(ChatWithMessages, Option<Question>), AppError> {
     let text = message_text(&start.text)?;
-    let key = optional_key(start.idempotency_key.as_deref())?;
+    let key = start.idempotency_key.as_str();
+    super::ledger::require_idempotency_key(key)?;
     let hash = super::ledger::hash_payload(&json!({"agent_id": start.agent_id, "text": text}));
     let mut tx = pool.begin().await?;
     expire(&mut *tx).await?;
-    if let Some(key) = key {
-        super::business_lock::lock_business_key(&mut tx, &format!("agent-chat:{user_id}:{key}"))
-            .await?;
-        let replay: Option<(String, String)> = sqlx::query_as(
-            "SELECT id, request_hash FROM agent_chats WHERE user_id = $1 AND idempotency_key = $2",
-        )
-        .bind(user_id)
-        .bind(key)
-        .fetch_optional(&mut *tx)
+    super::business_lock::lock_business_key(&mut tx, &format!("agent-chat:{}:{key}", person.id))
         .await?;
-        if let Some((id, stored)) = replay {
-            if stored != hash {
-                return Err(AppError::idempotency_mismatch());
-            }
-            tx.commit().await?;
-            return Ok((open_chat(pool, user_id, &id).await?, false));
+    let replay: Option<(String, String)> = sqlx::query_as(
+        "SELECT id, request_hash FROM agent_chats WHERE user_id = $1 AND idempotency_key = $2",
+    )
+    .bind(person.id)
+    .bind(key)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((id, stored)) = replay {
+        if stored != hash {
+            return Err(AppError::idempotency_mismatch());
         }
+        tx.commit().await?;
+        return Ok((open_chat(pool, person, &id).await?, None));
     }
-    chat_agent_usable(&mut tx, &start.agent_id).await?;
+    let agent = usable_agent(&mut tx, &start.agent_id).await?;
     let id = new_id();
     sqlx::query(
         "INSERT INTO agent_chats (id, agent_id, user_id, title, message_count, idempotency_key, request_hash)
-         VALUES ($1, $2, $3, $4, 2, $5, $6)",
+         VALUES ($1, $2, $3, $4, 1, $5, $6)",
     )
     .bind(&id)
     .bind(&start.agent_id)
-    .bind(user_id)
+    .bind(person.id)
     .bind(title_for(&text))
     .bind(key)
-    .bind(key.map(|_| hash.as_str()))
+    .bind(&hash)
     .execute(&mut *tx)
     .await?;
-    append_pair(&mut tx, &id, 1, &text, None).await?;
-    let chat = own_chat(&mut *tx, user_id, &id, false).await?;
-    let messages = messages(&mut *tx, &id, 1).await?;
+    let question_id = save_message(&mut tx, &id, 1, "user", &text, None).await?;
+    let question = take(
+        &mut tx,
+        config,
+        person,
+        Asked {
+            agent,
+            chat_id: id.clone(),
+            question_id,
+            sequence: 1,
+            text,
+        },
+    )
+    .await?;
+    let chat = own_chat(&mut *tx, person.id, &id, false).await?;
+    let messages = messages(&mut tx, &id, 1, None).await?;
+    let opened = with_answer(&mut tx, person, chat, messages).await?;
     tx.commit().await?;
-    Ok((ChatWithMessages { chat, messages }, true))
+    Ok((opened, Some(question)))
 }
 
-pub async fn add_message(
+async fn save_message(
+    tx: &mut Transaction<'_, Postgres>,
+    chat_id: &str,
+    sequence: i32,
+    role: &str,
+    text: &str,
+    key: Option<(&str, &str)>,
+) -> Result<String, AppError> {
+    let id = new_id();
+    sqlx::query(
+        "INSERT INTO agent_messages (id, chat_id, sequence, role, text, idempotency_key, request_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(&id)
+    .bind(chat_id)
+    .bind(sequence)
+    .bind(role)
+    .bind(text)
+    .bind(key.map(|(key, _)| key))
+    .bind(key.map(|(_, hash)| hash))
+    .execute(&mut **tx)
+    .await?;
+    Ok(id)
+}
+
+async fn count_message(
+    tx: &mut Transaction<'_, Postgres>,
+    chat_id: &str,
+) -> Result<Chat, AppError> {
+    Ok(sqlx::query_as(concat!(
+        "UPDATE agent_chats SET message_count = message_count + 1,
+                last_message_at = clock_timestamp()
+         WHERE id = $1 RETURNING ",
+        chat_columns!()
+    ))
+    .bind(chat_id)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+/// The next question of a chat. As [`start_chat`] for repeats.
+pub(crate) async fn add_message(
     pool: &PgPool,
-    user_id: &str,
+    config: &AiConfig,
+    person: Person<'_>,
     chat_id: &str,
     write: MessageWrite,
-) -> Result<ChatWithMessages, AppError> {
+) -> Result<(ChatWithMessages, Option<Question>), AppError> {
     let text = message_text(&write.text)?;
-    let key = optional_key(write.idempotency_key.as_deref())?;
+    let key = write.idempotency_key.as_str();
+    super::ledger::require_idempotency_key(key)?;
     let hash = super::ledger::hash_payload(&json!({"text": text}));
     let mut tx = pool.begin().await?;
     expire(&mut *tx).await?;
-    let chat = own_chat(&mut *tx, user_id, chat_id, true).await?;
-    if let Some(key) = key {
-        let replay: Option<(i32, String)> = sqlx::query_as(
-            "SELECT sequence, request_hash FROM agent_messages
-             WHERE chat_id = $1 AND idempotency_key = $2",
-        )
-        .bind(chat_id)
-        .bind(key)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if let Some((sequence, stored)) = replay {
-            if stored != hash {
-                return Err(AppError::idempotency_mismatch());
-            }
-            let messages = messages(&mut *tx, chat_id, sequence)
-                .await?
-                .into_iter()
-                .take(2)
-                .collect();
-            tx.commit().await?;
-            return Ok(ChatWithMessages { chat, messages });
-        }
-    }
-    chat_agent_usable(&mut tx, &chat.agent_id).await?;
-    let next = chat.message_count + 1;
-    append_pair(
-        &mut tx,
-        chat_id,
-        next,
-        &text,
-        key.map(|key| (key, hash.as_str())),
-    )
-    .await?;
-    sqlx::query(
-        "UPDATE agent_chats SET message_count = message_count + 2,
-                last_message_at = clock_timestamp()
-         WHERE id = $1",
+    let chat = own_chat(&mut *tx, person.id, chat_id, true).await?;
+    let replay: Option<(i32, String)> = sqlx::query_as(
+        "SELECT sequence, request_hash FROM agent_messages
+         WHERE chat_id = $1 AND idempotency_key = $2",
     )
     .bind(chat_id)
-    .execute(&mut *tx)
+    .bind(key)
+    .fetch_optional(&mut *tx)
     .await?;
-    let chat = own_chat(&mut *tx, user_id, chat_id, false).await?;
-    let messages = messages(&mut *tx, chat_id, next).await?;
+    if let Some((sequence, stored)) = replay {
+        if stored != hash {
+            return Err(AppError::idempotency_mismatch());
+        }
+        let mut pair = messages(&mut tx, chat_id, sequence, Some(2)).await?;
+        // After a question that failed comes the next question, not an answer.
+        if pair.get(1).is_some_and(|next| next.role == "user") {
+            pair.truncate(1);
+        }
+        let opened = with_answer(&mut tx, person, chat, pair).await?;
+        tx.commit().await?;
+        return Ok((opened, None));
+    }
+    let agent = usable_agent(&mut tx, &chat.agent_id).await?;
+    let sequence = chat.message_count + 1;
+    let question_id = save_message(
+        &mut tx,
+        chat_id,
+        sequence,
+        "user",
+        &text,
+        Some((key, &hash)),
+    )
+    .await?;
+    let question = take(
+        &mut tx,
+        config,
+        person,
+        Asked {
+            agent,
+            chat_id: chat_id.to_owned(),
+            question_id,
+            sequence,
+            text,
+        },
+    )
+    .await?;
+    let chat = count_message(&mut tx, chat_id).await?;
+    let messages = messages(&mut tx, chat_id, sequence, None).await?;
+    let opened = with_answer(&mut tx, person, chat, messages).await?;
     tx.commit().await?;
-    Ok(ChatWithMessages { chat, messages })
+    Ok((opened, Some(question)))
+}
+
+/// Asks the chat's last question again. `None` when it is being answered
+/// already, so pressing twice asks once.
+pub(crate) async fn retry(
+    pool: &PgPool,
+    config: &AiConfig,
+    person: Person<'_>,
+    chat_id: &str,
+    question_id: &str,
+) -> Result<(Option<AnswerState>, Option<Question>), AppError> {
+    let mut tx = pool.begin().await?;
+    expire(&mut *tx).await?;
+    let chat = own_chat(&mut *tx, person.id, chat_id, true).await?;
+    let last: Option<(String, String, i32, String)> = sqlx::query_as(
+        "SELECT id, role, sequence, text FROM agent_messages
+         WHERE chat_id = $1 ORDER BY sequence DESC LIMIT 1",
+    )
+    .bind(chat_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((_, _, sequence, text)) =
+        last.filter(|(id, role, ..)| id == question_id && role == "user")
+    else {
+        own_question(&mut tx, chat_id, question_id).await?;
+        return Err(AppError::conflict(
+            "Only the last question of a chat can be asked again. Open the chat again.",
+        ));
+    };
+    let question = match questions::state_of_question(&mut tx, question_id).await? {
+        Some(QuestionState::Writing) => None,
+        _ => {
+            let agent = usable_agent(&mut tx, &chat.agent_id).await?;
+            Some(
+                take(
+                    &mut tx,
+                    config,
+                    person,
+                    Asked {
+                        agent,
+                        chat_id: chat_id.to_owned(),
+                        question_id: question_id.to_owned(),
+                        sequence,
+                        text,
+                    },
+                )
+                .await?,
+            )
+        }
+    };
+    let answer = last_answer(&mut tx, chat_id).await?;
+    tx.commit().await?;
+    Ok((answer, question))
+}
+
+async fn own_question(
+    conn: &mut PgConnection,
+    chat_id: &str,
+    question_id: &str,
+) -> Result<i32, AppError> {
+    sqlx::query_scalar(
+        "SELECT sequence FROM agent_messages WHERE id = $1 AND chat_id = $2 AND role = 'user'",
+    )
+    .bind(question_id)
+    .bind(chat_id)
+    .fetch_optional(conn)
+    .await?
+    .ok_or_else(|| AppError::not_found("Question not found."))
+}
+
+/// What became of one question of this person's own chat.
+pub(crate) async fn outcome(
+    conn: &mut PgConnection,
+    person: Person<'_>,
+    chat_id: &str,
+    question_id: &str,
+) -> Result<Outcome, AppError> {
+    let chat = own_chat(&mut *conn, person.id, chat_id, false).await?;
+    let sequence = own_question(conn, chat_id, question_id).await?;
+    let state = questions::state_of_question(conn, question_id).await?;
+    let pair = messages(conn, chat_id, sequence, Some(2)).await?;
+    if let Some(message) = pair.into_iter().find(|message| message.role == "assistant") {
+        let low = questions::low_for(conn, person.is_owner).await?;
+        return Ok(Outcome::Done(Box::new(Answered { message, chat, low })));
+    }
+    Ok(match state {
+        Some(QuestionState::Writing) => Outcome::Writing,
+        Some(QuestionState::Failed(code)) => Outcome::Failed(code),
+        // Answered between the two reads, or never taken.
+        Some(QuestionState::Answered) | None => Outcome::Failed(StopCode::Interrupted),
+    })
+}
+
+/// The state of a chat's last question, for the answer of stop.
+pub(crate) async fn answer_state(
+    pool: &PgPool,
+    person: Person<'_>,
+    chat_id: &str,
+    question_id: &str,
+) -> Result<Option<AnswerState>, AppError> {
+    let mut tx = one_moment(pool).await?;
+    own_chat(&mut *tx, person.id, chat_id, false).await?;
+    own_question(&mut tx, chat_id, question_id).await?;
+    let answer = last_answer(&mut tx, chat_id).await?;
+    tx.commit().await?;
+    Ok(answer)
+}
+
+/// Whether this person still works here and may still chat.
+pub(crate) async fn still_may_chat(
+    conn: &mut PgConnection,
+    user_id: &str,
+) -> Result<bool, AppError> {
+    let job: Option<String> = sqlx::query_scalar(concat!(
+        "SELECT job FROM (SELECT is_active, ",
+        crate::job_sql!("job", "role"),
+        " FROM users WHERE id = $1) person WHERE is_active"
+    ))
+    .bind(user_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(job) = job.as_deref().and_then(Job::parse) else {
+        return Ok(false);
+    };
+    Ok(may_chat(job.role(), job, &load_settings(conn).await?))
+}
+
+/// Saves an answer and counts its question, together or not at all. An
+/// answer whose chat was cleared, or whose person may not chat any more, is
+/// thrown away and its question given back.
+pub(crate) async fn save_answer(
+    pool: &PgPool,
+    user: &AuthUser,
+    question: &Question,
+    text: &str,
+    spent: &Spent,
+) -> Result<Outcome, AppError> {
+    let person = Person::of(user);
+    let mut tx = pool.begin().await?;
+    let Some(chat) = find_chat(&mut *tx, person.id, &question.chat_id, true).await? else {
+        return throw_away(tx, question, spent).await;
+    };
+    if !still_may_chat(&mut tx, person.id).await? {
+        return throw_away(tx, question, spent).await;
+    }
+    if !questions::finish(&mut tx, &question.held.id, spent).await? {
+        tx.rollback().await?;
+        let mut tx = one_moment(pool).await?;
+        return outcome(&mut tx, person, &question.chat_id, &question.id).await;
+    }
+    save_message(
+        &mut tx,
+        &chat.id,
+        chat.message_count + 1,
+        "assistant",
+        text,
+        None,
+    )
+    .await?;
+    count_message(&mut tx, &chat.id).await?;
+    let done = outcome(&mut tx, person, &question.chat_id, &question.id).await?;
+    tx.commit().await?;
+    Ok(done)
+}
+
+async fn throw_away(
+    mut tx: Transaction<'_, Postgres>,
+    question: &Question,
+    spent: &Spent,
+) -> Result<Outcome, AppError> {
+    questions::release(&mut tx, &question.held.id, StopCode::Stopped, spent).await?;
+    tx.commit().await?;
+    Ok(Outcome::Failed(StopCode::Stopped))
 }
 
 pub async fn set_favourite(

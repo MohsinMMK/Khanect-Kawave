@@ -23,7 +23,7 @@ use crate::test_support::{
 };
 use crate::{AppState, DatabaseState, app, bootstrap_owner};
 
-const GOOD_KEY: &str = "test-key-good-0000abcd";
+pub(crate) const GOOD_KEY: &str = "test-key-good-0000abcd";
 const OTHER_KEY: &str = "test-key-good-1111wxyz";
 /// In every made-up key, so any leak is found by one search.
 const KEY_MARK: &str = "test-key";
@@ -106,24 +106,24 @@ async fn answer(
     .into_response()
 }
 
-struct Reply {
-    status: StatusCode,
-    body: Value,
+pub(crate) struct Reply {
+    pub(crate) status: StatusCode,
+    pub(crate) body: Value,
 }
 
 impl Reply {
-    fn code(&self) -> &str {
+    pub(crate) fn code(&self) -> &str {
         self.body["error"]["code"].as_str().unwrap_or("")
     }
 
     #[track_caller]
-    fn ok(self) -> Value {
+    pub(crate) fn ok(self) -> Value {
         assert!(self.status.is_success(), "{} {}", self.status, self.body);
         self.body
     }
 
     #[track_caller]
-    fn refused(&self, status: u16, code: &str) {
+    pub(crate) fn refused(&self, status: u16, code: &str) {
         assert_eq!(
             (self.status.as_u16(), self.code()),
             (status, code),
@@ -134,7 +134,7 @@ impl Reply {
 }
 
 /// One request; no answer ever holds any part of a key but its end.
-async fn call(
+pub(crate) async fn call(
     router: &Router,
     method: Method,
     path: &str,
@@ -169,7 +169,7 @@ async fn write(
     call(router, method, path, body, Some(cookies)).await
 }
 
-async fn shop_lease(state: &AppState, id: &str) -> RegisteredBusinessLease {
+pub(crate) async fn shop_lease(state: &AppState, id: &str) -> RegisteredBusinessLease {
     resolve_registered_business(state, id).await.unwrap()
 }
 
@@ -225,7 +225,7 @@ async fn state_of(pool: &PgPool, question: &str) -> Option<QuestionState> {
 }
 
 /// Put the shop on Kawave AI with a gift of `questions`.
-async fn give(control: &PgPool, shop: &str, questions: i32) {
+pub(crate) async fn give(control: &PgPool, shop: &str, questions: i32) {
     let operator = match sqlx::query_scalar::<_, String>(
         "SELECT operator_id FROM kawave_control.console_operators LIMIT 1",
     )
@@ -256,7 +256,7 @@ async fn give(control: &PgPool, shop: &str, questions: i32) {
     set_payer(control, shop, "kawave").await;
 }
 
-async fn set_payer(control: &PgPool, shop: &str, payer: &str) {
+pub(crate) async fn set_payer(control: &PgPool, shop: &str, payer: &str) {
     sqlx::query(
         "INSERT INTO kawave_control.ai_settings (business_id, payer) VALUES ($1, $2)
          ON CONFLICT (business_id) DO UPDATE SET payer = EXCLUDED.payer",
@@ -268,7 +268,7 @@ async fn set_payer(control: &PgPool, shop: &str, payer: &str) {
     .unwrap();
 }
 
-async fn run(control: &PgPool, statement: &'static str, shop: &str) {
+pub(crate) async fn run(control: &PgPool, statement: &'static str, shop: &str) {
     sqlx::query(statement)
         .bind(shop)
         .execute(control)
@@ -276,7 +276,7 @@ async fn run(control: &PgPool, statement: &'static str, shop: &str) {
         .unwrap();
 }
 
-async fn count(control: &PgPool, query: &'static str) -> i64 {
+pub(crate) async fn count(control: &PgPool, query: &'static str) -> i64 {
     sqlx::query_scalar(query).fetch_one(control).await.unwrap()
 }
 
@@ -1107,6 +1107,18 @@ async fn months_follow_the_first_start_in_the_shops_own_time() {
             "2099-07-31 01:00",
         ]
     );
+    // The Console shows the shop's time zone, and never the original shop,
+    // which nothing can be recorded for.
+    assert_eq!(desk.shop_ai().await["time_zone"], "Asia/Qatar");
+    give(&desk.control, "legacy-public", 5).await;
+    let shops = desk.overview().await["shops"].clone();
+    let listed: Vec<&Value> = shops
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|shop| &shop["business_id"])
+        .collect();
+    assert_eq!(listed, [&json!(desk.shop)]);
     // Started at once, the new term does not wait.
     let now = desk.pay(desk.payment(&desk.plan, 1, "now")).await.ok();
     assert!(now["ends_at"].as_str().unwrap() < "2099");
@@ -1408,7 +1420,7 @@ async fn owners_are_told_once_and_only_while_email_is_on() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
-async fn the_original_shop_has_ai_and_a_missing_schema_has_none() {
+async fn the_original_shop_has_only_an_own_key_and_a_missing_schema_has_no_ai() {
     let _guard = LIVE_DB.lock().await;
     let db = OwnedTestPostgres::spawn();
     let pool = db.migrated_pool().await;
@@ -1446,28 +1458,62 @@ async fn the_original_shop_has_ai_and_a_missing_schema_has_none() {
             Some(&owner),
         )
     };
+    // Nothing can be paid for it, so Kawave AI is not offered to it.
+    let page = || call(&router, Method::GET, "/api/ai", Value::Null, Some(&owner));
+    assert_eq!(
+        page().await.ok()["available"],
+        json!({"kawave": false, "own_key": true, "providers": ["openai", "deepseek"]})
+    );
     assert!(put("not the password", 1).await.status.is_client_error());
-    assert_eq!(put(password, 1).await.ok()["payer"], "kawave");
+    put(password, 1).await.refused(503, "ai_paused");
+    call(
+        &router,
+        Method::POST,
+        "/api/ai/requests",
+        json!({"plan_id": "x", "months": 1, "idempotency_key": "key-00001"}),
+        Some(&owner),
+    )
+    .await
+    .refused(503, "ai_paused");
     give(&pool, "legacy-public", 5).await;
-    let held = take(&pool, &ai, "p1", "c1", "q1").await.unwrap();
-    assert!(finish(&pool, &held).await);
+    assert_eq!(
+        stopped(take(&pool, &ai, "p1", "c1", "q1").await).code,
+        "ai_paused"
+    );
     let low = || async {
         let mut conn = pool.acquire().await.unwrap();
-        (
-            ledger::low_for(&mut conn, true).await.unwrap(),
-            ledger::low_for(&mut conn, false).await.unwrap(),
-        )
+        ledger::low_for(&mut conn, true).await.unwrap()
     };
-    assert_eq!(low().await, (None, None), "four of five are left");
-    run(
-        &pool,
-        "UPDATE kawave_control.ai_allowances SET questions = 1 WHERE business_id = $1",
-        "legacy-public",
+
+    // A chat from before, with a question nobody answered at its end.
+    sqlx::raw_sql(
+        "INSERT INTO agents (id, name, colour, is_default, enabled, created_by_user_id, updated_by_user_id)
+             SELECT 'old-agent', 'Helper', '#5e6ad2', TRUE, TRUE, id, id FROM users;
+         INSERT INTO agent_chats (id, agent_id, user_id, title, message_count)
+             SELECT 'old-chat', 'old-agent', id, 'Hello', 3 FROM users;
+         INSERT INTO agent_messages (id, chat_id, sequence, role, text)
+             VALUES ('old-message-1', 'old-chat', 1, 'user', 'Hello'),
+                    ('old-message-2', 'old-chat', 2, 'assistant', 'Not yet.'),
+                    ('old-message-3', 'old-chat', 3, 'user', 'And now?');",
     )
-    .await;
-    let (for_owner, for_staff) = low().await;
-    assert_eq!(for_owner.map(|low| low.left), Some(0));
-    assert_eq!(for_staff, None);
+    .execute(&pool)
+    .await
+    .unwrap();
+    let chat_opens = || async {
+        let path = "/api/agent-chats/old-chat";
+        let chat = call(&router, Method::GET, path, Value::Null, Some(&owner))
+            .await
+            .ok();
+        assert_eq!(chat["messages"].as_array().unwrap().len(), 3);
+        assert_eq!(chat["messages"][1]["lookups"], json!([]));
+        assert_eq!(
+            (&chat["answer"], &chat["low"]),
+            (&Value::Null, &Value::Null)
+        );
+        let again = format!("{path}/answer/old-message-3/retry");
+        call(&router, Method::POST, &again, json!({}), Some(&owner)).await
+    };
+    chat_opens().await.refused(503, "ai_paused");
 
     // A database without the AI tables: no AI, and every page still opens.
     for table in [
@@ -1493,10 +1539,9 @@ async fn the_original_shop_has_ai_and_a_missing_schema_has_none() {
         "ai_off"
     );
     assert_eq!(state_of(&pool, "q1").await, None);
-    assert_eq!(low().await, (None, None));
-    let page = call(&router, Method::GET, "/api/ai", Value::Null, Some(&owner))
-        .await
-        .ok();
+    assert_eq!(low().await, None);
+    chat_opens().await.refused(409, "ai_off");
+    let page = page().await.ok();
     assert_eq!(page["payer"], "off");
     assert_eq!(page["available"]["providers"], json!([]));
     assert_eq!(
@@ -1513,7 +1558,8 @@ async fn the_original_shop_has_ai_and_a_missing_schema_has_none() {
         "ai_off"
     );
     assert_eq!(state_of(&pool, "q1").await, None);
-    assert_eq!(low().await, (None, None));
+    assert_eq!(low().await, None);
+    chat_opens().await.refused(409, "ai_off");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
