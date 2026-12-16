@@ -17,7 +17,7 @@ Each shop has one payer, kept in `ai_settings.payer`:
 - The payer is read once when a question is taken and never changes for that question. **Nothing ever falls back** from a shop's own key to Kawave's key, or the other way.
 - `resolve_payer(shop, person)` is the only place that decides it, so a payer that belongs to one person can be added later. Signing in with a ChatGPT or Claude account is not offered: the providers do not open that to hosted apps without their approval ([backlog](../status.md#open-backlog)).
 - The owner alone reads and changes these settings (role `owner`; no separate capability). Changing the payer and adding, replacing or removing a key need the current password or a Google confirmation ([step-up](platform.md#roles-and-capabilities)). Choosing limits does not.
-- The shop key of every table is the managed `business_id`, or `legacy-public` for the original shop. A connection whose shop cannot be named has no AI.
+- The shop key of every table is the managed `business_id`, or `legacy-public` for the original shop. A connection whose shop cannot be named has no AI. The original shop has no row in the Console's shop list, so a payment cannot be recorded for it: there Kawave AI is not offered (`available.kawave` is false, a request answers `ai_paused`, and it is left out of the Console's AI list) and only an own key works.
 
 ## Questions and allowances
 
@@ -28,7 +28,7 @@ Each shop has one payer, kept in `ai_settings.payer`:
 - Paying again while a plan runs starts the new term when the current one ends, unless the operator starts it at once.
 - At zero only AI answers stop. Nothing else in the shop changes.
 - Limits the owner may set: most questions one person asks in a period, and, with an own key, most questions the shop asks in a month. The period is the active plan month for `kawave` and the calendar month in the shop's time zone for `own_key`.
-- Fixed protection: one question at a time in a chat, 2 at a time per person, 3 per shop, 8 on the server, 30 taken per person in 10 minutes whatever became of them, and a daily ceiling for all shops together on Kawave's key that the operator sets. Failed and stopped questions count towards the last two.
+- Fixed protection: one question at a time in a chat, 2 at a time per person, 3 per shop, 8 on the server, 30 taken per person in 10 minutes whatever became of them, and a daily ceiling (UTC day) for all shops together on Kawave's key that the operator sets. Failed and stopped questions count towards the last two.
 
 ### The ledger
 
@@ -41,7 +41,7 @@ Each shop has one payer, kept in `ai_settings.payer`:
 
 The minute sweep releases rows held for more than 5 minutes (an answer is cut off at 2 minutes). Startup releases every held row: the server is one process, so nobody is still answering.
 
-Lock order everywhere: chat row, then `ai_settings`, then plan, payment, allowance and usage rows.
+Lock order everywhere: chat row, then `ai_settings`, then `ai_service` (Kawave questions only), then plan, payment, allowance and usage rows.
 
 ## Control migration 0026
 
@@ -67,7 +67,7 @@ All in `kawave_control`, so a shop's export never holds a key.
 - Sealed with AES-256-GCM under `KHANECT_AI_SEAL_KEY`, bound to `business:<id>:ai:<provider>`, so a copied row does not open for another shop. Without that variable own keys are refused (`ai_own_key_unavailable`); a key is never stored unsealed.
 - A new key is tried once with the provider before it is saved: a one-word request, not a list of models, so a restricted key works. 5 tries per shop in 10 minutes.
 - No route returns a key. The owner sees the last four characters, who added it, when, and the last check.
-- Removing a key deletes the row and turns the payer `off`. Closing a shop deletes its key.
+- Removing a key deletes the row, and turns the payer `off` when it was `own_key`. Closing a shop deletes its key and cancels its open request. A saved key that no longer opens (the sealing key was lost or changed) reads as `refused`.
 - The provider addresses are fixed. `KHANECT_AI_OPENAI_URL` and `KHANECT_AI_DEEPSEEK_URL` accept only the official host over https, or a loopback address for tests.
 
 ## What an answer may look up
@@ -125,7 +125,7 @@ A new message is allowed after a failed one. Then the failed question stays as i
 | --- | --- |
 | `GET /api/ai` | the whole page, below |
 | `PUT /api/ai/settings` `{payer, person_limit, month_limit, expected_version, current_password?, google_confirmation?}` | 200 the page. The proof is needed when `payer` changes. `own_key` without a key: `ai_no_key` |
-| `POST /api/ai/requests` `{plan_id, months, idempotency_key}` | 201 the page; replaces an open request; does not change the payer or start anything |
+| `POST /api/ai/requests` `{plan_id, months, idempotency_key}` | 201 the page (200 on a replay); extra questions send `months: 1`; replaces an open request; does not change the payer or start anything |
 | `POST /api/ai/requests/{id}/cancel` `{}` | 200 the page |
 | `PUT /api/ai/key` `{provider, key, current_password?, google_confirmation?}` | tries, seals and saves it and sets the payer `own_key`; 200 the page |
 | `POST /api/ai/key/check` `{}` | tries the saved key; 200 the page |
@@ -146,11 +146,11 @@ The page:
   plans: [{ id, kind, name, questions, currency, price_1, price_6, price_12 }] }
 ```
 
-`ending` is 14 days or less with no later term paid. `ended` stays for 90 days. `available.kawave` needs Kawave's key and the service not paused. Amounts are decimal strings.
+`ending` is 14 days or less with no later term paid. `ended` stays for 90 days. Plan months follow the shop's time zone. `available.kawave` needs Kawave's key and the service not paused. Amounts are decimal strings.
 
 ### Stops
 
-Every code is a definite refusal: nothing was saved or counted, and the typed text stays in the box. `error.details` has `{owner: bool}`; only an owner reads why, others read that AI is not on or to ask the owner.
+Every code is a definite refusal: nothing was saved or counted, and the typed text stays in the box. `error.details` has `{owner: bool}`; only an owner reads why, others get `owner: false` and read that AI is not on or to ask the owner. The person limit, a pending answer and busy are told to everyone.
 
 | Code | Status | When |
 | --- | --- | --- |
@@ -158,14 +158,14 @@ Every code is a definite refusal: nothing was saved or counted, and the typed te
 | `ai_paused` | 503 | Kawave AI is not set up on this server, or is paused, or the daily ceiling is reached |
 | `ai_plan_ended` | 409 | no allowance is running and one has ended |
 | `ai_no_plan` | 409 | payer `kawave` and there was never an allowance |
-| `ai_limit_reached` | 409 | all questions of the running allowances are used; details `resets_at` |
+| `ai_limit_reached` | 409 | all questions of the running allowances are used; details `resets_at`, null when nothing follows |
 | `ai_person_limit` | 409 | the person's own limit; details `resets_at` |
 | `ai_month_limit` | 409 | the shop's own-key limit; details `resets_at` |
 | `ai_key_problem` | 409 | the saved key was refused or has no credit; details `status` |
 | `ai_answer_pending` | 409 | the chat's last question is still being answered |
 | `ai_busy` | 429 | 2 per person, 3 per shop, 8 on the server, or 30 in 10 minutes |
 
-A question taken but not answered has a stop code in `answer.code` or `failed`: `ai_key_refused`, `ai_key_no_credit` (own key; both also mark the saved key), `ai_service_down`, `ai_too_slow`, `ai_empty`, `ai_interrupted` (the server restarted), `ai_stopped`. Trouble with Kawave's own key is always `ai_service_down` to the shop and an error in the log.
+A question taken but not answered has a stop code in `answer.code` or `failed`: `ai_key_refused`, `ai_key_no_credit` (own key; both also mark the saved key), `ai_service_down`, `ai_too_slow`, `ai_empty`, `ai_interrupted` (the server restarted, or the question was held over 5 minutes), `ai_stopped`. Trouble with Kawave's own key is always `ai_service_down` to the shop and an error in the log.
 
 Own-key form refusals (422): `ai_key_refused`, `ai_key_no_credit`, `ai_key_unreachable` (503), `ai_own_key_unavailable` (409), `ai_no_key` (409).
 
@@ -175,19 +175,19 @@ Any operator reads; every change is super-admin only and follows the [Console wr
 
 | Route | Behaviour |
 | --- | --- |
-| `GET /api/console/ai` | `{service:{paused, how_to_pay, daily_questions, version, kawave_key_set, seal_key_set, asked_today}, plans, requests, shops, month:{questions, cost_micros}}` |
+| `GET /api/console/ai` | `{service:{paused, how_to_pay, daily_questions, version, kawave_key_set, seal_key_set, asked_today}, plans, requests, shops, month:{questions, cost_micros}}`. A shop row: `business_id, shop_name, payer, plan_name, months, starts_at, ends_at, left, questions, status` (`active`, `ending`, `ended`, `own_key`, `waiting`, `none`). Month totals use the UTC month; the cost counts only questions on Kawave's key |
 | `PUT /api/console/ai/service` | `{paused, how_to_pay, daily_questions, expected_version}` |
 | `POST /api/console/ai/plans`, `PATCH /api/console/ai/plans/{id}` | add or change a plan or extra pack. Changing one never changes what was already paid for |
-| `GET /api/console/shops/{id}/ai` | payer, allowances, payments, request, this month's questions and cost; never a key |
-| `POST /api/console/shops/{id}/ai/payments` | `{plan_id, months, amount, currency, method, reference, received_on, request_id?, start: "after_current"\|"now"}`; gives the allowances, marks the request paid, and turns the payer `kawave` when it is `off` |
-| `POST /api/console/shops/{id}/ai/payments/{payment_id}/reverse` | adds the reversal |
-| `POST /api/console/shops/{id}/ai/gift` | `{questions, days}` |
+| `GET /api/console/shops/{id}/ai` | payer, time zone, allowances, payments, request, this month's questions and cost; never a key |
+| `POST /api/console/shops/{id}/ai/payments` | `{plan_id, months, amount, currency, method, reference, received_on, request_id?, start: "after_current"\|"now"}`; gives the allowances, marks the request paid, and turns the payer `kawave` when it is `off`. `method` is `bank_transfer`, `cash`, `card` or `other`. An extra pack sends `months: 1` and starts now. `request_id` may come with another plan or length of the same kind. A closed shop accepts only reversals |
+| `POST /api/console/shops/{id}/ai/payments/{payment_id}/reverse` | adds the reversal, as a negative amount |
+| `POST /api/console/shops/{id}/ai/gift` | `{questions, days}`: 1 to 100,000 questions for 1 to 366 days |
 
-Kawave's key is set in the server environment only; no route reads, returns or accepts it.
+Kawave's key is set in the server environment only, as `KHANECT_AI_OPENAI_KEY`; no route reads, returns or accepts it.
 
 ## Emails to owners
 
-Queued once each, only when email is on: payment recorded; plan ends in 14 and in 3 days with no later term; plan ended; 80% and 100% of a plan month used. Own-key shops get one when a key stops working, again only after it has worked.
+Queued once each, in English, only when email is on and within 7 days of the event; plan emails only while the payer is `kawave`. A reversal or a gift sends none: payment recorded; plan ends in 14 and in 3 days with no later term; plan ended; 80% and 100% of a plan month used. Own-key shops get one when a key stops working, again only after it has worked.
 
 ## Models
 
