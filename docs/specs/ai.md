@@ -111,13 +111,13 @@ Chat routes keep their checks ([platform](platform.md#roles-and-capabilities)).
 | `POST /api/agent-chats/{id}/answer/{question_id}/retry` `{}` | asks the same saved question again; 200 `{answer}`. Only for the chat's last message with no answer |
 | `POST /api/agent-chats/{id}/answer/{question_id}/stop` `{}` | stops it; 200 `{answer}`. Text already written is saved and counted; nothing written is given back |
 
-`answer` is null, or the state of the last question: `{question_id, state: "writing"}` or `{question_id, state: "failed", code}`. `idempotency_key` is required. An assistant message has `lookups: [name]`.
+`answer` is null, or the state of the last question: `{question_id, state: "writing"}` or `{question_id, state: "failed", code}`. `idempotency_key` is required. An assistant message has `lookups: [name]`. Every answer of these routes with `chat`, and the `done` event, also has `low`: `null`, or for an owner on Kawave AI with 20% or less of the questions left, `{left, resets_at}`.
 
 A new message is allowed after a failed one. Then the failed question stays as it is and is sent as earlier text.
 
 ### Answer events
 
-`ready` `{}` → any number of `lookup` `{id, name, state: "running"|"done"}` and `text` `{text}` (an addition) → one of `done` `{message, chat}` or `failed` `{code}`; then the stream ends. A reader who connects late first gets everything so far. A comment is sent every 15 seconds. If this process is not writing that question, the stream answers from the saved state. `text` never holds part of a code.
+`ready` `{}` → any number of `lookup` `{id, name, state: "running"|"done"}` and `text` `{text}` (an addition) → one of `done` `{message, chat, low}` or `failed` `{code}`; then the stream ends. A reader who connects late first gets everything so far. A comment is sent every 15 seconds. If this process is not writing that question, the stream answers from the saved state. `text` never holds part of a code.
 
 ### Owner settings
 
