@@ -30,7 +30,11 @@ export const consoleKeys = {
   shop: (businessId: string) => ["console", "shops", businessId] as const,
   notes: (businessId: string) =>
     ["console", "shops", businessId, "notes"] as const,
+  /** Under the shop's key, so a change to the shop rereads it. */
+  shopAi: (businessId: string) =>
+    ["console", "shops", businessId, "ai"] as const,
   plans: ["console", "plans"] as const,
+  ai: ["console", "ai"] as const,
   /** Every Overview range, for invalidation. */
   overviewAll: ["console", "overview"] as const,
   overview: (days: ConsoleTrendDays) => ["console", "overview", days] as const,

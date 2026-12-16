@@ -1,6 +1,7 @@
 import {
   Layers01Icon,
   Note01Icon,
+  SparklesIcon,
   Store01Icon,
   UserCircleIcon,
   UserMultipleIcon,
@@ -45,6 +46,7 @@ import {
   type ConsoleWords,
 } from "./console-format"
 import { useConsoleEnded } from "./console-session"
+import { ShopAi } from "./console-shop-ai"
 import { ShopLimits } from "./console-shop-limits"
 import { ShopNotes } from "./console-shop-notes"
 import { ShopPeople } from "./console-shop-people"
@@ -93,7 +95,7 @@ export function ShopTile({ size }: { size: "row" | "hero" }) {
   )
 }
 
-type ShopSection = "details" | "users" | "limits" | "notes"
+type ShopSection = "details" | "users" | "limits" | "ai" | "notes"
 
 /**
  * The shop and how it was set up: the sheet's Details tab and the full
@@ -127,8 +129,8 @@ export function ShopDetails({
 
 /**
  * One shop's tabs: Details (`details`, the `ShopDetails`: what the
- * register has no column for), Users, Plan and Notes in the side peek;
- * Users, Plan and Notes on the full page, which shows the details in its
+ * register has no column for), Users, Plan, AI and Notes in the side peek;
+ * Users, Plan, AI and Notes on the full page, which shows the details in its
  * left column under the properties. Users and Plan wait while the shop's
  * detail loads.
  */
@@ -181,6 +183,10 @@ export function ShopSections({
               <HugeiconsIcon icon={Layers01Icon} aria-hidden="true" />
               {t("console.limits.tab")}
             </TabsTrigger>
+            <TabsTrigger value="ai">
+              <HugeiconsIcon icon={SparklesIcon} aria-hidden="true" />
+              {t("console.nav.ai")}
+            </TabsTrigger>
             <TabsTrigger value="notes">
               <HugeiconsIcon icon={Note01Icon} aria-hidden="true" />
               {t("console.notes.tab")}
@@ -215,6 +221,9 @@ export function ShopSections({
               limits={limits}
             />
           )}
+        </TabsContent>
+        <TabsContent value="ai" className={fullPage ? "mt-0" : "mt-2"}>
+          <ShopAi businessId={businessId} shopName={shopName} />
         </TabsContent>
         <TabsContent value="notes" className={fullPage ? "mt-0" : "mt-2"}>
           <ShopNotes businessId={businessId} />

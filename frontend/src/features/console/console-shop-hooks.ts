@@ -34,6 +34,17 @@ export function useRefreshPlans() {
     ])
 }
 
+/** Rereads the AI page and each open shop's AI part. */
+export function useRefreshAi() {
+  const queryClient = useQueryClient()
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: consoleKeys.ai }),
+      // The list key is the prefix of each shop's own keys.
+      queryClient.invalidateQueries({ queryKey: consoleKeys.shops }),
+    ])
+}
+
 /**
  * Reruns creation for a failed shop. No reason is asked; the result shows
  * as a toast, with the stored error when it failed again.

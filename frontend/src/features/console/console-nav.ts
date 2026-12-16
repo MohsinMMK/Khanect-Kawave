@@ -8,6 +8,7 @@ import {
   Mail01Icon,
   Megaphone01Icon,
   ServerStack01Icon,
+  SparklesIcon,
   UserGroupIcon,
   UserIcon,
   UserLock01Icon,
@@ -36,6 +37,7 @@ type ConsolePath =
   | "/console/overview"
   | "/console/support"
   | "/console/plans"
+  | "/console/ai"
   | "/console/signup"
   | "/console/announcements"
   | "/console/team"
@@ -51,6 +53,7 @@ export type ConsoleNavKey =
   | "overview"
   | "support"
   | "plans"
+  | "ai"
   | "signup"
   | "announcements"
   | "team"
@@ -109,6 +112,13 @@ export const CONSOLE_NAV: readonly ConsoleNavItem[] = [
     icon: Layers01Icon,
     group: "run",
     to: "/console/plans",
+  },
+  {
+    key: "ai",
+    label: "console.nav.ai",
+    icon: SparklesIcon,
+    group: "run",
+    to: "/console/ai",
   },
   {
     key: "signup",

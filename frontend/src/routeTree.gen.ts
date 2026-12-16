@@ -54,6 +54,7 @@ import { Route as AppWarrantiesRouteImport } from './routes/_app/warranties'
 import { Route as ConsoleIndexRouteImport } from './routes/console.index'
 import { Route as ConsoleBusinessIdRouteImport } from './routes/console.$businessId'
 import { Route as ConsoleActivityRouteImport } from './routes/console.activity'
+import { Route as ConsoleAiRouteImport } from './routes/console.ai'
 import { Route as ConsoleAnnouncementsRouteImport } from './routes/console.announcements'
 import { Route as ConsoleEmailRouteImport } from './routes/console.email'
 import { Route as ConsoleOverviewRouteImport } from './routes/console.overview'
@@ -315,6 +316,11 @@ const ConsoleActivityRoute = ConsoleActivityRouteImport.update({
   path: '/activity',
   getParentRoute: () => ConsoleRoute,
 } as any)
+const ConsoleAiRoute = ConsoleAiRouteImport.update({
+  id: '/ai',
+  path: '/ai',
+  getParentRoute: () => ConsoleRoute,
+} as any)
 const ConsoleAnnouncementsRoute = ConsoleAnnouncementsRouteImport.update({
   id: '/announcements',
   path: '/announcements',
@@ -541,6 +547,7 @@ export interface FileRoutesByFullPath {
   '/warranties': typeof AppWarrantiesRoute
   '/console/$businessId': typeof ConsoleBusinessIdRoute
   '/console/activity': typeof ConsoleActivityRoute
+  '/console/ai': typeof ConsoleAiRoute
   '/console/announcements': typeof ConsoleAnnouncementsRoute
   '/console/email': typeof ConsoleEmailRoute
   '/console/overview': typeof ConsoleOverviewRoute
@@ -622,6 +629,7 @@ export interface FileRoutesByTo {
   '/warranties': typeof AppWarrantiesRoute
   '/console/$businessId': typeof ConsoleBusinessIdRoute
   '/console/activity': typeof ConsoleActivityRoute
+  '/console/ai': typeof ConsoleAiRoute
   '/console/announcements': typeof ConsoleAnnouncementsRoute
   '/console/email': typeof ConsoleEmailRoute
   '/console/overview': typeof ConsoleOverviewRoute
@@ -706,6 +714,7 @@ export interface FileRoutesById {
   '/_app/warranties': typeof AppWarrantiesRoute
   '/console/$businessId': typeof ConsoleBusinessIdRoute
   '/console/activity': typeof ConsoleActivityRoute
+  '/console/ai': typeof ConsoleAiRoute
   '/console/announcements': typeof ConsoleAnnouncementsRoute
   '/console/email': typeof ConsoleEmailRoute
   '/console/overview': typeof ConsoleOverviewRoute
@@ -790,6 +799,7 @@ export interface FileRouteTypes {
     | '/warranties'
     | '/console/$businessId'
     | '/console/activity'
+    | '/console/ai'
     | '/console/announcements'
     | '/console/email'
     | '/console/overview'
@@ -871,6 +881,7 @@ export interface FileRouteTypes {
     | '/warranties'
     | '/console/$businessId'
     | '/console/activity'
+    | '/console/ai'
     | '/console/announcements'
     | '/console/email'
     | '/console/overview'
@@ -954,6 +965,7 @@ export interface FileRouteTypes {
     | '/_app/warranties'
     | '/console/$businessId'
     | '/console/activity'
+    | '/console/ai'
     | '/console/announcements'
     | '/console/email'
     | '/console/overview'
@@ -1337,6 +1349,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleActivityRouteImport
       parentRoute: typeof ConsoleRoute
     }
+    '/console/ai': {
+      id: '/console/ai'
+      path: '/ai'
+      fullPath: '/console/ai'
+      preLoaderRoute: typeof ConsoleAiRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
     '/console/announcements': {
       id: '/console/announcements'
       path: '/announcements'
@@ -1689,6 +1708,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 interface ConsoleRouteChildren {
   ConsoleBusinessIdRoute: typeof ConsoleBusinessIdRoute
   ConsoleActivityRoute: typeof ConsoleActivityRoute
+  ConsoleAiRoute: typeof ConsoleAiRoute
   ConsoleAnnouncementsRoute: typeof ConsoleAnnouncementsRoute
   ConsoleEmailRoute: typeof ConsoleEmailRoute
   ConsoleOverviewRoute: typeof ConsoleOverviewRoute
@@ -1706,6 +1726,7 @@ interface ConsoleRouteChildren {
 const ConsoleRouteChildren: ConsoleRouteChildren = {
   ConsoleBusinessIdRoute: ConsoleBusinessIdRoute,
   ConsoleActivityRoute: ConsoleActivityRoute,
+  ConsoleAiRoute: ConsoleAiRoute,
   ConsoleAnnouncementsRoute: ConsoleAnnouncementsRoute,
   ConsoleEmailRoute: ConsoleEmailRoute,
   ConsoleOverviewRoute: ConsoleOverviewRoute,

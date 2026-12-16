@@ -5,6 +5,12 @@ import { readableValue } from "./console-format"
 
 /** Each recorded Console action's plain name. */
 const ACTION_KEYS: Record<string, MessageKey> = {
+  "ai.gift": "console.activity.action.ai.gift",
+  "ai.payment_record": "console.activity.action.ai.payment_record",
+  "ai.payment_reverse": "console.activity.action.ai.payment_reverse",
+  "ai.plan_create": "console.activity.action.ai.plan_create",
+  "ai.plan_update": "console.activity.action.ai.plan_update",
+  "ai.service_update": "console.activity.action.ai.service_update",
   "email.test": "console.activity.action.email.test",
   "plan.assign": "console.activity.action.plan.assign",
   "plan.create": "console.activity.action.plan.create",

@@ -1894,6 +1894,32 @@ describe("Console plans and limits", () => {
   })
 })
 
+describe("Console shop AI tab", () => {
+  it("reads the shop’s AI only once the tab is opened", async () => {
+    const user = userEvent.setup()
+    const calls = mockApi({
+      "GET /api/console/shops/b-1": () => json(detail()),
+      "GET /api/console/shops/b-1/ai": () =>
+        json({
+          payer: "own_key",
+          allowances: [],
+          payments: [],
+          request: null,
+          month: { questions: 12, cost_micros: 0 },
+        }),
+    })
+    const asked = () =>
+      calls.some((call) => call.url === "/api/console/shops/b-1/ai")
+    renderConsole("/console/b-1")
+    const tab = await screen.findByRole("tab", { name: "AI" })
+    expect(asked()).toBe(false)
+    await user.click(tab)
+    expect(await screen.findByText("The shop’s own key")).toBeInTheDocument()
+    expect(screen.getByText("No payments yet.")).toBeInTheDocument()
+    expect(asked()).toBe(true)
+  })
+})
+
 describe("Console approval views", () => {
   it("lists declined shops and shops unfinished after 30 days on Approvals", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })

@@ -401,6 +401,235 @@ export const setConsoleShopAllowance = (
     { body: { extra, ends_at: endsAt, ...action } }
   )
 
+/** A monthly plan, or a pack of questions bought once. */
+export type ConsoleAiPlanKind = "plan" | "extra"
+
+/**
+ * What a shop can pay for. Prices are decimal strings; null is a length
+ * that is not offered. A pack uses only `price_1`.
+ */
+export type ConsoleAiPlan = {
+  id: string
+  kind: ConsoleAiPlanKind
+  name: string
+  /** A month for a plan, once for a pack. */
+  questions: number
+  currency: string
+  price_1: string | null
+  price_6: string | null
+  price_12: string | null
+  /** Owners see it in their settings. */
+  offered: boolean
+  position: number
+  version: number
+}
+
+export type ConsoleAiPlanWrite = Omit<ConsoleAiPlan, "id" | "version">
+
+/** An owner's open request to pay; `code` is what they write on the payment. */
+export type ConsoleAiRequest = {
+  id: string
+  business_id: string
+  shop_name: string
+  code: string
+  plan_id: string
+  kind: ConsoleAiPlanKind
+  plan_name: string
+  months: number
+  questions: number
+  amount: string
+  currency: string
+  requested_at: string
+}
+
+export type ConsoleAiPayer = "kawave" | "own_key" | "off"
+
+export type ConsoleAiShopStatus =
+  | "active"
+  | "ending"
+  | "ended"
+  | "own_key"
+  | "waiting"
+  | "none"
+
+/** A shop that uses, used or asked for AI. `ends_at` is the last paid term's. */
+export type ConsoleAiShop = {
+  business_id: string
+  shop_name: string
+  payer: ConsoleAiPayer
+  plan_name: string | null
+  months: number | null
+  starts_at: string | null
+  ends_at: string | null
+  /** Questions left in the running plan month, and how many it gives. */
+  left: number | null
+  questions: number | null
+  status: ConsoleAiShopStatus
+}
+
+export type ConsoleAiService = {
+  paused: boolean
+  how_to_pay: string
+  /** Most questions a day for every shop on Kawave's key together. */
+  daily_questions: number
+  version: number
+  kawave_key_set: boolean
+  seal_key_set: boolean
+  asked_today: number
+}
+
+export type ConsoleAiServiceWrite = Pick<
+  ConsoleAiService,
+  "paused" | "how_to_pay" | "daily_questions"
+>
+
+/**
+ * Answered questions, and what they cost Kawave in millionths of a US
+ * dollar; a shop's own key costs Kawave nothing.
+ */
+export type ConsoleAiMonth = { questions: number; cost_micros: number }
+
+export type ConsoleAiView = {
+  service: ConsoleAiService
+  plans: ConsoleAiPlan[]
+  requests: ConsoleAiRequest[]
+  shops: ConsoleAiShop[]
+  month: ConsoleAiMonth
+}
+
+/** Questions a shop may ask between two moments; `ends_at` is the first one after. */
+export type ConsoleAiAllowance = {
+  id: string
+  source: "plan" | "extra" | "gift"
+  plan_name: string | null
+  questions: number
+  used: number
+  starts_at: string
+  ends_at: string
+  payment_id: string | null
+  cancelled_at: string | null
+}
+
+export const CONSOLE_AI_METHODS = [
+  "bank_transfer",
+  "cash",
+  "card",
+  "other",
+] as const
+export type ConsoleAiMethod = (typeof CONSOLE_AI_METHODS)[number]
+
+/**
+ * Never changed or deleted: a mistake gets its own reversal, whose amount is
+ * the payment's with a minus sign.
+ */
+export type ConsoleAiPayment = {
+  id: string
+  kind: ConsoleAiPlanKind | "reversal"
+  plan_id: string
+  plan_name: string
+  months: number
+  questions: number
+  amount: string
+  currency: string
+  method: string
+  reference: string
+  received_on: string
+  operator_name: string
+  created_at: string
+  reverses_payment_id: string | null
+}
+
+export type ConsoleShopAi = {
+  payer: ConsoleAiPayer
+  allowances: ConsoleAiAllowance[]
+  payments: ConsoleAiPayment[]
+  request: ConsoleAiRequest | null
+  month: ConsoleAiMonth
+}
+
+export type ConsoleAiPaymentWrite = {
+  plan_id: string
+  months: number
+  amount: string
+  currency: string
+  method: ConsoleAiMethod
+  reference: string
+  received_on: string
+  request_id?: string
+  start: "after_current" | "now"
+}
+
+export const fetchConsoleAi = (signal?: AbortSignal) =>
+  apiRequest<ConsoleAiView>("GET", "/api/console/ai", { signal })
+
+export const fetchConsoleShopAi = (businessId: string, signal?: AbortSignal) =>
+  apiRequest<ConsoleShopAi>("GET", shopPath(businessId, "ai"), { signal })
+
+export const updateConsoleAiService = (
+  service: ConsoleAiServiceWrite,
+  expectedVersion: number,
+  action: ConsoleTableAction
+) =>
+  apiRequest<unknown>("PUT", "/api/console/ai/service", {
+    body: { ...service, expected_version: expectedVersion, ...action },
+  })
+
+export const createConsoleAiPlan = (
+  plan: ConsoleAiPlanWrite,
+  action: ConsoleTableAction
+) =>
+  apiRequest<unknown>("POST", "/api/console/ai/plans", {
+    body: { ...plan, ...action },
+  })
+
+/** Changes what is sold from now on, never what a shop already paid for. */
+export const updateConsoleAiPlan = (
+  planId: string,
+  plan: ConsoleAiPlanWrite,
+  expectedVersion: number,
+  action: ConsoleTableAction
+) =>
+  apiRequest<unknown>(
+    "PATCH",
+    `/api/console/ai/plans/${encodeURIComponent(planId)}`,
+    { body: { ...plan, expected_version: expectedVersion, ...action } }
+  )
+
+/** Records money received and gives the questions it paid for. */
+export const recordConsoleAiPayment = (
+  businessId: string,
+  payment: ConsoleAiPaymentWrite,
+  action: ConsoleTableAction
+) =>
+  apiRequest<unknown>("POST", shopPath(businessId, "ai/payments"), {
+    body: { ...payment, ...action },
+  })
+
+/** Cancels from now what the payment gave; the payment itself stays. */
+export const reverseConsoleAiPayment = (
+  businessId: string,
+  paymentId: string,
+  action: ConsoleTableAction
+) =>
+  apiRequest<unknown>(
+    "POST",
+    shopPath(
+      businessId,
+      `ai/payments/${encodeURIComponent(paymentId)}/reverse`
+    ),
+    { body: action }
+  )
+
+export const giveConsoleAiQuestions = (
+  businessId: string,
+  questions: number,
+  days: number,
+  action: ConsoleTableAction
+) =>
+  apiRequest<unknown>("POST", shopPath(businessId, "ai/gift"), {
+    body: { questions, days, ...action },
+  })
+
 export type ConsoleShopNote = {
   note_id: string
   body: string
