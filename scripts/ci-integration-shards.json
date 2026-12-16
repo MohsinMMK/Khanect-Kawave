@@ -9,8 +9,12 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 432.9,
+      "estimated_seconds": 442.5,
       "tests": [
+        {
+          "name": "document_delivery::live_tests::admission_defers_without_attempt_and_source_lock_survives_dispatch_ack",
+          "estimated_seconds": 1.0
+        },
         {
           "name": "document_delivery::live_tests::lease_expiry_exhaustion_and_deadletter_failure_retain_source",
           "estimated_seconds": 0.7
@@ -98,6 +102,14 @@
         {
           "name": "live_tests_agents::notification_choices_keep_the_existing_email_switches_in_step",
           "estimated_seconds": 3.4
+        },
+        {
+          "name": "live_tests_ai::a_question_is_taken_once_and_counted_only_when_answered",
+          "estimated_seconds": 4.3
+        },
+        {
+          "name": "live_tests_ai::owners_are_told_once_and_only_while_email_is_on",
+          "estimated_seconds": 4.3
         },
         {
           "name": "live_tests_business_access::configuration::configuration_persists_profile_completion_replay_and_me_without_postings",
@@ -415,12 +427,8 @@
     },
     {
       "index": 1,
-      "estimated_seconds": 432.9,
+      "estimated_seconds": 444.8,
       "tests": [
-        {
-          "name": "document_delivery::live_tests::admission_defers_without_attempt_and_source_lock_survives_dispatch_ack",
-          "estimated_seconds": 1.0
-        },
         {
           "name": "document_delivery::live_tests::snapshot_history_filters_revision_hash_business_and_document_before_limit",
           "estimated_seconds": 1.0
@@ -480,6 +488,18 @@
         {
           "name": "live_tests::readiness_recovers_after_database_starts_without_api_restart",
           "estimated_seconds": 6.7
+        },
+        {
+          "name": "live_tests_ai::a_request_is_paid_once_and_gives_its_months",
+          "estimated_seconds": 4.3
+        },
+        {
+          "name": "live_tests_ai::one_shops_requests_and_payments_are_out_of_anothers_reach",
+          "estimated_seconds": 4.3
+        },
+        {
+          "name": "live_tests_ai::the_console_guards_its_changes_and_closing_a_shop_deletes_its_key",
+          "estimated_seconds": 4.3
         },
         {
           "name": "live_tests_business_access::concurrent_last_admin_self_demotion_and_leave_are_one_locked_command",
@@ -869,11 +889,19 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 435.0,
+      "estimated_seconds": 443.6,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
           "estimated_seconds": 31.7
+        },
+        {
+          "name": "live_tests_ai::an_own_key_has_its_own_limits_and_its_trouble_marks_it",
+          "estimated_seconds": 4.3
+        },
+        {
+          "name": "live_tests_ai::the_original_shop_has_ai_and_a_missing_schema_has_none",
+          "estimated_seconds": 4.3
         },
         {
           "name": "live_tests_business_access::sell_loads_and_a_write_share_a_busy_shop_pool",
@@ -1303,7 +1331,7 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 434.8,
+      "estimated_seconds": 443.4,
       "tests": [
         {
           "name": "document_delivery::line_discount_tests::chrome_renders_line_discount_pdf",
@@ -1392,6 +1420,14 @@
         {
           "name": "live_tests::numeric_sql_roundtrip_through_postgres",
           "estimated_seconds": 0.6
+        },
+        {
+          "name": "live_tests_ai::months_follow_the_first_start_in_the_shops_own_time",
+          "estimated_seconds": 4.3
+        },
+        {
+          "name": "live_tests_ai::the_owner_alone_chooses_who_pays_and_manages_the_key",
+          "estimated_seconds": 4.3
         },
         {
           "name": "live_tests_business::purchase_sale_payment_return_tradein_and_guards",

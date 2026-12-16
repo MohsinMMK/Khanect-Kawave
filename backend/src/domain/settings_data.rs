@@ -174,6 +174,12 @@ pub fn activity_summary(action: &str) -> String {
         "agent.archive" => Some("Moved an agent to the trash"),
         "agent.restore" => Some("Restored an agent"),
         "agent_settings.update" => Some("Changed agent settings"),
+        "ai_settings.update" => Some("Changed AI settings"),
+        "ai_request.create" => Some("Asked to pay for AI questions"),
+        "ai_request.cancel" => Some("Cancelled a request for AI questions"),
+        "ai_key.save" => Some("Saved an AI key"),
+        "ai_key.check" => Some("Checked the AI key"),
+        "ai_key.remove" => Some("Removed the AI key"),
         "agent_chats.clear" => Some("Cleared every saved agent chat"),
         _ => None,
     };

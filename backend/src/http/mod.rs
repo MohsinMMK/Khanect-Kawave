@@ -14,6 +14,7 @@ use crate::config::{
 mod account;
 mod accounts;
 mod agents;
+mod ai;
 mod auth;
 pub(crate) mod business;
 mod business_access;
@@ -23,6 +24,7 @@ mod catalog;
 mod catalog_media;
 mod catalog_registers;
 mod console;
+mod console_ai;
 mod credit_notes;
 mod custom_properties;
 mod database_views;
@@ -1111,6 +1113,8 @@ pub(crate) fn router_with_document_dependencies(
         // notification preferences.
         .merge(settings_data::routes())
         .merge(agents::routes())
+        .merge(ai::routes())
+        .merge(console_ai::routes())
         .merge(quote_approval::staff_routes())
         .merge(invoice_followup::staff_routes())
         // ---- Lane BE-A: register, quote and dashboard figures ----

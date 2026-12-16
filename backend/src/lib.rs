@@ -1,5 +1,10 @@
 #![allow(clippy::too_many_arguments)]
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the agent chat that takes questions comes next")
+)]
+mod ai;
 mod auth;
 mod config;
 mod db;
@@ -24,6 +29,8 @@ pub mod tenancy;
 mod live_tests;
 #[cfg(test)]
 mod live_tests_agents;
+#[cfg(test)]
+mod live_tests_ai;
 #[cfg(test)]
 mod live_tests_business;
 #[cfg(test)]
@@ -218,6 +225,8 @@ pub struct AppState {
     pub(crate) product_lookup: std::sync::Arc<product_lookup::ProductLookup>,
     /// Open screens waiting to hear that their shop's orders changed.
     pub(crate) live: std::sync::Arc<live::LiveHub>,
+    /// AI answers: Kawave's key, the key that seals shop keys and addresses.
+    pub(crate) ai: std::sync::Arc<ai::AiConfig>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -239,6 +248,7 @@ impl std::fmt::Debug for AppState {
             .field("lifecycle", &self.lifecycle)
             .field("trust_loopback_proxy", &self.trust_loopback_proxy)
             .field("product_lookup", &self.product_lookup)
+            .field("ai", &self.ai)
             .finish_non_exhaustive()
     }
 }
@@ -259,6 +269,7 @@ impl AppState {
             console_settings: auth::console::settings::SettingsCache::new(),
             product_lookup: std::sync::Arc::new(product_lookup::ProductLookup::disabled()),
             live: live::LiveHub::new(),
+            ai: std::sync::Arc::new(ai::AiConfig::disabled()),
         }
     }
 
@@ -284,6 +295,7 @@ impl AppState {
             console_settings: auth::console::settings::SettingsCache::new(),
             product_lookup: std::sync::Arc::new(product_lookup::ProductLookup::disabled()),
             live: live::LiveHub::new(),
+            ai: std::sync::Arc::new(ai::AiConfig::disabled()),
         }
     }
 
@@ -329,6 +341,7 @@ impl AppState {
             console_settings: auth::console::settings::SettingsCache::new(),
             product_lookup: std::sync::Arc::new(product_lookup),
             live: live::LiveHub::new(),
+            ai: std::sync::Arc::new(ai::AiConfig::from_env()),
         }
     }
 
@@ -359,6 +372,41 @@ impl AppState {
                 Ok(count) => tracing::info!("sealed {count} saved two-factor secrets"),
                 Err(_) => tracing::error!("saved two-factor secrets could not be sealed"),
             }
+        }
+    }
+
+    /// Startup, before any question is taken: say what AI is on, and give
+    /// back the questions an earlier run left unanswered.
+    pub async fn start_ai(&self) {
+        self.ai.log();
+        let DatabaseState::Configured(control) = &self.control else {
+            return;
+        };
+        match ai::ledger::release_all(control).await {
+            Ok(0) => {}
+            Ok(released) => tracing::info!(released, "gave back unanswered AI questions"),
+            Err(error) => {
+                tracing::warn!(
+                    code = error.code,
+                    "unanswered AI questions were not given back"
+                );
+            }
+        }
+    }
+
+    /// The minute pass: give back questions nobody answers any more and
+    /// queue the owner emails that are due.
+    pub async fn sweep_ai(&self) {
+        let DatabaseState::Configured(control) = &self.control else {
+            return;
+        };
+        match ai::ledger::sweep(control).await {
+            Ok(0) => {}
+            Ok(released) => tracing::warn!(released, "gave back AI questions held too long"),
+            Err(error) => tracing::warn!(code = error.code, "AI question sweep failed"),
+        }
+        if let Err(error) = ai::notices::send_due(self).await {
+            tracing::warn!(code = error.code, "AI emails to owners failed");
         }
     }
 

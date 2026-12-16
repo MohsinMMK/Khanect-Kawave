@@ -14,6 +14,7 @@
 //! qualified name and never sets a search path.
 
 pub mod account;
+pub mod ai;
 pub mod announcements;
 pub mod audit;
 pub mod factor;

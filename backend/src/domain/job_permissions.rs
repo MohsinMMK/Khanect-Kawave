@@ -96,6 +96,27 @@ pub(crate) enum Authority {
     },
 }
 
+impl Authority {
+    /// Check the proof again as the first step of the change's transaction,
+    /// in the step-up's lock order: credential locks, business row, the
+    /// owner's live session.
+    pub(crate) async fn recheck_tx(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ) -> Result<(), AppError> {
+        match self {
+            Authority::Managed { actor, proof } => {
+                lock_actor(tx, actor, &[], true, Some(proof)).await?;
+                Ok(())
+            }
+            Authority::Legacy {
+                actor_id,
+                stored_hash,
+            } => recheck_legacy_owner_tx(tx, actor_id, stored_hash).await,
+        }
+    }
+}
+
 fn label(job: Job) -> &'static str {
     match job {
         Job::Owner => "Owner",
@@ -234,17 +255,8 @@ async fn replace(
     action: &str,
 ) -> Result<JobPermissions, AppError> {
     let mut tx = pool.begin().await?;
-    // The step-up's lock order first (credential locks, business row, the
-    // owner's live session), then the defaults' own lock.
-    match authority {
-        Authority::Managed { actor, proof } => {
-            lock_actor(&mut tx, actor, &[], true, Some(proof)).await?;
-        }
-        Authority::Legacy {
-            actor_id,
-            stored_hash,
-        } => recheck_legacy_owner_tx(&mut tx, actor_id, stored_hash).await?,
-    }
+    // The step-up first, then the defaults' own lock.
+    authority.recheck_tx(&mut tx).await?;
     super::business_lock::lock_business_key(&mut tx, "job-permissions").await?;
     let current_version = version(&mut *tx).await?;
     let mut current = all_job_grants(&mut *tx).await?;

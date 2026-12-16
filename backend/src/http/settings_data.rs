@@ -73,10 +73,10 @@ pub async fn job_permissions_read(
     Ok(Json(job_permissions::read(&pool).await?))
 }
 
-/// The owner's password step-up for a job-default change, proved before
+/// The owner's password step-up for a job-default or AI change, proved before
 /// any transaction opens: the current password, or in a managed business a
 /// Google confirmation (platform spec, staff permissions).
-async fn job_authority(
+pub(super) async fn job_authority(
     user: &AuthUser,
     pool: &sqlx::PgPool,
     password: &str,

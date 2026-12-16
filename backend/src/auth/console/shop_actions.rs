@@ -197,7 +197,7 @@ pub(super) async fn lock_shop_tx(
 }
 
 /// The shop's active owners with active accounts, oldest first.
-pub(super) async fn owner_emails_tx(
+pub(crate) async fn owner_emails_tx(
     tx: &mut Transaction<'_, Postgres>,
     business_id: &str,
 ) -> Result<Vec<String>, AppError> {
@@ -601,6 +601,7 @@ pub async fn close_shop(
         .execute(&mut *tx)
         .await?
         .rows_affected();
+        crate::ai::keys::forget_closed_shop(&mut tx, &business_id).await?;
     }
     let closed = !shop.closed;
     let response = json!({ "closed": closed, "sessions_ended": ended });

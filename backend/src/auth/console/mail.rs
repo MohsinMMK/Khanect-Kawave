@@ -19,7 +19,7 @@ pub const LINK_HOURS: i64 = 24;
 /// Most pending operators one worker pass mails.
 const SETUP_BATCH: i64 = 20;
 
-fn plain(value: &str) -> String {
+pub(crate) fn plain(value: &str) -> String {
     value
         .chars()
         .filter(|ch| !ch.is_control())
@@ -39,7 +39,7 @@ fn subject(text: String) -> String {
 /// Queue one Console email in the caller's transaction. `paragraphs` are
 /// plain text; `link` (label, url) is added as its own line.
 #[allow(clippy::too_many_arguments)]
-async fn queue_tx(
+pub(crate) async fn queue_tx(
     tx: &mut Transaction<'_, Postgres>,
     mail: &MailCtx,
     recipient: &str,

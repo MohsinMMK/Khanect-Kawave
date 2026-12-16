@@ -229,6 +229,29 @@ pub async fn reserve_console_write(pool: &PgPool, operator_id: &str) -> Result<(
     }
 }
 
+/// AI key tries per shop in 10 minutes (`docs/specs/ai.md`). The reservation
+/// refuses its last one, so five tries need six.
+const AI_KEY_TRY_MAX: i32 = 6;
+const AI_KEY_TRY_WINDOW_SECS: i64 = 600;
+
+/// Count one try of an AI key with its provider for one shop, in the
+/// shop's own table.
+pub async fn reserve_ai_key_try(pool: &PgPool, business_id: &str) -> Result<(), AppError> {
+    if reserve_attempt(
+        pool,
+        &format!("ai-key\n{business_id}"),
+        AI_KEY_TRY_MAX,
+        AI_KEY_TRY_WINDOW_SECS,
+        AI_KEY_TRY_WINDOW_SECS,
+    )
+    .await?
+    {
+        Ok(())
+    } else {
+        Err(AppError::cooldown_limited())
+    }
+}
+
 /// Rows deleted per sweep statement, so one statement never scans or locks for long.
 pub const THROTTLE_SWEEP_BATCH: i64 = 500;
 /// Most batches one sweep runs; anything left waits for the next tick.

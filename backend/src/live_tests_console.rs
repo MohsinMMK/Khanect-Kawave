@@ -51,11 +51,11 @@ use crate::test_support::{
 use crate::{AppState, app};
 
 const KEY: [u8; 32] = [7; 32];
-const OPERATOR_EMAIL: &str = "ops@example.com";
+pub(crate) const OPERATOR_EMAIL: &str = "ops@example.com";
 const OPERATOR_PASSWORD: &str = "a long console passphrase for tests";
 const NEW_PASSWORD: &str = "another long console passphrase here";
 
-struct SpoolGuard(PathBuf);
+pub(crate) struct SpoolGuard(PathBuf);
 
 impl Drop for SpoolGuard {
     fn drop(&mut self) {
@@ -65,7 +65,7 @@ impl Drop for SpoolGuard {
 
 /// Local delivery into a temporary spool, as in `live_tests_lifecycle`.
 /// Shop registration stays closed: Console mail does not depend on it.
-fn with_mail(state: &mut AppState) -> SpoolGuard {
+pub(crate) fn with_mail(state: &mut AppState) -> SpoolGuard {
     use base64::Engine;
     let spool = std::env::temp_dir().join(format!("kawave-console-spool-{}", uuid::Uuid::new_v4()));
     let pairs = [
@@ -96,7 +96,7 @@ fn with_mail(state: &mut AppState) -> SpoolGuard {
 }
 
 /// A state with the Console on.
-async fn console_state(db: &OwnedTestPostgres) -> (AppState, sqlx::PgPool) {
+pub(crate) async fn console_state(db: &OwnedTestPostgres) -> (AppState, sqlx::PgPool) {
     let pool = db.migrated_pool().await;
     let mut state =
         AppState::for_tests_with_url(crate::DatabaseState::Configured(pool.clone()), &db.url);
@@ -182,7 +182,7 @@ fn console_cookies(reply: &Reply) -> SessionCookies {
     }
 }
 
-async fn operator_id(pool: &sqlx::PgPool, email: &str) -> String {
+pub(crate) async fn operator_id(pool: &sqlx::PgPool, email: &str) -> String {
     sqlx::query_scalar(
         "SELECT operator_id FROM kawave_control.console_operators WHERE email_normalized = $1",
     )
@@ -219,7 +219,7 @@ async fn forget_step(pool: &sqlx::PgPool, email: &str) {
 
 /// Make and set up an active operator through the routes; returns the
 /// authenticator secret and the recovery codes.
-async fn ready_operator(
+pub(crate) async fn ready_operator(
     router: &axum::Router,
     pool: &sqlx::PgPool,
     email: &str,
@@ -254,7 +254,7 @@ async fn ready_operator(
     (secret, codes)
 }
 
-async fn sign_in(
+pub(crate) async fn sign_in(
     router: &axum::Router,
     pool: &sqlx::PgPool,
     email: &str,
@@ -407,6 +407,42 @@ fn console_routes(business: &str) -> Vec<(Method, String, serde_json::Value)> {
             Method::POST,
             format!("/api/console/shops/{business}/offer-export"),
             serde_json::json!({"reason": "checked", "idempotency_key": "key-0003"}),
+        ),
+        (Method::GET, "/api/console/ai".into(), none.clone()),
+        (
+            Method::PUT,
+            "/api/console/ai/service".into(),
+            serde_json::json!({"paused": true, "how_to_pay": "", "daily_questions": 1, "expected_version": 1, "reason": "checked", "idempotency_key": "key-0004"}),
+        ),
+        (
+            Method::POST,
+            "/api/console/ai/plans".into(),
+            serde_json::json!({"kind": "plan", "name": "x", "questions": 1, "currency": "QAR", "offered": false, "position": 0, "reason": "checked", "idempotency_key": "key-0005"}),
+        ),
+        (
+            Method::PATCH,
+            "/api/console/ai/plans/x".into(),
+            serde_json::json!({"kind": "plan", "name": "x", "questions": 1, "currency": "QAR", "offered": false, "position": 0, "expected_version": 1, "reason": "checked", "idempotency_key": "key-0006"}),
+        ),
+        (
+            Method::GET,
+            format!("/api/console/shops/{business}/ai"),
+            none.clone(),
+        ),
+        (
+            Method::POST,
+            format!("/api/console/shops/{business}/ai/payments"),
+            serde_json::json!({"plan_id": "x", "months": 1, "amount": "1.00", "currency": "QAR", "method": "cash", "reference": "", "received_on": "2026-01-01", "start": "now", "reason": "checked", "idempotency_key": "key-0007"}),
+        ),
+        (
+            Method::POST,
+            format!("/api/console/shops/{business}/ai/payments/x/reverse"),
+            serde_json::json!({"reason": "checked", "idempotency_key": "key-0008"}),
+        ),
+        (
+            Method::POST,
+            format!("/api/console/shops/{business}/ai/gift"),
+            serde_json::json!({"questions": 1, "days": 1, "reason": "checked", "idempotency_key": "key-0009"}),
         ),
         (Method::GET, "/api/console/support".into(), none.clone()),
         (

@@ -95,6 +95,7 @@ async fn run() {
     }
     state.seal_two_factor_secrets().await;
     state.log_product_lookups();
+    state.start_ai().await;
     // Validate once, before starting background jobs. Absent delivery flags
     // leave external transport disabled; renderer-only local exports still
     // receive the explicitly configured dependency.
@@ -114,6 +115,17 @@ async fn run() {
         let worker_state = state.clone();
         tokio::spawn(async move {
             khanect_api::lifecycle::run_recovery_worker(worker_state).await;
+        });
+        // AI questions nobody answers any more, and AI emails to owners. On
+        // its own timer, so a long shop sweep never delays it.
+        let ai_state = state.clone();
+        tokio::spawn(async move {
+            let mut timer = tokio::time::interval(std::time::Duration::from_secs(60));
+            timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                timer.tick().await;
+                ai_state.sweep_ai().await;
+            }
         });
         // Settings › Communication emails to staff; idle while mail is off.
         let notify_state = state.clone();
