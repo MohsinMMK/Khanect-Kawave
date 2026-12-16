@@ -69,6 +69,26 @@ ssh -t khanect-vps 'sudo systemd-run --quiet --pipe --wait --collect --uid=kawav
 
 The move from the email-matched Console is done (24 Oct 2026): the owner's account works, the 23 Oct "Khanect Ai" shop and its identity were removed after a restore-checked backup (a `shop.remove` row in `console_audit`), and `KHANECT_CONSOLE_OWNER_EMAIL` is out of the environment file ([platform spec](specs/platform.md#moving-from-the-released-console)).
 
+### AI keys
+
+Two secrets turn AI on ([contract](specs/ai.md)). Both go only in `/etc/khanect/kawave.env` (root-only, mode 0600) and take effect after a restart of `khanect-kawave-api.service`; never in Git, chat, the Console or a ticket. Startup logs what is on, never a value.
+
+- `KHANECT_AI_SEAL_KEY` (base64 of 32 new random bytes, for example from `openssl rand -base64 32`) lets shops add their own key. Keep a copy with the other secrets: if it is lost or changed, every shop that uses its own key must add it again.
+- `KHANECT_AI_OPENAI_KEY` is Kawave's own key and turns on Kawave AI. Add it last, after the release is checked.
+
+Make Kawave's key as narrow as OpenAI allows ([key guidance](https://developers.openai.com/api/docs/guides/api-keys), [limits](https://developers.openai.com/api/docs/guides/spend-limits)):
+
+1. Make a project used by nothing else, and in it a service account, not a person's key.
+2. Restrict the key to making model requests (Responses). No files, no administration, no other scope.
+3. In the project, allow only the model the server uses, and set low request limits.
+4. Set a hard monthly spending limit on the project, and an alert well below it.
+5. If the account offers an IP allowlist, allow only the server's address.
+6. Give the key an expiry date, and put the date in the calendar.
+
+Type it on the server in an editor, not on a command line, so it stays out of the shell history. To change it: add the new key, restart, ask one question in a demo shop, then revoke the old one. **If it may have leaked,** revoke it at OpenAI first, then replace it; shops read that AI is not available and lose no question.
+
+Beside these, the Console can pause Kawave AI for every shop at once, and its daily ceiling stops answers when all shops together ask more than expected.
+
 ### Production backups
 
 - `khanect-kawave-backup.timer`: daily at 04:00 UTC with up to 5 minutes random delay. Keeps the latest 14 completed snapshots under `/srv/khanect/backups/khanect-kawave`.

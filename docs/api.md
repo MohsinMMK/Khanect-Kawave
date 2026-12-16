@@ -93,6 +93,7 @@ Every failed business/auth response uses one envelope (no stack traces, SQL or s
 | `statement_timeout` | 503 | A database statement ran past its limit (30 s on every request connection; 10 s for financial reports); for reports, narrow the range |
 | `try_again` | 503 | A database deadlock or serialization conflict rolled the change back; nothing was saved, resend the same request |
 | `document_delivery_unavailable` | 503 | Renderer/storage/transport unavailable |
+| `ai_off`, `ai_no_plan`, `ai_plan_ended`, `ai_limit_reached`, `ai_person_limit`, `ai_month_limit`, `ai_key_problem`, `ai_answer_pending`, `ai_no_key`, `ai_own_key_unavailable`, `ai_key_refused`, `ai_key_no_credit`, `ai_key_unreachable`, `ai_busy`, `ai_paused` | 409, 422, 429, 503 | An agent question or an AI setting was refused and nothing was saved or counted ([stops](specs/ai.md#stops)) |
 | `google_unavailable` | 503 | Google sign-in is not configured on this server |
 
 ### Authentication, cookies and CSRF
@@ -457,6 +458,16 @@ Console team:
 | POST | `/api/console/team/{operator_id}/enable` | Code again → `{status}`: `active` again, or `pending` with a new setup link when the account has no password or authenticator |
 
 No one changes their own role or status here, and the last active super admin cannot be demoted or disabled (`409 conflict` "Keep at least one active Super admin.").
+
+AI ([contract](specs/ai.md#console)):
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| GET | `/api/console/ai` | Service settings, plans, requests, shops and the month's totals |
+| PUT | `/api/console/ai/service` | Code again; pause, how to pay, questions a day for all shops |
+| POST, PATCH | `/api/console/ai/plans`, `/api/console/ai/plans/{id}` | Code again; add or change a plan or an extra pack |
+| GET | `/api/console/shops/{id}/ai` | One shop's payer, questions, payments and request; never a key |
+| POST | `/api/console/shops/{id}/ai/payments`, `…/payments/{payment_id}/reverse`, `/api/console/shops/{id}/ai/gift` | Code again; record or reverse a payment, or give questions |
 
 Support inbox:
 
@@ -846,7 +857,7 @@ Settings › Data reads (12 Dec 2026). Owner and the books roles (manager, accou
 
 ### Agents
 
-The shop's named helpers and each person's chats with them (12 Dec 2026, migration 0137). No helper is connected yet: every message is saved and answered with the fixed reply "The Shop helper isn't connected yet. Your message is saved." Agents never read or change records. `agents_manage` ([platform](specs/platform.md#roles-and-capabilities)) shapes agents and settings; the jobs in `allowed_roles` (the owner always) chat. Anyone else gets `403` on every route here.
+The shop's named helpers and each person's chats with them. Who pays for an answer, what it may look up, the event stream and every refusal are in the [AI contract](specs/ai.md). Agents never change records. `agents_manage` ([platform](specs/platform.md#roles-and-capabilities)) shapes agents and settings; the jobs in `allowed_roles` (the owner always) chat. Anyone else gets `403` on every route here.
 
 `Agent` is `{id, name, job, colour, model, tone, can_read, instructions, always_know, enabled, is_default, position, version, archived_at}`: `name` 1–60 characters, unique among live agents (else `409`); `job` up to 120; `colour` `#rrggbb` (stored lower case); `model` `fast`, `balanced` or `thorough`; `tone` `friendly`, `short` or `formal`; `can_read` any of `sales`, `stock`, `purchases`, `money`, `team` (kept in that order); `instructions` up to 4000; `always_know` up to 2000. Exactly one live agent is the default; the first one made is, and it stays switched on.
 
@@ -859,13 +870,28 @@ The shop's named helpers and each person's chats with them (12 Dec 2026, migrati
 | POST | `/api/agents/{id}/restore` | `{expected_version}` → `Agent`. A live agent is `409`; a live agent with the same name `409`. Audited `agent.restore` |
 | GET/PUT | `/api/agent-settings` | `{keep_days, allowed_roles, version}`; PUT sends `{keep_days, allowed_roles, expected_version}`. `keep_days` is 30, 90 or `null` (always); `allowed_roles` lists jobs (`owner`, `manager`, `accountant`, `cashier`, `waiter`, `kitchen`, `housekeeping`); `owner` is always added. Defaults: 90 days, owner and manager. Audited `agent_settings.update` |
 | GET | `/api/agent-chats?agent=&q=&cursor=` | `{chats: [{id, agent_id, title, last_message_at, message_count, favourite}], next_cursor}`: the person's own chats, newest first, 30 a page. `q` (at most 100 characters) matches the title or any message. Chats older than `keep_days` are cleared first |
-| POST | `/api/agent-chats` | `{agent_id, text, idempotency_key?}` → `201` `{chat, messages}` with the person's message and the reply. `title` is the first line, up to 80 characters; `text` 1–4000. A switched-off or archived agent `409`; unknown `404`. With a key, a retry returns the same chat (`200`) |
-| GET | `/api/agent-chats/{id}` | `{chat, messages: [{id, role, text, created_at}]}`; `role` is `user` or `assistant`. Another person's chat or a cleared one is `404` |
-| POST | `/api/agent-chats/{id}/messages` | `{text, idempotency_key?}` → `{chat, messages}` with the two new messages. With a key, a retry returns the same two |
+| POST | `/api/agent-chats` | `{agent_id, text, idempotency_key}` → `201` `{chat, messages, answer, low}` with the person's message; the answer is read from the event stream. `title` is the first line, up to 80 characters; `text` 1–4000. A switched-off or archived agent `409`; unknown `404`. A retry with the same key returns the same chat (`200`). A refusal (`ai_…`) saves nothing |
+| GET | `/api/agent-chats/{id}` | `{chat, messages: [{id, role, text, created_at, lookups}], answer, low}`; `role` is `user` or `assistant`. Another person's chat or a cleared one is `404` |
+| POST | `/api/agent-chats/{id}/messages` | `{text, idempotency_key}` → `{chat, messages, answer, low}` with the new question. A retry with the same key returns that question and its answer, if any |
+| GET | `/api/agent-chats/{id}/answer/{question_id}` | Server-sent events of one answer ([events](specs/ai.md#answer-events)) |
+| POST | `/api/agent-chats/{id}/answer/{question_id}/retry` | `{}` → `{answer}`. Asks the chat's last unanswered question again |
+| POST | `/api/agent-chats/{id}/answer/{question_id}/stop` | `{}` → `{answer}`. Stops an answer being written |
 | POST | `/api/agent-chats/{id}/favourite` | `{favourite: bool}` (required) → the chat. Sets the mark, so a retry lands the same way; there is no toggle, and an empty or other body is `400` |
 | POST | `/api/agent-chats/clear` | `{}` (required; any other body is refused) → `{cleared}`. Hides every saved chat from view for everyone (nothing is deleted). Needs `agents_manage`. Audited `agent_chats.clear` |
 
 Clearing, by hand or after `keep_days`, marks chats cleared: they never show again, but their messages stay stored, as every record here is archived, never deleted. Chat messages are not audited.
+
+### AI settings
+
+Owner only. Payloads, the page and the refusals are in the [AI contract](specs/ai.md#owner-settings).
+
+| Method | Route | Notes |
+| --- | --- | --- |
+| GET | `/api/ai` | Who pays, plan, questions left, key facts (never the key), use by person |
+| PUT | `/api/ai/settings` | Who pays and the limits; changing who pays needs the password or a Google confirmation |
+| POST | `/api/ai/requests`, `/api/ai/requests/{id}/cancel` | Ask to pay for a plan or extra questions, or take it back |
+| PUT | `/api/ai/key` | Try, seal and save the shop's own key; needs the password or a Google confirmation |
+| POST | `/api/ai/key/check`, `/api/ai/key/remove` | Try the saved key again; remove it (password or Google confirmation) |
 
 ### Unit conversion
 

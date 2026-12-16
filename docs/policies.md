@@ -285,7 +285,8 @@ Owner-approved fix of 3 November 2026:
 
 ## Product and release exclusions
 
-- No payment-provider charging or PAN storage. Standalone terminal references are bookkeeping only.
+- No payment-provider charging or PAN storage. Standalone terminal references are bookkeeping only. A shop pays Kawave for AI outside the app, and an operator records the payment in the Console ([AI](specs/ai.md)).
+- Agents look things up and answer. They never post, change, send or approve anything.
 - No offline mode, multi-shop tenancy, payroll, FX, tax filing or guessed tax rules for any country.
 - No repair-workshop workflow; warranty text is configurable, not legal guidance.
 - No automatic customer messaging, historical recosting, transfer revenue, expired-sale override, fabricated lot facts or generic adjustment/received-transfer/linked-fulfillment reversals.
