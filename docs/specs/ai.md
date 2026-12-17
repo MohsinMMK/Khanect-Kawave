@@ -131,7 +131,7 @@ A new message is allowed after a failed one. Then the failed question stays as i
 
 `ready` `{}` → any number of `lookup` `{id, name, state: "running"|"done"}` and `text` `{text}` (an addition) → one of `done` `{message, chat, low}` or `failed` `{code}`; then the stream ends. A reader who connects late first gets everything so far. A comment is sent every 15 seconds. If this process is not writing that question, the stream answers from the saved state. `text` never holds part of a code. `done` can come up to 10 seconds after the last text.
 
-An answer is at most 4,000 characters. A longer one, or one the time limit cuts after it wrote something, ends with one fixed sentence in English or Arabic that says it was cut short, and counts as answered; one cut before its last round wrote a word fails with `ai_empty`. Tokens and cost are null when the provider did not report them.
+An answer is at most 4,000 characters. A longer one, or one the AI provider cuts after it wrote something, ends with one fixed sentence in English or Arabic that says it was cut short, and counts as answered; one cut before its last round wrote a word fails with `ai_empty`. Tokens and cost are null when the provider did not report them.
 
 ### Owner settings
 

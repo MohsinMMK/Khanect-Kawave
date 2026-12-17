@@ -139,10 +139,11 @@ async fn paid(control: &sqlx::PgPool) -> Result<Vec<Due>, AppError> {
 }
 
 /// The last plan month of each shop on Kawave AI, near or just past its
-/// end. The last one has no later term after it.
+/// end. The last one has no later term after it. A term that had one until a
+/// reversal took it away ended unnoticed, and a reversal sends nothing.
 async fn ending(control: &sqlx::PgPool) -> Result<Vec<Due>, AppError> {
     let rows: Vec<(String, String, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT * FROM (
+        "SELECT business_id, allowance_id, ends_at, now FROM (
              SELECT DISTINCT ON (a.business_id) a.business_id, a.allowance_id, a.ends_at,
                     clock_timestamp() AS now
              FROM kawave_control.ai_allowances a
@@ -151,7 +152,11 @@ async fn ending(control: &sqlx::PgPool) -> Result<Vec<Due>, AppError> {
              WHERE a.source = 'plan' AND a.cancelled_at IS NULL
              ORDER BY a.business_id, a.ends_at DESC, a.allowance_id DESC) last
          WHERE ends_at > now - make_interval(days => $1)
-           AND ends_at <= now + make_interval(days => $2)",
+           AND ends_at <= now + make_interval(days => $2)
+           AND NOT (ends_at <= now AND EXISTS (
+                 SELECT 1 FROM kawave_control.ai_allowances later
+                  WHERE later.business_id = last.business_id AND later.source = 'plan'
+                    AND later.ends_at > last.ends_at AND later.cancelled_at > last.ends_at))",
     )
     .bind(RECENT_DAYS)
     .bind(i32::try_from(ENDING_DAYS).unwrap_or(14))

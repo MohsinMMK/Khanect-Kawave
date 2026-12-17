@@ -264,15 +264,13 @@ async fn check_key(
     else {
         return Err(settings::own_key_unavailable());
     };
-    let result = match keys::open(&state.ai, &business_id, &saved) {
-        // Sealed under another sealing key: it has to be added again.
-        None => KeyTry::Refused,
-        Some((_, key)) => {
-            reserve_ai_key_try(&pool, &business_id).await?;
-            try_key(&state.ai, provider, &key).await
-        }
+    // Sealed under another sealing key: the page reads refused, and the row
+    // stays as it is, so the right sealing key brings it back.
+    let Some((_, key)) = keys::open(&state.ai, &business_id, &saved) else {
+        return page(&state, &pool).await;
     };
-    let status = match result {
+    reserve_ai_key_try(&pool, &business_id).await?;
+    let status = match try_key(&state.ai, provider, &key).await {
         KeyTry::Works => "ok",
         KeyTry::Refused => "refused",
         KeyTry::NoCredit => "no_credit",

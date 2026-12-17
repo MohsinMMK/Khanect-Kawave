@@ -508,6 +508,10 @@ async fn the_owner_alone_chooses_who_pays_and_manages_the_key() {
         .await
         .ok();
     assert_eq!(page["key"]["status"], "refused", "it opens no more");
+    let page = call(&router, Method::POST, "/api/ai/key/check", json!({}), me)
+        .await
+        .ok();
+    assert_eq!(page["key"]["status"], "refused", "nor when it is checked");
     assert_eq!(
         count(
             &control,
@@ -515,7 +519,7 @@ async fn the_owner_alone_chooses_who_pays_and_manages_the_key() {
         )
         .await,
         2,
-        "reading the page changes no row"
+        "neither reading nor checking changes a row"
     );
 
     // Removing it needs the proof, deletes the row and turns AI off.
@@ -1387,7 +1391,12 @@ async fn a_reversed_plan_leaves_no_gap_before_the_ones_paid_after_it() {
     let moved = desk.moved_by(&second).await;
     assert_eq!(moved.as_array().unwrap().len(), 1);
     assert_eq!(moved[0]["payment_id"], fourth["payment_id"]);
-    assert!(starts(&desk.months(&fourth).await) <= Utc::now());
+    // By the clock that set it, which is not this machine's.
+    let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(&desk.control)
+        .await
+        .unwrap();
+    assert!(starts(&desk.months(&fourth).await) <= now);
 
     // One already over moves nothing: another runs in its place.
     let sixth = desk.renew(1).await;
@@ -1777,6 +1786,26 @@ async fn owners_are_told_once_and_only_while_email_is_on() {
             "ai_key_stopped",
         ]
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn a_reversal_tells_nobody_that_an_older_plan_ended() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let mut spool = None;
+    let desk = desk(&db, |state| spool = Some(with_mail(state))).await;
+    let first = desk.renew(1).await;
+    let second = desk.renew(1).await;
+    // The first ended a few days ago, and the second runs since.
+    for payment in [&first, &second] {
+        desk.shift(payment, "-34 days").await;
+    }
+    assert_eq!(notices::send_due(&desk.state).await.unwrap(), 2);
+    desk.moved_by(&second).await;
+    assert_eq!(desk.page().await["plan"]["state"], "ended");
+    assert_eq!(notices::send_due(&desk.state).await.unwrap(), 0);
+    assert_eq!(subjects(&desk).await, ["ai_paid", "ai_paid"]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

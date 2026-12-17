@@ -435,7 +435,7 @@
     },
     {
       "index": 1,
-      "estimated_seconds": 467.3,
+      "estimated_seconds": 469.5,
       "tests": [
         {
           "name": "document_delivery::live_tests::snapshot_history_filters_revision_hash_business_and_document_before_limit",
@@ -904,12 +904,16 @@
         {
           "name": "local_business_upgrade::tests::known_71_74_gap_retries_pending_72_73_without_rewriting_history",
           "estimated_seconds": 4.2
+        },
+        {
+          "name": "live_tests_lots_expiry::concurrent_attributions_cannot_double_claim_legacy",
+          "estimated_seconds": 2.2
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 467.2,
+      "estimated_seconds": 469.3,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -1013,6 +1017,10 @@
         },
         {
           "name": "live_tests_ai::an_own_key_has_its_own_limits_and_its_trouble_marks_it",
+          "estimated_seconds": 4.3
+        },
+        {
+          "name": "live_tests_ai::a_reversal_tells_nobody_that_an_older_plan_ended",
           "estimated_seconds": 4.3
         },
         {
@@ -1206,10 +1214,6 @@
         {
           "name": "live_tests_lifecycle::live::suspended_reset_redemption_rolls_back_and_same_token_ready_retry_succeeds",
           "estimated_seconds": 5.5
-        },
-        {
-          "name": "live_tests_lots_expiry::concurrent_attributions_cannot_double_claim_legacy",
-          "estimated_seconds": 2.2
         },
         {
           "name": "live_tests_lots_expiry::expired_historical_return_blocks_unmatched_sale_after_opt_out",
