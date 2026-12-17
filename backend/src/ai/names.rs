@@ -1092,9 +1092,14 @@ fn emails(text: &str) -> Vec<Range<usize>> {
     let is_space = |c: char| c == ' ' || c == '\t' || c == '\u{a0}' || is_invisible(c);
     let in_word = |c: char| !c.is_whitespace() && !ENDS.contains(c);
     let mut found: Vec<Range<usize>> = Vec::new();
-    for (at, _) in text.match_indices(is_at) {
+    // Up to here nothing is an address, so a text of only @ stays quick.
+    let mut none_until = 0;
+    for (at, sign) in text.match_indices(is_at) {
         let from = found.last().map_or(0, |last| last.end);
-        if at < from {
+        // Not before an unseen sign, which can stand before a space.
+        let rest = &text[at + sign.len()..];
+        let is_inside = rest.starts_with(|c| in_word(c) && !is_invisible(c));
+        if at < from || (at < none_until && is_inside) {
             continue;
         }
         let before = &text[from..at];
@@ -1124,6 +1129,9 @@ fn emails(text: &str) -> Vec<Range<usize>> {
             let word = &text[start..end];
             start += word.len() - word.trim_start_matches(is_sign).len();
             found.push(start..start + text[start..end].trim_end_matches(is_sign).len());
+        } else if !apart && !domain.contains(char::is_alphabetic) && domain.matches('.').count() < 3
+        {
+            none_until = end;
         }
     }
     found
@@ -1300,25 +1308,37 @@ fn plain_figures(run: &[Digits]) -> Vec<Range<usize>> {
     found
 }
 
-/// Whether an amount takes the end of a number, or its start, with only a
-/// comma between: "55 123 456,120.50" and "1,050 123 4567".
+/// Whether a date or an amount takes the end of a number, or its start:
+/// "55 123 456,120.50", "1,050 123 4567", "65 86 02 25/12/2026" and
+/// "2026 06 11 74 59 08".
 fn splits_number(run: &[Digits], part: &Range<usize>, longest: &[usize]) -> bool {
-    if !has_commas(&run[part.clone()]) {
-        return false;
-    }
-    let joins = |loose: usize, group: &Digits| {
-        (1..MIN_NUMBER).contains(&loose) && loose + group.len >= MIN_NUMBER
+    let loose = |nths: &mut dyn Iterator<Item = usize>| {
+        nths.take_while(|nth| longest[*nth] == 0)
+            .fold((0, 0), |(groups, len), nth| {
+                (groups + 1, len + run[nth].len)
+            })
     };
-    let before = (0..part.start)
-        .rev()
-        .take_while(|nth| run[*nth + 1].sign == ' ' && longest[*nth] == 0)
-        .map(|nth| run[nth].len)
-        .sum();
-    let after = (part.end..run.len())
-        .take_while(|nth| run[*nth].sign == ' ' && longest[*nth] == 0)
-        .map(|nth| run[nth].len)
-        .sum();
-    joins(before, &run[part.start]) || joins(after, &run[part.end - 1])
+    let before = loose(
+        &mut (0..part.start)
+            .rev()
+            .take_while(|nth| run[nth + 1].sign == ' '),
+    );
+    let after = loose(&mut (part.end..run.len()).take_while(|nth| run[*nth].sign == ' '));
+    let figure = &run[part.clone()];
+    if has_commas(figure) {
+        let joins = |loose: usize, group: &Digits| {
+            (1..MIN_NUMBER).contains(&loose) && loose + group.len >= MIN_NUMBER
+        };
+        return joins(before.1, &figure[0]) || joins(after.1, &figure[figure.len() - 1]);
+    }
+    if figure.len() >= 3 && figure[1].sign == ' ' && figure[2].sign == ' ' {
+        return before.0 > 1 || after.0 > 1;
+    }
+    // Several groups, as "123456 17/12/2026" is an invoice and its date.
+    figure[0].sign == ' '
+        && before.0 > 1
+        && before.1 < MIN_NUMBER
+        && before.1 + figure[0].len == MIN_NUMBER
 }
 
 /// One date, time or amount with its commas, or a range of two dates or
@@ -1905,6 +1925,11 @@ mod tests {
             // An amount never takes the end of a number, or its start.
             (&["Sara"], "Sara,55 123 456,120.50", "[[C1]],[[N1]]"),
             (&[], "1,050 123 4567", "[[N1]]"),
+            // Nor does a date.
+            (&[], "65 86 02 25/12/2026", "[[N1]]"),
+            (&[], "5380 79 21 / 12/2026", "[[N1]]"),
+            (&[], "17 Dec 2026 06 11 74 59 08", "17 Dec [[N1]]"),
+            (&[], "123456 17/12/2026", "123456 17/12/2026"),
         ]);
     }
 
@@ -2055,6 +2080,8 @@ mod tests {
             (&[], "5@10.50QAR, 3@25QAR", "5@10.50QAR, 3@25QAR"),
             (&[], "10kg@12.50/kg", "10kg@12.50/kg"),
             (&[], "5@163.com", "[[E1]]"),
+            (&[], "@1@2@ shop.com", "[[E1]]"),
+            (&[], "1@2 sara@shop.com", "1@2 [[E1]]"),
             // A name in an address goes with it, and the rest of one does not stay.
             (
                 &["Lulu"],
