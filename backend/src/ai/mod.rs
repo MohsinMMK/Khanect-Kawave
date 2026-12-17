@@ -503,7 +503,7 @@ impl Refusal {
         match self {
             Refusal::PersonLimit => "You have used all the questions your shop gives one person.",
             Refusal::AnswerPending => "Wait for the last answer before you ask again.",
-            Refusal::Busy => "Too many questions at once. Try again in a moment.",
+            Refusal::Busy => "Too many questions right now. Wait a few minutes, then try again.",
             Refusal::Off if !is_owner => {
                 "AI answers are not on in this shop. Ask the owner to turn them on."
             }

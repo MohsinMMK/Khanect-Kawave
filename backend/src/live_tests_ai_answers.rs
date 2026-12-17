@@ -1524,12 +1524,14 @@ async fn a_name_leads_only_to_its_own_money_and_stays_here() {
     sqlx::raw_sql(
         "UPDATE parties SET legal_name = 'Pearl Holding WLL', contact_name = 'Huda Nasser'
              WHERE id = 'ask-maryam';
-         UPDATE parties SET display_name = 'Al', legal_name = 'Two Branches WLL'
-             WHERE id = 'ask-abdullah';
+         UPDATE parties SET display_name = 'Al', legal_name = 'Two Branches WLL',
+                contact_name = 'Sea Line' WHERE id = 'ask-abdullah';
          INSERT INTO parties(id,display_name,legal_name,is_customer,is_supplier,is_active)
              VALUES('ask-zero','Maryam',NULL,TRUE,FALSE,TRUE),
                    ('ask-zubara','Zubara','Two Branches WLL',TRUE,FALSE,TRUE),
-                   ('ask-signs','Smith Bros. & Sons',NULL,TRUE,FALSE,TRUE);",
+                   ('ask-twin-1','Zahra',NULL,TRUE,FALSE,TRUE),
+                   ('ask-twin-2','ZAHRA',NULL,TRUE,FALSE,TRUE),
+                   ('ask-signs','Smith Bros. & Sons','Sea Line',TRUE,FALSE,TRUE);",
     )
     .execute(room.pool())
     .await
@@ -1593,6 +1595,40 @@ async fn a_name_leads_only_to_its_own_money_and_stays_here() {
         told(&events),
         "Al: 75.25\nMaryam owes 0. Smith Bros. & Sons s, Maryam Al-Thani and S1."
     );
+
+    // A name that fits several customers leads to all of them: the contact of
+    // one and the legal name of another, or two that differ in letter case.
+    room.whole(
+        "What do Sea Line, zahra and Zahra owe?",
+        vec![
+            Say(vec![
+                who_owes("[[C1]]"),
+                who_owes("[[C2]]"),
+                who_owes("[[C3]]"),
+            ]),
+            Say(vec![Text("[[C1]] owes 75.25.")]),
+        ],
+    )
+    .await;
+    let sent = room.ai.asked();
+    for (_, body) in &sent {
+        let body = body.to_string();
+        assert!(
+            !body.contains("Sea Line") && !body.contains("ahra"),
+            "{body}"
+        );
+    }
+    let found = results(&sent[1].1);
+    let either = "whole legal name or name of the contact person";
+    for (found, (owed, by, names)) in found.iter().zip([
+        ("75.25", either, 2),
+        ("0.00", "whole name", 2),
+        ("0.00", "whole name", 1),
+    ]) {
+        assert_eq!(found["total_owed"], owed, "{found}");
+        assert_eq!(found["matched_by"], by, "{found}");
+        assert_eq!(found["names_found"], names, "{found}");
+    }
 
     // Renamed since: the answer still holds the old names.
     for (id, name) in [("ask-abdullah", "Doha Cables"), ("ask-signs", "Smith")] {

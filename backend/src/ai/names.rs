@@ -3,11 +3,13 @@
 //! `[[C1]]`; the answer gets them back on this server. One `Coder` serves one
 //! run, so the same value has the same code in every round of it.
 //!
-//! Two rules, because two people write. What a person typed is read gently:
-//! a very short name may be an ordinary word. An earlier answer holds names
-//! this server put back, so there every saved name counts, exactly as it is
-//! saved, whatever its length or signs.
+//! Texts and saved names are compared by their letters (`Letters`), and what
+//! stands between the letters decides whether they are one name. A text is
+//! covered in this order: email addresses, names, then the numbers that are
+//! left. What is no longer whole after that is hidden rather than sent.
 
+use std::cmp::Reverse;
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
@@ -17,17 +19,19 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 use crate::error::AppError;
+use crate::locale::countries;
 
 /// Past this many parties an answer is refused rather than sent with names
 /// nobody looked for.
 const MAX_PARTIES: usize = 200_000;
-/// Between two digits of one number, and between two words of one name that
-/// are on different lines.
-const MAX_GAP: usize = 3;
+/// Names are first told apart by this many letters, so that long texts stay
+/// cheap.
+const LONG_NAME: usize = 60;
 /// A shorter name is hidden in earlier answers, but not in typed text.
 const MIN_TYPED_NAME: usize = 3;
-/// What is left of a typed Arabic word without its prefix.
-const MIN_JOINED: usize = 3;
+/// A shorter name of one word is not looked for behind a joined prefix:
+/// "كريم" is not "ك" and "ريم".
+const MIN_JOINED_NAME: usize = 4;
 const MIN_NUMBER: usize = 8;
 const MAX_CODE_DIGITS: usize = 6;
 
@@ -51,25 +55,21 @@ impl Kind {
 }
 
 /// Which of a party's names this is. The first wins when several parties
-/// share the words.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// share the letters.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Field {
     Display,
-    Legal,
-    Contact,
+    LegalOrContact,
     /// A name it had before, which an earlier answer may still hold.
     Former,
 }
 
-/// One way a party may be written, and the name its code stands for.
-#[derive(Clone)]
-struct Known {
-    words: Vec<String>,
-    /// As saved.
-    name: String,
-    stands_for: String,
+/// What is known of one saved name.
+struct Saved {
     field: Field,
     kind: Kind,
+    /// The name its code gives back. `None` when it is the name of several.
+    stands_for: Option<String>,
 }
 
 /// The names of one party.
@@ -80,42 +80,88 @@ struct Names<'a> {
     contact: Option<&'a str>,
 }
 
-/// What one question sends, so that only names it may hold are kept.
-struct Sent<'a> {
-    words: HashSet<String>,
-    answers: &'a [&'a str],
-}
+/// Every stretch of words in what one question sends, so that only names it
+/// may hold are kept.
+struct Sent(HashSet<String>);
 
-impl<'a> Sent<'a> {
-    fn new(typed: &[&str], answers: &'a [&'a str]) -> Self {
-        let of = |texts: &[&str], shortest: usize| {
-            let words = texts
-                .iter()
-                .flat_map(|text| words(text).flat_map(move |word| forms(&text[word], shortest)));
-            words.map(|(_, word)| word).collect::<HashSet<_>>()
-        };
-        let mut words = of(typed, MIN_JOINED);
-        // A name that was put back after a prefix may be one letter long.
-        words.extend(of(answers, 1));
-        Self { words, answers }
+impl Sent {
+    fn new(texts: &[&str]) -> Self {
+        let mut stretches = HashSet::new();
+        for text in texts {
+            Letters::of(text).stretches(LONG_NAME, |_, stretch| {
+                if !stretches.contains(stretch) {
+                    stretches.insert(stretch.to_owned());
+                }
+            });
+        }
+        Self(stretches)
+    }
+
+    fn may_hold(&self, name: &Letters) -> bool {
+        let start = 0..name.at.len().min(LONG_NAME);
+        self.0.contains(name.joined(&start))
     }
 }
 
 /// No `Debug`: it holds real names.
 #[derive(Default)]
 pub struct Coder {
-    /// Names long enough to look for in typed text, by first word.
-    known: HashMap<String, Vec<Known>>,
-    /// Every name that an earlier answer holds.
-    answered: Vec<Known>,
+    /// By their letters, then by the way each is saved.
+    known: HashMap<String, BTreeMap<String, Saved>>,
+    /// In letters.
+    longest: usize,
     codes: HashMap<String, String>,
     values: HashMap<String, String>,
     counts: [usize; 4],
 }
 
+/// A part of a text that gets a code, and what the code gives back.
+struct Place {
+    range: Range<usize>,
+    /// Written with the signs of the saved name.
+    exact: bool,
+    kind: Kind,
+    value: String,
+}
+
+/// The places of a text that are covered, by where they start.
+#[derive(Default)]
+struct Covered(BTreeMap<usize, Place>);
+
+impl Covered {
+    fn add(&mut self, range: Range<usize>, kind: Kind, value: String) {
+        let place = Place {
+            range,
+            exact: true,
+            kind,
+            value,
+        };
+        self.0.insert(place.range.start, place);
+    }
+
+    /// The parts of `range` that nothing covers yet.
+    fn left_of(&self, range: &Range<usize>) -> Vec<Range<usize>> {
+        let mut left = Vec::new();
+        let mut end = range.end;
+        for place in self.0.range(..range.end).rev().map(|(_, place)| place) {
+            if place.range.end <= range.start {
+                break;
+            }
+            if place.range.end < end {
+                left.push(place.range.end..end);
+            }
+            end = place.range.start;
+        }
+        if range.start < end {
+            left.push(range.start..end);
+        }
+        left
+    }
+}
+
 impl Coder {
-    /// Reads the shop's parties once and keeps only the names whose every word
-    /// is in `typed` or in `answers`, the earlier answers of the chat, so a
+    /// Reads the shop's parties once and keeps only the names whose letters
+    /// are in `typed` or in `answers`, the earlier answers of the chat, so a
     /// shop with many parties costs no memory.
     pub async fn read(
         conn: &mut PgConnection,
@@ -123,8 +169,8 @@ impl Coder {
         answers: &[&str],
     ) -> Result<Self, AppError> {
         let mut coder = Self::default();
-        let sent = Sent::new(typed, answers);
-        if sent.words.is_empty() && answers.is_empty() {
+        let sent = Sent::new(&[typed, answers].concat());
+        if sent.0.is_empty() {
             return Ok(coder);
         }
         let mut rows = sqlx::query(
@@ -153,11 +199,7 @@ impl Coder {
     }
 
     /// An answer keeps the name a party had when it was written.
-    async fn read_former(
-        &mut self,
-        conn: &mut PgConnection,
-        sent: &Sent<'_>,
-    ) -> Result<(), AppError> {
+    async fn read_former(&mut self, conn: &mut PgConnection, sent: &Sent) -> Result<(), AppError> {
         let mut rows = sqlx::query(
             "SELECT p.display_name, p.is_customer, f.name
              FROM audit_events e
@@ -181,58 +223,55 @@ impl Coder {
         Ok(())
     }
 
-    fn learn(&mut self, party: &Names<'_>, sent: &Sent<'_>) {
+    fn learn(&mut self, party: &Names<'_>, sent: &Sent) {
         let (kind, display) = (party.kind, party.display);
         self.know(kind, display, display, Field::Display, sent);
         // A look-up lists a party by its usual name, so its legal name
         // becomes the same code.
         if let Some(legal) = party.legal {
-            self.know(kind, legal, display, Field::Legal, sent);
+            self.know(kind, legal, display, Field::LegalOrContact, sent);
         }
         if let Some(contact) = party.contact {
-            self.know(kind, contact, contact, Field::Contact, sent);
+            self.know(kind, contact, contact, Field::LegalOrContact, sent);
         }
     }
 
-    fn know(&mut self, kind: Kind, name: &str, stands_for: &str, field: Field, sent: &Sent<'_>) {
-        let name = clean(name);
-        let words: Vec<String> = folded_words(&name);
-        if name.is_empty() || !words.iter().all(|word| sent.words.contains(word)) {
+    fn know(&mut self, kind: Kind, name: &str, stands_for: &str, field: Field, sent: &Sent) {
+        let letters = Letters::of(name);
+        // "-", "24" or a picture is not looked for: it would be found in
+        // every list, date and amount.
+        if !letters.has_letter() || !sent.may_hold(&letters) {
             return;
         }
-        let known = Known {
-            words,
-            stands_for: clean(stands_for),
+        let stands_for = clean(stands_for);
+        self.longest = self.longest.max(letters.at.len());
+        let saved = Saved {
             field,
             kind,
-            name,
+            stands_for: Some(stands_for),
         };
-        let same = |other: &Known| {
-            other.name == known.name && other.field == field && other.stands_for == known.stands_for
-        };
-        if sent.answers.iter().any(|text| text.contains(&known.name))
-            && !self.answered.iter().any(same)
-        {
-            self.answered.push(known.clone());
-        }
-        let letters: usize = known.words.iter().map(|word| word.chars().count()).sum();
-        if letters >= MIN_TYPED_NAME {
-            let same_first = self.known.entry(known.words[0].clone()).or_default();
-            if !same_first.iter().any(same) {
-                same_first.push(known);
+        let same_letters = self.known.entry(letters.all).or_default();
+        match same_letters.entry(clean(name)) {
+            Entry::Vacant(free) => {
+                free.insert(saved);
+            }
+            Entry::Occupied(mut known) if field < known.get().field => {
+                known.insert(saved);
+            }
+            Entry::Occupied(mut known) => {
+                let known = known.get_mut();
+                if known.field == field && known.stands_for != saved.stands_for {
+                    known.stands_for = None;
+                }
             }
         }
     }
 
-    /// The code of a name from a record.
+    /// The code of a name from a record. Names that only look the same have
+    /// codes of their own.
     pub fn party(&mut self, kind: Kind, name: &str) -> String {
         let name = clean(name);
-        let mut key = written(&name);
-        if key.is_empty() {
-            key.clone_from(&name);
-        }
-        key.insert_str(0, "name ");
-        self.code(kind, key, &name)
+        self.code(kind, format!("name {name}"), &name)
     }
 
     fn code(&mut self, kind: Kind, key: String, value: &str) -> String {
@@ -249,112 +288,103 @@ impl Coder {
     /// Anything that already looks like a code loses its brackets, so it can
     /// never be given a real name.
     pub fn hide(&mut self, text: &str) -> String {
-        let names = self.names_in(text);
+        let names = self.names_in(text, false);
         self.cover(text, names)
     }
 
-    /// An earlier answer, with every saved name in it replaced as well.
+    /// An earlier answer. It holds names this server put back, so a name of
+    /// one or two letters counts there too.
     pub fn hide_answer(&mut self, text: &str) -> String {
-        let mut names = self.names_in(text);
-        let mut exact: BTreeMap<(usize, usize), Vec<&Known>> = BTreeMap::new();
-        for known in &self.answered {
-            for range in places(text, &known.name) {
-                exact
-                    .entry((range.start, range.end))
-                    .or_default()
-                    .push(known);
-            }
-        }
-        names.extend(
-            exact
-                .into_iter()
-                .map(|((start, end), same)| found(start..end, &same, text)),
-        );
+        let names = self.names_in(text, true);
         self.cover(text, names)
     }
 
-    fn cover(&mut self, text: &str, names: Vec<(Range<usize>, Kind, String)>) -> String {
-        let mut all = names;
+    fn cover(&mut self, text: &str, mut names: Vec<Place>) -> String {
+        let mut covered = Covered::default();
         for range in emails(text) {
             let value = text[range.clone()].to_owned();
-            all.push((range, Kind::Email, value));
+            covered.add(range, Kind::Email, value);
         }
-        for range in numbers(text) {
-            let value = text[range.clone()].to_owned();
-            all.push((range, Kind::Number, value));
+        names.sort_by_key(|place| (!place.exact, place.range.start, Reverse(place.range.end)));
+        for place in names {
+            let left = covered.left_of(&place.range);
+            if left.first() == Some(&place.range) {
+                covered.0.insert(place.range.start, place);
+            } else {
+                // Part of a name is in another place. The rest is no name,
+                // but it is not sent either.
+                for part in left {
+                    let letters = Letters::of(&text[part.clone()]);
+                    if letters.has_letter() {
+                        let inside = letters.range(0..letters.at.len());
+                        let range = part.start + inside.start..part.start + inside.end;
+                        let value = clean(&text[range.clone()]);
+                        covered.add(range, place.kind, value);
+                    }
+                }
+            }
         }
-        // The longest first, so nothing is left of what a shorter one is in.
-        all.sort_by_key(|(range, ..)| (std::cmp::Reverse(range.len()), range.start));
-        let mut taken: BTreeMap<usize, (usize, Kind, String)> = BTreeMap::new();
-        for (range, kind, value) in all {
-            let before = taken.range(..range.end).next_back();
-            if before.is_none_or(|(_, (end, ..))| *end <= range.start) {
-                taken.insert(range.start, (range.end, kind, value));
+        for part in covered.left_of(&(0..text.len())) {
+            for inside in numbers(&text[part.clone()]) {
+                let range = part.start + inside.start..part.start + inside.end;
+                let value = text[range.clone()].to_owned();
+                covered.add(range, Kind::Number, value);
             }
         }
         let mut hidden = String::with_capacity(text.len());
         let mut from = 0;
-        for (start, (end, kind, value)) in taken {
-            hidden.push_str(&unbracket(&text[from..start]));
-            let code = match kind {
-                Kind::Customer | Kind::Supplier => self.party(kind, &value),
+        for place in covered.0.into_values() {
+            hidden.push_str(&sent_as_typed(&text[from..place.range.start]));
+            let value = place.value.as_str();
+            hidden.push_str(&match place.kind {
+                Kind::Customer | Kind::Supplier => self.party(place.kind, value),
                 Kind::Email => {
-                    let plain = value.chars().filter(|c| !is_invisible(*c));
-                    let key = plain.flat_map(char::to_lowercase).collect::<String>();
-                    self.code(kind, format!("email {key}"), &value)
+                    let seen = value.chars().filter(|c| !is_invisible(*c));
+                    let key: String = seen.flat_map(char::to_lowercase).collect();
+                    self.code(place.kind, format!("email {key}"), value)
                 }
-                Kind::Number => {
-                    let digits: String = value.chars().filter_map(digit).collect();
-                    self.code(kind, format!("number {digits}"), &value)
-                }
-            };
-            hidden.push_str(&code);
-            from = end;
+                // As it is written: "1001-1010" never comes back as another
+                // pair of figures with the same digits.
+                Kind::Number => self.code(place.kind, format!("number {value}"), value),
+            });
+            from = place.range.end;
         }
-        hidden.push_str(&unbracket(&text[from..]));
+        hidden.push_str(&sent_as_typed(&text[from..]));
         hidden
     }
 
-    fn names_in(&self, text: &str) -> Vec<(Range<usize>, Kind, String)> {
-        let mut names = Vec::new();
-        if self.known.is_empty() {
-            return names;
-        }
-        let ranges: Vec<Range<usize>> = words(text).collect();
-        let folded: Vec<String> = ranges
-            .iter()
-            .map(|range| fold(&text[range.clone()]))
-            .collect();
-        for (at, range) in ranges.iter().enumerate() {
-            for (offset, first) in forms(&text[range.clone()], MIN_JOINED) {
-                let start = range.start + offset;
-                let mut by_end: BTreeMap<usize, Vec<&Known>> = BTreeMap::new();
-                for known in self.known.get(&first).into_iter().flatten() {
-                    let last = at + known.words.len() - 1;
-                    if last >= ranges.len() || folded[at + 1..=last] != known.words[1..] {
-                        continue;
-                    }
-                    let one_name = ranges[at..=last]
-                        .windows(2)
-                        .all(|pair| joins(&text[pair[0].end..pair[1].start]));
-                    if one_name
-                        && (known.words.len() > 1 || is_name(&text[start..range.end], known))
-                    {
-                        by_end.entry(ranges[last].end).or_default().push(known);
-                    }
-                }
-                for (end, same) in by_end {
-                    names.push(found(start..end, &same, text));
-                    // With the signs it is saved with: "Mariam." or "Lulu *".
-                    for known in same {
-                        if let Some(whole) = whole_name(text, start..end, &known.name) {
-                            names.push(found(whole, &[known], text));
-                        }
-                    }
-                }
-            }
-        }
-        names
+    /// Every place that may be a saved name. They may overlap.
+    fn names_in(&self, text: &str, answer: bool) -> Vec<Place> {
+        let mut places = Vec::new();
+        let letters = Letters::of(text);
+        letters.stretches(self.longest, |stretch, key| {
+            let Some(same_letters) = self
+                .known
+                .get(key)
+                .filter(|_| letters.ends_word(stretch.end))
+            else {
+                return;
+            };
+            let fits: Vec<Fit> = same_letters
+                .iter()
+                .filter_map(|(name, saved)| {
+                    let (range, exact) = letters.fit(&stretch, name, answer)?;
+                    Some(Fit {
+                        range,
+                        exact,
+                        name,
+                        saved,
+                    })
+                })
+                .collect();
+            let left_out = if key.starts_with(letters.joined(&stretch)) {
+                ""
+            } else {
+                "ا"
+            };
+            places.extend(one_place(text, left_out, fits));
+        });
+        places
     }
 
     /// The text with every code this run gave out turned back.
@@ -379,10 +409,6 @@ impl Coder {
         };
         Some(self.values.get(&bare).map(String::as_str))
     }
-
-    fn value<'a>(&'a self, bare: &'a str) -> &'a str {
-        self.values.get(bare).map_or(bare, String::as_str)
-    }
 }
 
 fn row_limit() -> i64 {
@@ -406,75 +432,369 @@ const fn kind_of(is_customer: bool) -> Kind {
     }
 }
 
-/// What a place in the text stands for, when `same` are the saved names it
-/// may be. A name of several parties stands for itself, so that it never
-/// becomes one of them.
-fn found(range: Range<usize>, same: &[&Known], text: &str) -> (Range<usize>, Kind, String) {
-    let field = same.iter().map(|known| known.field).min();
-    let first: Vec<&Known> = same
+/// A saved name that a stretch of text may be.
+struct Fit<'a> {
+    range: Range<usize>,
+    exact: bool,
+    name: &'a str,
+    saved: &'a Saved,
+}
+
+/// What a stretch stands for: the name written most like it. When that is the
+/// name of several, the text stands for itself, and `lookups` finds them all.
+/// `left_out` is the first letter of the name when a prefix took its place.
+fn one_place(text: &str, left_out: &str, fits: Vec<Fit>) -> Option<Place> {
+    let range = fits
         .iter()
-        .copied()
-        .filter(|known| Some(known.field) == field)
-        .collect();
-    let one = |among: &[&Known]| {
-        let key = among.first().map(|known| written(&known.stands_for))?;
-        among
-            .iter()
-            .all(|known| written(&known.stands_for) == key)
-            .then(|| among[0].stands_for.clone())
-    };
-    let typed = &text[range.clone()];
-    let value = one(&first).unwrap_or_else(|| {
-        let key = written(typed);
-        let exact: Vec<&Known> = first
-            .iter()
-            .copied()
-            .filter(|known| written(&known.name) == key)
-            .collect();
-        one(&exact).unwrap_or_else(|| clean(typed))
-    });
-    let kind = first.first().map_or(Kind::Customer, |known| known.kind);
-    (range, kind, value)
-}
-
-/// The place of the whole saved name around its words, when all of it is there.
-fn whole_name(text: &str, words_at: Range<usize>, name: &str) -> Option<Range<usize>> {
-    let lead = words(name).next()?.start;
-    let start = words_at.start.checked_sub(lead)?;
-    let end = start + name.len();
-    (end > words_at.end || lead > 0)
-        .then(|| text.get(start..end))
-        .flatten()
-        .filter(|there| *there == name)?;
-    Some(start..end)
-}
-
-/// Every place of a saved name that is not part of a longer word.
-fn places(text: &str, name: &str) -> Vec<Range<usize>> {
-    let mut places = Vec::new();
-    let mut from = 0;
-    while let Some(at) = text[from..].find(name) {
-        let start = from + at;
-        let end = start + name.len();
-        if stands_alone(&text[..start], name, &text[end..]) {
-            places.push(start..end);
+        .map(|fit| fit.range.clone())
+        .max_by_key(Range::len)?;
+    let exact = fits.iter().any(|fit| fit.exact);
+    let field = fits.iter().map(|fit| fit.saved.field).min()?;
+    let typed = format!("{left_out}{}", clean(&text[range.clone()]));
+    let best = |fit: &Fit| {
+        if fit.name == typed {
+            0
+        } else if written(fit.name) == written(&typed) {
+            1
+        } else {
+            2
         }
-        from = start + name.chars().next().map_or(1, char::len_utf8);
-    }
-    places
+    };
+    let mut fits: Vec<(i32, Fit)> = fits
+        .into_iter()
+        .filter(|fit| fit.saved.field == field)
+        .map(|fit| (best(&fit), fit))
+        .collect();
+    let closest = fits.iter().map(|(how, _)| *how).min()?;
+    fits.retain(|(how, _)| *how == closest);
+    let first = fits[0].1.saved;
+    let one = fits
+        .iter()
+        .all(|(_, fit)| fit.saved.stands_for == first.stands_for);
+    Some(Place {
+        range,
+        exact,
+        kind: first.kind,
+        value: first.stands_for.clone().filter(|_| one).unwrap_or(typed),
+    })
 }
 
-/// `Restorer` keeps a letter from touching a name it puts back, so in an
-/// answer a name always stands alone.
-fn stands_alone(before: &str, name: &str, after: &str) -> bool {
-    let touches = |c: Option<char>| c.is_some_and(is_word);
-    let ends_open = !touches(name.chars().rev().find(|c| !is_invisible(*c)))
-        || !touches(after.chars().find(|c| !is_invisible(*c)));
-    let starts_open = !touches(name.chars().find(|c| !is_invisible(*c))) || {
-        let run = last_word(before);
-        run.is_empty() || is_prefix(&run)
+/// One letter or digit of a text as it looks, and where it is.
+struct Letter {
+    c: char,
+    /// Where it starts in `Letters::all`.
+    in_all: usize,
+    /// Its place in the text, with the marks written on it.
+    range: Range<usize>,
+    /// Something people see stands before it, or nothing at all.
+    starts_word: bool,
+}
+
+/// A text as it is compared: only its letters and digits, in one form however
+/// they are typed. What is between them stays in the text.
+struct Letters<'a> {
+    text: &'a str,
+    all: String,
+    at: Vec<Letter>,
+}
+
+impl<'a> Letters<'a> {
+    fn of(text: &'a str) -> Self {
+        let mut all = String::with_capacity(text.len());
+        let mut at: Vec<Letter> = Vec::new();
+        for (start, typed) in text.char_indices() {
+            let range = start..start + typed.len_utf8();
+            for c in looks(typed) {
+                let unseen = |letter: &Letter| {
+                    let between = text.get(letter.range.end..start).unwrap_or_default();
+                    between.chars().all(is_invisible)
+                };
+                let joined = at.last().is_some_and(unseen);
+                if c.is_alphanumeric() {
+                    at.push(Letter {
+                        c,
+                        in_all: all.len(),
+                        range: range.clone(),
+                        starts_word: !joined,
+                    });
+                    all.push(c);
+                } else if joined
+                    && is_combining_mark(c)
+                    && let Some(last) = at.last_mut()
+                {
+                    last.range.end = range.end;
+                }
+            }
+        }
+        Self { text, all, at }
+    }
+
+    fn has_letter(&self) -> bool {
+        self.at.iter().any(|letter| letter.c.is_alphabetic())
+    }
+
+    /// The place of some letters in the text.
+    fn range(&self, stretch: Range<usize>) -> Range<usize> {
+        self.at[stretch.start].range.start..self.at[stretch.end - 1].range.end
+    }
+
+    /// What stands before a letter that is not the first one.
+    fn gap(&self, nth: usize) -> Option<&'a str> {
+        let letter = &self.at[nth];
+        let gap = self.at[nth - 1].range.end..letter.range.start;
+        letter.starts_word.then(|| &self.text[gap])
+    }
+
+    fn words(&self) -> usize {
+        self.at.iter().filter(|letter| letter.starts_word).count()
+    }
+
+    /// Whether the name may be written right behind a prefix that ends with
+    /// this letter. After "like" it needs two words: "كريمة" is a name of her
+    /// own, not "like" the customer "ريمة".
+    fn may_follow(&self, prefix: char) -> bool {
+        self.words() > 1 || (prefix != 'ك' && self.at.len() >= MIN_JOINED_NAME)
+    }
+
+    /// The letters of some neighbours, as one text.
+    fn joined(&self, stretch: &Range<usize>) -> &str {
+        let end = (self.at.get(stretch.end)).map_or(self.all.len(), |letter| letter.in_all);
+        &self.all[self.at[stretch.start].in_all..end]
+    }
+
+    fn ends_word(&self, end: usize) -> bool {
+        self.at.get(end).is_none_or(|next| next.starts_word)
+    }
+
+    /// Shows every stretch that starts with a word and ends with one, or is
+    /// cut after `longest` letters. An Arabic word starts behind the prefixes
+    /// that may be joined to it too.
+    fn stretches(&self, longest: usize, mut show: impl FnMut(Range<usize>, &str)) {
+        for word in (0..self.at.len()).filter(|nth| self.at[*nth].starts_word) {
+            for from in word..=word + 2 {
+                let is_behind_prefix =
+                    || !self.ends_word(from) && is_prefix(self.joined(&(word..from)));
+                if from > word && !is_behind_prefix() {
+                    break;
+                }
+                let last = self.at.len().min(from + longest);
+                let ends = |last: usize| {
+                    (from + 1..=last).filter(move |end| *end == last || self.ends_word(*end))
+                };
+                for end in ends(last) {
+                    show(from..end, self.joined(&(from..end)));
+                }
+                // "To the" is written with the "a" of "al" left out.
+                if from > word && self.at[from - 1].c == 'ل' && self.at[from].c == 'ل' {
+                    for end in ends(last.min(from + longest.saturating_sub(1))) {
+                        show(from..end, &format!("ا{}", self.joined(&(from..end))));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether a saved name with the letters of this stretch may be written
+    /// with the signs the stretch has, and whether they are the same ones.
+    fn signs_fit(&self, stretch: &Range<usize>, saved: &Letters) -> Option<bool> {
+        // The "a" that a prefix left out.
+        let ahead = saved.at.len() - stretch.len();
+        let mut exact = true;
+        for nth in 1..stretch.len() {
+            let at = stretch.start + nth;
+            match (self.gap(at), saved.gap(nth + ahead)) {
+                (None, None) => {}
+                (None, Some(_)) => exact = false,
+                // "W.L.L." of one saved with "WLL".
+                (Some(gap), None) if signs(gap) == "." && self.is_between_initials(at) => {
+                    exact = false;
+                }
+                (Some(_), None) => return None,
+                (Some(gap), Some(saved)) => {
+                    let (gap, saved) = (signs(gap), signs(saved));
+                    if !self.goes_on(at, &gap, &saved) {
+                        return None;
+                    }
+                    let same = gap.replace(' ', "") == saved.replace(' ', "");
+                    exact &= same || gap.chars().all(|c| c == ' ');
+                }
+            }
+        }
+        Some(exact)
+    }
+
+    /// Whether single letters stand on both sides of the start of a word.
+    fn is_between_initials(&self, nth: usize) -> bool {
+        self.at[nth - 1].starts_word && self.ends_word(nth + 1)
+    }
+
+    /// Where the saved name is in the text when a stretch with the same
+    /// letters is that name, and whether it has the signs of the saved one.
+    fn fit(
+        &self,
+        stretch: &Range<usize>,
+        name: &str,
+        answer: bool,
+    ) -> Option<(Range<usize>, bool)> {
+        let saved = Letters::of(name);
+        let exact = self.signs_fit(stretch, &saved)?;
+        let mut range = self.range(stretch.clone());
+        let typed = &self.text[range.clone()];
+        let same_case = || cased(typed).eq(cased(name));
+        let after = &self.at[stretch.start.saturating_sub(1)];
+        if !self.at[stretch.start].starts_word && !saved.may_follow(after.c) {
+            return None;
+        }
+        if saved.at.len() < MIN_TYPED_NAME && !(answer && exact && same_case()) {
+            return None;
+        }
+        // "cash" is not the customer "Cash", but "mariam" is Mariam.
+        if ORDINARY_WORDS.contains(&saved.all.as_str())
+            && typed.chars().any(char::is_lowercase)
+            && !same_case()
+        {
+            return None;
+        }
+        // "على" is the word "on", though some write the name "علي" so.
+        if typed.ends_with('ى') && saved.all == "علي" && !name.contains('ى') {
+            return None;
+        }
+        // With the signs around it: "Mariam." or "Lulu *".
+        let core = saved.range(0..saved.at.len());
+        let (lead, trail) = (&name[..core.start], &name[core.end..]);
+        if self.text[..range.start].ends_with(lead) {
+            range.start -= lead.len();
+        }
+        if self.text[range.end..].starts_with(trail) {
+            range.end += trail.len();
+        }
+        Some((range, exact))
+    }
+
+    /// Whether one name may go on over these signs before the letter `nth`.
+    /// A list, a line or a sentence ends it, unless the saved name has the
+    /// same sign there.
+    fn goes_on(&self, nth: usize, gap: &str, saved: &str) -> bool {
+        let start = self.at[..nth].iter().rposition(|l| l.starts_word);
+        let word = self.joined(&(start.unwrap_or_default()..nth));
+        let initial = word.chars().count() <= 2 || SHORT_FORMS.contains(&word);
+        gap.char_indices().all(|(at, sign)| {
+            saved.contains(sign)
+                || match sign {
+                    // "A. B. Trading", "Dr. Ali", "Mrs. Sara" and "gulf.parts".
+                    '.' => initial || at + 1 == gap.len(),
+                    _ => !LIST_SIGNS.contains(sign),
+                }
+        })
+    }
+}
+
+/// Titles and short forms that people write with a full stop.
+const SHORT_FORMS: &[&str] = &[
+    "bros", "capt", "corp", "eng", "engr", "est", "inc", "intl", "ltd", "messrs", "mrs", "prof",
+    "sons", "trad",
+];
+
+const LIST_SIGNS: &str = "\n,،、;؛:/\\|!?؟。۔·•‣◦∙▪▫■□●○⁃・";
+
+/// A character as it looks: whatever its case, accents, width, script of
+/// digits or Arabic letter form.
+fn looks(c: char) -> impl Iterator<Item = char> {
+    bare(c).flat_map(char::to_lowercase)
+}
+
+/// The same, but a capital stays one.
+fn bare(c: char) -> impl Iterator<Item = char> {
+    let c = match c {
+        '\u{2b9}'..='\u{2bf}'
+        | '\u{2c8}'
+        | '\u{2ca}'
+        | '\u{2cb}'
+        | '\u{b4}'
+        | '`'
+        | '\u{2018}'
+        | '\u{2019}'
+        | '\u{201b}'
+        | '\u{2032}'
+        | '\u{5f3}' => '\'',
+        '\u{2010}'..='\u{2015}' | '\u{2212}' => '-',
+        '٫' => '.',
+        '٬' => ',',
+        '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}' => '\n',
+        _ => c,
     };
-    ends_open && starts_open
+    c.nfkd().map(|c| match c {
+        'ٱ' => 'ا',
+        'ى' | 'ی' => 'ي',
+        'ک' => 'ك',
+        'ة' => 'ه',
+        // Any mark: it is on a letter, and no letter itself.
+        c if is_mark(c) => '\u{301}',
+        c => digit(c).unwrap_or(c),
+    })
+}
+
+/// The letters of a name with their case.
+fn cased(text: &str) -> impl Iterator<Item = char> + '_ {
+    text.chars().flat_map(bare).filter(|c| c.is_alphanumeric())
+}
+
+/// What people see between two letters, with one kind of space.
+fn signs(gap: &str) -> String {
+    let seen = gap.chars().filter(|c| !is_invisible(*c)).flat_map(bare);
+    seen.filter(|c| !is_combining_mark(*c))
+        .map(|c| {
+            if c != '\n' && c.is_whitespace() {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// Arabic vowel marks, which count as letters elsewhere, the line that
+/// stretches an Arabic word, and the marks that choose a picture.
+const fn is_mark(c: char) -> bool {
+    matches!(c, '\u{64b}'..='\u{65f}' | '\u{670}' | '\u{640}' | '\u{fe00}'..='\u{fe0f}')
+}
+
+/// Characters nobody sees: direction marks, joiners and spaces of no width.
+/// Arabic keyboards and copied text are full of them.
+const fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{feff}'
+    )
+}
+
+/// A digit of another script as 0 to 9.
+fn digit(c: char) -> Option<char> {
+    // Arabic, Persian, the scripts of India, Thai, Lao, Burmese and Khmer.
+    const ZEROS: [u32; 16] = [
+        0x660, 0x6f0, 0x7c0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66, 0xe50,
+        0xed0, 0x1040, 0x17e0,
+    ];
+    let c = c as u32;
+    let zero = ZEROS
+        .into_iter()
+        .find(|zero| (*zero..*zero + 10).contains(&c))?;
+    char::from_digit(c - zero, 10)
+}
+
+/// Arabic joins "and" or "so" to the word after them, then "to", "by" or
+/// "like".
+fn is_prefix(letters: &str) -> bool {
+    matches!(
+        letters,
+        "و" | "ف" | "ل" | "ب" | "ك" | "ول" | "وب" | "وك" | "فل" | "فب" | "فك"
+    )
+}
+
+/// A letter, or a mark on one.
+fn is_word(c: char) -> bool {
+    looks(c).any(|c| c.is_alphanumeric() || is_combining_mark(c))
 }
 
 /// The letters right before a place, as far as a joined prefix could go.
@@ -496,7 +816,7 @@ pub struct Restorer {
     held: String,
     /// The end of what was written, to see what a name would touch.
     before: String,
-    after_value: bool,
+    after_name: bool,
 }
 
 /// Text with its codes turned back, and where the values are in it.
@@ -517,7 +837,7 @@ impl Restorer {
             rest = &rest[at..];
             match read_code(rest) {
                 Reading::Code { bare, len } => {
-                    self.put_back(&mut out, coder.value(&bare));
+                    self.put_back(&mut out, &bare, coder);
                     rest = &rest[len..];
                 }
                 Reading::Text => {
@@ -539,9 +859,7 @@ impl Restorer {
         let held = std::mem::take(&mut self.held);
         let mut out = Restored::default();
         match read_code(&held) {
-            Reading::Unfinished { bare: Some(bare) } => {
-                self.put_back(&mut out, coder.value(&bare));
-            }
+            Reading::Unfinished { bare: Some(bare) } => self.put_back(&mut out, &bare, coder),
             _ if held == "[" => self.write(&mut out, &held),
             _ => {}
         }
@@ -556,28 +874,37 @@ impl Restorer {
         };
         out.text.push_str(&text[..at]);
         let text = &text[at..];
-        if self.after_value && text.starts_with(is_word) && !last_word(&self.before).is_empty() {
+        if self.after_name && text.starts_with(is_word) && !last_word(&self.before).is_empty() {
             out.text.push(' ');
         }
         out.text.push_str(text);
-        self.after_value = false;
+        self.after_name = false;
         self.remember(text);
     }
 
-    /// Puts a name where its code was, with a space where a letter would touch
-    /// it, so that the next question finds it again. Only an Arabic prefix
-    /// stays joined.
-    fn put_back(&mut self, out: &mut Restored, value: &str) {
-        let first = value.chars().find(|c| !is_invisible(*c));
+    /// Puts a value where its code was. A name gets a space where a letter
+    /// would touch it, so that the next question finds it again; only an
+    /// Arabic prefix stays joined, where `Letters::fit` looks behind one.
+    /// An email address or a number is found anyway and stays as it was typed.
+    fn put_back(&mut self, out: &mut Restored, bare: &str, coder: &Coder) {
+        let value = coder.values.get(bare).map_or(bare, String::as_str);
+        let is_name = bare.starts_with(['C', 'S']);
         let run = last_word(&self.before);
-        if first.is_some_and(is_word) && !run.is_empty() && (self.after_value || !is_prefix(&run)) {
+        let touches =
+            !run.is_empty() && (value.chars().find(|c| !is_invisible(*c))).is_some_and(is_word);
+        let after_prefix = || {
+            let prefix = Letters::of(&run).all;
+            let last = prefix.chars().next_back();
+            is_prefix(&prefix) && last.is_some_and(|last| Letters::of(value).may_follow(last))
+        };
+        if touches && (self.after_name || (is_name && !after_prefix())) {
             out.text.push(' ');
         }
         let start = out.text.len();
         out.text.push_str(value);
         out.values.push(start..out.text.len());
         self.remember(value);
-        self.after_value = true;
+        self.after_name = is_name;
     }
 
     fn remember(&mut self, text: &str) {
@@ -599,7 +926,7 @@ fn may_stay(c: char) -> bool {
 }
 
 /// A name as an answer shows it.
-fn clean(name: &str) -> String {
+pub fn clean(name: &str) -> String {
     let name: String = name.chars().filter(|c| may_stay(*c)).collect();
     name.trim().to_owned()
 }
@@ -662,6 +989,11 @@ const fn is_code_letter(byte: u8) -> bool {
     matches!(byte.to_ascii_uppercase(), b'C' | b'S' | b'E' | b'N')
 }
 
+/// Text that stays. A control character goes, so it cannot break a code up.
+fn sent_as_typed(text: &str) -> String {
+    unbracket(&text.chars().filter(|c| may_stay(*c)).collect::<String>())
+}
+
 /// Anything a restorer could take for a code, written with round brackets.
 pub fn unbracket(text: &str) -> String {
     let bytes = text.as_bytes();
@@ -691,132 +1023,32 @@ pub fn unbracket(text: &str) -> String {
 
 /// A name as it is compared: its words, folded, with one space between.
 pub fn plain(name: &str) -> String {
-    folded_words(name).join(" ")
+    let mut plain = String::with_capacity(name.len());
+    for letter in Letters::of(name).at {
+        if letter.starts_word && !plain.is_empty() {
+            plain.push(' ');
+        }
+        plain.push(letter.c);
+    }
+    plain
+}
+
+/// Whether a whole name may be the saved one, by its letters and by what is
+/// between them: the same rule a text is searched with.
+pub fn may_be(name: &str, saved: &str) -> bool {
+    let (name, saved) = (Letters::of(name), Letters::of(saved));
+    name.all == saved.all && name.signs_fit(&(0..name.at.len()), &saved).is_some()
 }
 
 /// A name as it is told from another one: folded too, but with its signs, so
 /// "A+ Garage" is not "A Garage".
 pub fn written(name: &str) -> String {
-    let parts: Vec<String> = clean(name).split_whitespace().map(fold).collect();
-    parts.join(" ").trim().to_owned()
-}
-
-fn folded_words(text: &str) -> Vec<String> {
-    words(text).map(|word| fold(&text[word])).collect()
-}
-
-/// Runs of letters and digits, with the marks written on them.
-fn words(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
-    let mut chars = text.char_indices().peekable();
-    std::iter::from_fn(move || {
-        let (start, first) = chars.by_ref().find(|(_, c)| c.is_alphanumeric())?;
-        let mut end = start + first.len_utf8();
-        while let Some((at, c)) = chars.next_if(|(_, c)| is_word(*c) || is_invisible(*c)) {
-            end = at + c.len_utf8();
-        }
-        Some(start..end)
-    })
-    // A line that only stretches Arabic letters is no word of its own.
-    .filter(|word| !fold(&text[word.clone()]).is_empty())
-}
-
-fn is_word(c: char) -> bool {
-    c.is_alphanumeric() || is_combining_mark(c)
-}
-
-/// Accents written as their own character, Arabic vowel marks and the line
-/// that stretches an Arabic word.
-const fn is_mark(c: char) -> bool {
-    matches!(
-        c,
-        '\u{300}'..='\u{36f}' | '\u{64b}'..='\u{65f}' | '\u{670}' | '\u{640}'
-            | '\u{fe00}'..='\u{fe0f}'
-    )
-}
-
-/// Characters nobody sees: direction marks, joiners and spaces of no width.
-/// Arabic keyboards and copied text are full of them.
-const fn is_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}' | '\u{feff}'
-    )
-}
-
-/// The word in one form, whether an accent is part of its letter or typed
-/// after it, and without accents: "José" is "Jose".
-fn bare(word: &str) -> impl Iterator<Item = char> + '_ {
-    word.nfkd()
-        .filter(|c| !is_mark(*c) && !is_invisible(*c))
-        .map(|c| match c {
-            'ٱ' => 'ا',
-            'ى' | 'ی' => 'ي',
-            'ک' => 'ك',
-            'ة' => 'ه',
-            other => other,
-        })
-}
-
-/// The word as it is compared: no case, no marks, and one form for the Arabic
-/// letters that people write in several ways.
-fn fold(word: &str) -> String {
-    bare(word)
-        .flat_map(char::to_lowercase)
-        .filter(|c| !is_mark(*c))
-        .collect()
-}
-
-/// Arabic joins "and" or "so" to the word after them, then "to", "by" or
-/// "like".
-fn is_prefix(word: &str) -> bool {
-    let mut letters = word.chars().filter(|c| !is_mark(*c) && !is_invisible(*c));
-    matches!(
-        (letters.next(), letters.next(), letters.next()),
-        (Some('و' | 'ف' | 'ل' | 'ب' | 'ك'), None, None)
-            | (Some('و' | 'ف'), Some('ل' | 'ب' | 'ك'), None)
-    )
-}
-
-/// The word as it is, and without the prefixes that may be joined to it while
-/// at least `shortest` letters are left: where each form starts and how it is
-/// compared.
-fn forms(word: &str, shortest: usize) -> Vec<(usize, String)> {
-    let mut forms = vec![(0, fold(word))];
-    for (at, c) in word.char_indices() {
-        let start = at + c.len_utf8();
-        let (prefix, rest) = (&word[..start], fold(&word[start..]));
-        if !is_prefix(prefix) || rest.chars().count() < shortest {
-            break;
-        }
-        // The marks on a prefix belong to it.
-        if word[start..].starts_with(|c| is_mark(c) || is_invisible(c)) {
-            continue;
-        }
-        // "To the" is written with the "a" of "al" left out.
-        let left_out =
-            (fold(prefix).ends_with('ل') && rest.starts_with('ل')).then(|| format!("ا{rest}"));
-        forms.push((start, rest));
-        forms.extend(left_out.map(|whole| (start, whole)));
-    }
-    forms
-}
-
-/// What may stand between two words of one name: any signs and spaces on one
-/// line, and very little over two lines.
-fn joins(gap: &str) -> bool {
-    !gap.contains('\n') || gap.chars().count() <= MAX_GAP
-}
-
-/// Whether one typed word is the saved name of one word. "cash" is not the
-/// customer "Cash", but "mariam" is Mariam.
-fn is_name(typed: &str, known: &Known) -> bool {
-    let word = words(&known.name)
-        .next()
-        .map_or("", |word| &known.name[word]);
-    bare(typed).eq(bare(word))
-        || !typed.chars().any(|c| c.is_lowercase() || c.is_uppercase())
-        || !ORDINARY_WORDS.contains(&known.words[0].as_str())
+    let fold = |word: &str| -> String {
+        let seen = word.chars().filter(|c| !is_invisible(*c)).flat_map(looks);
+        seen.filter(|c| !is_combining_mark(*c)).collect()
+    };
+    let words: Vec<String> = clean(name).split_whitespace().map(fold).collect();
+    words.join(" ").trim().to_owned()
 }
 
 /// Words people use about a shop every day, and the small words of any
@@ -857,301 +1089,367 @@ const ORDINARY_WORDS: &[&str] = &[
     "with", "work", "would", "year", "years", "yes", "yesterday", "yet", "you", "your",
 ];
 
+/// The whole word around every @, also when a space is typed beside it.
 fn emails(text: &str) -> Vec<Range<usize>> {
-    let letter = |c: char| is_word(c) || is_invisible(c);
-    let before = |c: char| letter(c) || "._%+-".contains(c);
-    let after = |c: char| letter(c) || ".-".contains(c);
+    const ENDS: &str = ",;:<>()[]{}\"|،؛“”«»";
+    let is_at = |c: char| matches!(c, '@' | '\u{ff20}' | '\u{fe6b}');
+    let is_space = |c: char| c == ' ' || c == '\t' || c == '\u{a0}' || is_invisible(c);
+    let in_word = |c: char| !c.is_whitespace() && !ENDS.contains(c);
     let mut found: Vec<Range<usize>> = Vec::new();
-    for (at, _) in text.match_indices('@') {
-        let start = text[..at].trim_end_matches(before).len();
-        let tail = &text[at + 1..];
-        let domain = tail[..tail.len() - tail.trim_start_matches(after).len()]
-            .trim_end_matches(|c: char| matches!(c, '.' | '-') || is_invisible(c));
-        let start = found.last().map_or(start, |last| start.max(last.end));
-        if start < at && domain.contains('.') {
-            found.push(start..at + 1 + domain.len());
+    for (at, _) in text.match_indices(is_at) {
+        let from = found.last().map_or(0, |last| last.end);
+        if at < from {
+            continue;
+        }
+        let before = &text[from..at];
+        let near = before.trim_end_matches(in_word);
+        let (mut start, mut apart) = (from + near.len(), false);
+        if !text[start..at].contains(char::is_alphanumeric) {
+            let over = near.trim_end_matches(is_space);
+            apart = over.len() < near.len();
+            start = from + over.trim_end_matches(in_word).len();
+        }
+        let after = text[at..].trim_start_matches(is_at);
+        let close = after.trim_start_matches(is_space);
+        apart |= close.len() < after.trim_start_matches(is_invisible).len();
+        let domain = &close[..close.find(|c| !in_word(c)).unwrap_or(close.len())];
+        let end = text.len() - close.len() + domain.len();
+        // "5 @ 10.50/kg" is a price, and "Sara @ the shop" is no address.
+        let ending = domain.trim_end_matches(|c| !is_word(c)).rsplit_once('.');
+        let is_address = if apart {
+            ending.is_some_and(|(_, last)| last.starts_with(char::is_alphabetic))
+        } else {
+            domain.contains(char::is_alphabetic)
+                || (domain.contains(is_word) && text[start..at].contains(char::is_alphabetic))
+        };
+        if is_address {
+            let is_sign = |c: char| !is_at(c) && !is_word(c);
+            let word = &text[start..end];
+            start += word.len() - word.trim_start_matches(is_sign).len();
+            found.push(start..start + text[start..end].trim_end_matches(is_sign).len());
         }
     }
     found
 }
 
-/// A digit of any script that people here type numbers in, as 0 to 9.
-fn digit(c: char) -> Option<char> {
-    if c.is_ascii_digit() {
-        return Some(c);
-    }
-    // Arabic, Persian and Urdu, Hindi, Bengali, and full width.
-    let zero = [0x660, 0x6f0, 0x966, 0x9e6, 0xff10]
-        .into_iter()
-        .find(|zero| (*zero..*zero + 10).contains(&(c as u32)))?;
-    char::from_digit(c as u32 - zero, 10)
-}
-
-const fn is_dash(c: char) -> bool {
-    matches!(c, '-' | '\u{2010}'..='\u{2015}' | '\u{2212}')
-}
-
-/// A character people see, and where it is.
-struct Glyph {
-    at: usize,
-    end: usize,
-    c: char,
-    digit: Option<char>,
-}
-
-/// Runs of at least eight digits, with what people write inside a phone
-/// number: spaces, dashes, dots, slashes and brackets, and a `+` before.
-/// Dates, times and money stay readable.
-fn numbers(text: &str) -> Vec<Range<usize>> {
-    let glyphs: Vec<Glyph> = text
-        .char_indices()
-        .filter(|(_, c)| !is_invisible(*c))
-        .map(|(at, c)| Glyph {
-            at,
-            end: at + c.len_utf8(),
-            c,
-            digit: digit(c),
-        })
-        .collect();
-    let is_digit = |at: usize| glyphs.get(at).is_some_and(|glyph| glyph.digit.is_some());
-    let mut readable = Readable::find(&glyphs).into_iter().peekable();
-    let mut found = Vec::new();
-    let mut run: Option<Run> = None;
-    let mut at = 0;
-    while let Some(glyph) = glyphs.get(at) {
-        if let Some(piece) = readable.next_if(|piece| piece.start == at) {
-            // "+974 55 123.456" is a phone number to its end.
-            let in_phone = !piece.sure
-                && run
-                    .as_ref()
-                    .is_some_and(|run| run.abroad() && run.digits.len() < MIN_NUMBER);
-            if !in_phone {
-                found.extend(run.take().and_then(Run::number));
-                at = piece.end;
-                continue;
-            }
-        }
-        if let Some(digit) = glyph.digit {
-            let run = run.get_or_insert_with(|| {
-                let plus = at.checked_sub(1).filter(|before| glyphs[*before].c == '+');
-                Run {
-                    range: glyphs[plus.unwrap_or(at)].at..glyph.end,
-                    plus: plus.is_some(),
-                    digits: String::new(),
-                    gap: 0,
-                }
-            });
-            run.range.end = glyph.end;
-            run.digits.push(digit);
-            run.gap = 0;
-        } else if let Some(open) = &mut run {
-            open.gap += 1;
-            let before = at.checked_sub(1).and_then(|at| glyphs.get(at));
-            let goes_on = open.gap <= MAX_GAP
-                && match glyph.c {
-                    '\n' => false,
-                    '(' => open.digits.len() < MIN_NUMBER,
-                    ')' => true,
-                    // A full stop or a slash with a space is not inside a number.
-                    '.' | '/' => {
-                        before.is_some_and(|glyph| glyph.digit.is_some() || glyph.c == ')')
-                            && (is_digit(at + 1)
-                                || (glyphs.get(at + 1)).is_some_and(|g| g.c == '('))
-                    }
-                    c => is_dash(c) || c.is_whitespace(),
-                };
-            if !goes_on {
-                found.extend(run.take().and_then(Run::number));
-            }
-        }
-        at += 1;
-    }
-    found.extend(run.and_then(Run::number));
-    found
-}
-
-/// A number being read.
-struct Run {
+/// Digits that stand together, and what is between them and the ones before.
+struct Digits {
     range: Range<usize>,
-    plus: bool,
-    digits: String,
-    gap: usize,
-}
-
-impl Run {
-    /// Starts as a phone number with its country does.
-    fn abroad(&self) -> bool {
-        self.plus || self.digits.starts_with("00")
-    }
-
-    fn number(self) -> Option<Range<usize>> {
-        (self.digits.len() >= MIN_NUMBER).then_some(self.range)
-    }
-}
-
-/// A date, a time or an amount, by place in the glyphs.
-struct Readable {
-    start: usize,
-    end: usize,
-    /// Nothing else looks like this: a date with its whole year, or a time.
-    sure: bool,
-    /// What stands between its parts, or `AMOUNT`.
+    len: usize,
+    value: u32,
+    /// The one sign before them, a space when there is none, or `SIGNS`.
     sign: char,
+    spaced: bool,
 }
 
-const AMOUNT: char = '0';
+/// Several signs, as in "5512 -- 3456".
+const SIGNS: char = '\u{fffd}';
 
-impl Readable {
-    fn find(glyphs: &[Glyph]) -> Vec<Self> {
-        let is_digit = |at: usize| glyphs.get(at).is_some_and(|glyph| glyph.digit.is_some());
-        let mut found = Vec::new();
-        let mut at = 0;
-        while at < glyphs.len() {
-            let starts = is_digit(at) && !at.checked_sub(1).is_some_and(is_digit);
-            match starts.then(|| Self::range_at(glyphs, at)).flatten() {
-                Some(pieces) => {
-                    at = pieces.last().map_or(at, |piece| piece.end);
-                    found.extend(pieces);
-                }
-                None => at += 1,
-            }
-        }
-        found
-    }
-
-    /// One of them, or several with a dash between, as in 1/12-17/12/2026.
-    /// `None` when it goes on as another number.
-    fn range_at(glyphs: &[Glyph], at: usize) -> Option<Vec<Self>> {
-        let is_digit = |at: usize| glyphs.get(at).is_some_and(|glyph| glyph.digit.is_some());
-        let joins = |c: char| is_dash(c) || matches!(c, '.' | '/');
-        let mut piece = Self::at(glyphs, at)?;
-        if !Self::may_start(glyphs, at, &piece) {
-            return None;
-        }
-        let mut pieces = Vec::new();
-        loop {
-            let end = piece.end;
-            let after = glyphs.get(end).map(|glyph| glyph.c);
-            let goes_on = after.is_some_and(joins) && is_digit(end + 1);
-            let amount = piece.is_amount();
-            pieces.push(piece);
-            if after == Some('+') {
-                return None;
-            }
-            if !goes_on {
-                return Some(pieces);
-            }
-            piece = Self::at(glyphs, end + 1)?;
-            let together = after.is_some_and(is_dash) || (amount && piece.is_amount());
-            if !together {
-                return None;
-            }
-        }
-    }
-
-    /// Whether it may start here, or is the end of a longer number.
-    fn may_start(glyphs: &[Glyph], at: usize, piece: &Self) -> bool {
-        let Some(before) = at.checked_sub(1) else {
-            return true;
+/// Numbers of eight digits or more, however they are spaced: the figures of
+/// one line, sentence or list entry with no letter between are read together,
+/// and what is clearly a date, a time or an amount is left out of them.
+fn numbers(text: &str) -> Vec<Range<usize>> {
+    let letters = Letters::of(text);
+    let mut found = Vec::new();
+    let mut run: Vec<Digits> = Vec::new();
+    let mut close = |run: &mut Vec<Digits>| {
+        hidden_parts(text, run, &mut found);
+        run.clear();
+    };
+    for (nth, letter) in letters.at.iter().enumerate() {
+        let Some(value) = letter.c.to_digit(10) else {
+            close(&mut run);
+            continue;
         };
-        let c = glyphs[before].c;
-        if c == '+' {
-            return !piece.is_date();
+        if !letter.starts_word
+            && let Some(last) = run.last_mut()
+        {
+            last.range.end = letter.range.end;
+            last.len += 1;
+            last.value = last.value.saturating_mul(10).saturating_add(value);
+            continue;
         }
-        let digits = glyphs[..before]
-            .iter()
-            .rev()
-            .take_while(|glyph| glyph.digit.is_some())
-            .count();
-        if digits == 0 || !(is_dash(c) || matches!(c, '.' | '/')) {
-            return true;
+        let before = nth.checked_sub(1).map_or(0, |at| letters.at[at].range.end);
+        let raw = text.get(before..letter.range.start).unwrap_or_default();
+        let gap = signs(raw);
+        let spaced = gap.contains(' ');
+        // "+974" right after a space starts a number of its own.
+        let plus = gap.ends_with('+').then(|| raw.rfind(['+', '\u{ff0b}']));
+        if ends_entry(raw, &gap) || (plus.is_some() && spaced) {
+            close(&mut run);
         }
-        // The first day of 1-17/12/2026.
-        let first = before - digits;
-        let alone = !first.checked_sub(1).is_some_and(|at| {
-            let c = glyphs[at].c;
-            c == '+' || is_dash(c) || matches!(c, '.' | '/')
+        let seen = gap.trim();
+        run.push(Digits {
+            range: letter.range.clone(),
+            len: 1,
+            value,
+            sign: match (seen.chars().next(), seen.chars().nth(1)) {
+                (None, _) => ' ',
+                (Some(sign), None) => sign,
+                _ => SIGNS,
+            },
+            spaced,
         });
-        is_dash(c) && digits <= 2 && alone && piece.is_date() && !is_dash(piece.sign)
-    }
-
-    const fn is_amount(&self) -> bool {
-        self.sign == AMOUNT
-    }
-
-    const fn is_date(&self) -> bool {
-        !matches!(self.sign, ':' | AMOUNT)
-    }
-
-    fn at(glyphs: &[Glyph], start: usize) -> Option<Self> {
-        let number = |from: usize| -> Option<(usize, usize, u32)> {
-            let digits = glyphs.get(from..)?.iter().map_while(|glyph| glyph.digit);
-            let (mut count, mut value) = (0, 0_u32);
-            for digit in digits {
-                count += 1;
-                value = value.saturating_mul(10).saturating_add(digit.to_digit(10)?);
+        if let [first] = run.as_mut_slice() {
+            first.sign = ' ';
+            if let Some(plus) = plus.flatten() {
+                first.range.start = before + plus;
+                first.sign = '+';
             }
-            (count > 0).then_some((from + count, count, value))
-        };
-        let sign = |at: usize| {
-            let c = glyphs.get(at)?.c;
-            let c = if is_dash(c) { '-' } else { c };
-            matches!(c, '-' | '.' | '/' | ':').then_some(c)
-        };
-        let year = |len: usize, value: u32| len == 4 && (1990..=2099).contains(&value);
-        let small = |len: usize, value: u32, most: u32| len <= 2 && (1..=most).contains(&value);
-        let day_month = |(a_len, a): (usize, u32), (b_len, b): (usize, u32)| {
-            (small(a_len, a, 31) && small(b_len, b, 12))
-                || (small(a_len, a, 12) && small(b_len, b, 31))
-        };
-
-        let (a_end, a_len, a) = number(start)?;
-        let first = sign(a_end)?;
-        let (b_end, b_len, b) = number(a_end + 1)?;
-        let third = (sign(b_end) == Some(first))
-            .then(|| number(b_end + 1))
-            .flatten();
-        let piece = |end: usize, sure: bool, sign: char| {
-            Some(Self {
-                start,
-                end,
-                sure,
-                sign,
-            })
-        };
-        if first == ':' {
-            let time = a_len <= 2 && a <= 24 && b_len == 2 && b < 60;
-            let end = third.map_or(b_end, |(end, ..)| end);
-            return time.then(|| piece(end, true, ':')).flatten();
         }
-        if let Some((c_end, c_len, c)) = third {
-            let whole = (year(a_len, a) && small(b_len, b, 12) && small(c_len, c, 31))
-                || (year(c_len, c) && day_month((a_len, a), (b_len, b)));
-            let short = c_len == 2 && day_month((a_len, a), (b_len, b));
-            return (whole || short)
-                .then(|| piece(c_end, whole, first))
-                .flatten();
-        }
-        let month =
-            (year(a_len, a) && small(b_len, b, 12)) || (small(a_len, a, 12) && year(b_len, b));
-        let day = first == '/' && day_month((a_len, a), (b_len, b));
-        if month || day {
-            return piece(b_end, false, first);
-        }
-        // Money: 1234.50, or 1234.500 where a currency has three decimals.
-        (first == '.' && a_len < MIN_NUMBER && b_len <= 3)
-            .then(|| piece(b_end, false, AMOUNT))
-            .flatten()
     }
+    close(&mut run);
+    found
+}
+
+/// A new line, the end of a sentence ("in 2026. 1500 items") or of an entry
+/// in a list or a table.
+fn ends_entry(raw: &str, gap: &str) -> bool {
+    raw.contains('\t')
+        || gap.contains(['\n', '|', ';', '\u{61b}'])
+        || [". ", "! ", "? ", "؟ "]
+            .iter()
+            .any(|end| gap.starts_with(end))
+        || (gap.contains(' ') && gap.contains([',', '\u{60c}', ':', '=']))
+}
+
+/// What has to go of digits that stand together.
+fn hidden_parts(text: &str, run: &[Digits], found: &mut Vec<Range<usize>>) {
+    let mut hide = |part: &[Digits], abroad: bool| {
+        let (Some(first), Some(last)) = (part.first(), part.last()) else {
+            return;
+        };
+        let place = first.range.start..last.range.end;
+        let digits: usize = part.iter().map(|digits| digits.len).sum();
+        let is_readable =
+            || is_clear(part) || is_money(part, &text[..place.start], &text[place.end..]);
+        if digits >= MIN_NUMBER && (abroad || !is_readable()) {
+            found.push(place);
+        }
+    };
+    let plain = plain_figures(run);
+    let abroad = run.first().is_some_and(|first| first.sign == '+');
+    // "+974 30-12-2025" is a phone number.
+    if plain.is_empty() || is_clear(run) || (abroad && plain[0].start > 0) {
+        return hide(run, abroad);
+    }
+    let mut from = 0;
+    for figure in plain {
+        hide(&run[from..figure.start], false);
+        from = figure.end;
+    }
+    hide(&run[from..], false);
+}
+
+/// The dates, times and amounts that nobody takes for a phone number, also
+/// when other figures stand beside them.
+fn plain_figures(run: &[Digits]) -> Vec<Range<usize>> {
+    // "8:00-12:00", but not "2026-12-01-55".
+    let is_between = |next: &Digits| next.spaced || "-/+=*~\u{d7}".contains(next.sign);
+    // From the end, as each one may lean on the next.
+    let mut longest = vec![0; run.len()];
+    for at in (0..run.len()).rev() {
+        let ends_well = |end: usize| match run.get(end) {
+            None => true,
+            Some(next) => next.spaced || (is_between(next) && longest[end] > 0),
+        };
+        let last = run.len().min(at + 8);
+        let fits = (at + 2..=last).rev().find(|end| {
+            let part = &run[at..*end];
+            (is_moment(part) || is_time(part) || is_amount(part)) && ends_well(*end)
+        });
+        longest[at] = fits.map_or(0, |end| end - at);
+    }
+    let mut found: Vec<Range<usize>> = Vec::new();
+    let mut at = 0;
+    while at < run.len() {
+        let follows = at == 0 || found.last().is_some_and(|last| last.end == at);
+        let part = at..at + longest[at];
+        // "55 12/10/25" is no date behind a 55.
+        let starts_well = (run[at].spaced || (follows && is_between(&run[at])) || at == 0)
+            && (follows || !is_short_date(&run[part.clone()]));
+        if part.is_empty() || !starts_well {
+            at += 1;
+        } else {
+            at = part.end;
+            found.push(part);
+        }
+    }
+    found
+}
+
+/// One date, time or amount with its commas, or a range of two dates or
+/// times, when nothing else stands beside it.
+fn is_clear(run: &[Digits]) -> bool {
+    // The longest is two dates with their times.
+    if run.len() > 12 {
+        return false;
+    }
+    let one = |run: &[Digits]| is_date(run) || is_month(run) || is_time(run) || has_commas(run);
+    if one(run) || is_moment(run) {
+        return true;
+    }
+    (1..run.len()).any(|at| {
+        let (from, to) = run.split_at(at);
+        let both = |is: fn(&[Digits]) -> bool| is(from) && is(to);
+        let years = both(is_year) && from[0].value < to[0].value;
+        both(is_moment)
+            || both(is_month)
+            || (both(is_time) && "-+ ,".contains(to[0].sign))
+            || (years && "-/ ,".contains(to[0].sign))
+            // 17/12 - 20/12, 1/12-17/12/2026 and 1-17/12/2026.
+            || (to[0].sign == '-' && is_day(from) && is_date(to))
+            || (to[0].sign == '-' && both(is_day) && from.len() == 2 && from[1].sign == '/')
+    })
+}
+
+fn is_year(run: &[Digits]) -> bool {
+    matches!(run, [year] if year.len == 4 && (1900..2100).contains(&year.value))
+}
+
+const fn is_small(digits: &Digits, most: u32) -> bool {
+    digits.len <= 2 && digits.value >= 1 && digits.value <= most
+}
+
+fn is_day_month(a: &Digits, b: &Digits) -> bool {
+    (is_small(a, 31) && is_small(b, 12)) || (is_small(a, 12) && is_small(b, 31))
+}
+
+/// A day of a month, or only a day: the start of a range.
+fn is_day(run: &[Digits]) -> bool {
+    match run {
+        [day] => is_small(day, 31),
+        [a, b] => matches!(b.sign, '/' | '.') && !b.spaced && is_day_month(a, b),
+        _ => false,
+    }
+}
+
+fn is_month(run: &[Digits]) -> bool {
+    matches!(run, [a, b] if matches!(b.sign, '-' | '/' | '.') && !b.spaced
+        && ((is_year(std::slice::from_ref(a)) && is_small(b, 12))
+            || (is_small(a, 12) && is_year(std::slice::from_ref(b)))))
+}
+
+/// A date with its whole year.
+fn is_date(run: &[Digits]) -> bool {
+    let [a, b, c] = run else { return false };
+    let sign = b.sign;
+    // Hijri years too, where only a date is written with such signs.
+    let year = |digits: &Digits| {
+        is_year(std::slice::from_ref(digits))
+            || (sign != ' ' && digits.len == 4 && (1300..1500).contains(&digits.value))
+    };
+    sign == c.sign
+        && matches!(sign, '-' | '/' | '.' | ' ')
+        && ((year(a) && is_small(b, 12) && is_small(c, 31)) || (is_day_month(a, b) && year(c)))
+}
+
+fn is_time(run: &[Digits]) -> bool {
+    let [hour, rest @ ..] = run else {
+        return false;
+    };
+    // 14:30:00.123
+    let rest = match rest {
+        [_, _, part] if part.sign == '.' && !part.spaced && part.len % 3 == 0 => &rest[..2],
+        _ => rest,
+    };
+    let rest_fits = (rest.iter())
+        .all(|part| part.sign == ':' && !part.spaced && part.len == 2 && part.value < 60);
+    matches!(rest.len(), 1 | 2) && rest_fits && hour.len <= 2 && hour.value <= 24
+}
+
+/// 17/12/26, with or without a time.
+fn is_short_date(run: &[Digits]) -> bool {
+    is_moment(run) && run.iter().all(|part| part.len <= 2)
+}
+
+/// A date, with a short year too, and the time beside it if there is one.
+fn is_moment(run: &[Digits]) -> bool {
+    let is_any_date = |run: &[Digits]| {
+        let is_short = |a, b: &Digits, c: &Digits| {
+            is_day_month(a, b) && c.len == 2 && b.sign == '/' && c.sign == '/'
+        };
+        is_date(run) || matches!(run, [a, b, c] if is_short(a, b, c))
+    };
+    is_any_date(run)
+        || (1..run.len()).any(|at| {
+            let (a, b) = run.split_at(at);
+            b[0].sign == ' ' && ((is_any_date(a) && is_time(b)) || (is_time(a) && is_any_date(b)))
+        })
+}
+
+/// An amount with its commas or with two decimals.
+fn is_amount(run: &[Digits]) -> bool {
+    let is_whole = |part: &Digits| part.len < MIN_NUMBER;
+    let cents = |part: &Digits, sign| part.sign == sign && !part.spaced && part.len == 2;
+    has_commas(run)
+        || match run {
+            [whole, decimals] => is_whole(whole) && cents(decimals, '.'),
+            // 123.456,78
+            [first, thousands @ .., decimals] => {
+                first.len <= 3
+                    && cents(decimals, ',')
+                    && (thousands.iter())
+                        .all(|part| part.sign == '.' && !part.spaced && part.len == 3)
+            }
+            _ => false,
+        }
+}
+
+/// 1,250.50, and 12,34,567.89 as India writes it.
+fn has_commas(run: &[Digits]) -> bool {
+    let [first, rest @ ..] = run else {
+        return false;
+    };
+    let commas = rest.iter().take_while(|part| part.sign == ',').count();
+    let (thousands, decimals) = rest.split_at(commas);
+    commas > 0
+        && first.len <= 3
+        && first.value > 0
+        && thousands.iter().all(|part| !part.spaced)
+        && (thousands.iter().all(|part| part.len == 3)
+            || (first.len <= 2
+                && thousands[commas - 1].len == 3
+                && thousands[..commas - 1].iter().all(|part| part.len == 2)))
+        && match decimals {
+            [] => true,
+            [part] => part.sign == '.' && !part.spaced && part.len <= 3,
+            _ => false,
+        }
+}
+
+/// 1234567.50 with a currency right beside it.
+fn is_money(run: &[Digits], before: &str, after: &str) -> bool {
+    let [whole, decimals] = run else { return false };
+    let shape = whole.len < MIN_NUMBER && decimals.sign == '.' && !decimals.spaced;
+    let is_letter = |c: char| c.is_alphabetic();
+    let (before, after) = (before.trim_end(), after.trim_start());
+    let word_before = &before[before.trim_end_matches(is_letter).len()..];
+    let word_after = &after[..after.len() - after.trim_start_matches(is_letter).len()];
+    let symbol = before.ends_with(is_money_sign) || after.starts_with(is_money_sign);
+    let is_currency = |word: &str| {
+        (decimals.len == 2 && matches!(word, "ريال" | "درهم" | "دينار"))
+            || (countries().iter())
+                .any(|c| c.currency == word && c.minor_units as usize == decimals.len)
+    };
+    shape && ((symbol && decimals.len == 2) || is_currency(word_before) || is_currency(word_after))
+}
+
+const fn is_money_sign(c: char) -> bool {
+    matches!(
+        c,
+        '$' | '\u{a3}' | '\u{a5}' | '\u{20a0}'..='\u{20bf}' | '\u{fdfc}'
+    )
 }
 
 #[cfg(test)]
 mod tests {
+    use super::Kind::{Customer, Supplier};
     use super::*;
 
-    fn learned(parties: &[Names<'_>], typed: &[&str], answers: &[&str]) -> Coder {
+    fn learned(parties: &[Names<'_>], texts: &[&str]) -> Coder {
         let mut coder = Coder::default();
-        let sent = Sent::new(typed, answers);
+        let sent = Sent::new(texts);
         for party in parties {
             coder.learn(party, &sent);
         }
@@ -1167,21 +1465,31 @@ mod tests {
         }
     }
 
-    fn coder(parties: &[(Kind, &str)], typed: &str) -> Coder {
+    fn customers<'a>(names: &[&'a str]) -> Vec<Names<'a>> {
+        names.iter().map(|name| party(Customer, name)).collect()
+    }
+
+    fn hidden(parties: &[(Kind, &str)], typed: &str) -> (Coder, String) {
         let parties: Vec<Names> = parties
             .iter()
             .map(|(kind, name)| party(*kind, name))
             .collect();
-        learned(&parties, &[typed], &[])
-    }
-
-    fn hidden(parties: &[(Kind, &str)], typed: &str) -> (Coder, String) {
-        let mut coder = coder(parties, typed);
+        let mut coder = learned(&parties, &[typed]);
         let hidden = coder.hide(typed);
         (coder, hidden)
     }
 
-    use Kind::{Customer, Supplier};
+    /// Saved customers, a text and what is sent of it, for both kinds of text.
+    type Row<'a> = (&'a [&'a str], &'a str, &'a str);
+
+    fn check(rows: &[Row]) {
+        for (names, text, sent) in rows {
+            let mut coder = learned(&customers(names), &[text]);
+            assert_eq!(coder.hide(text), *sent, "typed: {text:?}");
+            let mut coder = learned(&customers(names), &[text]);
+            assert_eq!(coder.hide_answer(text), *sent, "answer: {text:?}");
+        }
+    }
 
     #[test]
     fn full_names_become_codes_and_come_back() {
@@ -1204,90 +1512,484 @@ mod tests {
         );
     }
 
+    const LONG: &str =
+        "النور الجديد للتجارة والمقاولات والخدمات العامة والصيانة والتشغيل ذات المسؤولية المحدودة";
+
     #[test]
-    fn the_longest_name_wins_wherever_it_starts() {
-        let (_, sent) = hidden(
-            &[(Customer, "Al Noor"), (Customer, "Noor Trading Company")],
-            "Call Al Noor Trading Company",
-        );
-        assert_eq!(sent, "Call Al [[C1]]");
+    fn two_names_beside_each_other_never_become_a_third() {
+        let trio: &[&str] = &["Ahmed", "Ali", "Ahmed Ali"];
+        check(&[
+            (
+                trio,
+                "What do Ahmed, Ali owe?",
+                "What do [[C1]], [[C2]] owe?",
+            ),
+            (trio, "what do ahmed, ali owe", "what do [[C1]], [[C2]] owe"),
+            (trio, "Ahmed & Ali, Ahmed Ali", "[[C1]] & [[C2]], [[C3]]"),
+            (trio, "Ahmed - Ali", "[[C1]] - [[C2]]"),
+            (trio, "Ask Ahmed. Ali owes", "Ask [[C1]]. [[C2]] owes"),
+            (trio, "Ahmed: ... / Ali", "[[C1]]: ... / [[C2]]"),
+            (trio, "| Ahmed | Ali |", "| [[C1]] | [[C2]] |"),
+            (
+                trio,
+                "They owe:\n- Ahmed\n- Ali",
+                "They owe:\n- [[C1]]\n- [[C2]]",
+            ),
+            (
+                &["Ahmed", "Ali Hassan", "Ahmed Ali"],
+                "Ahmed, Ali Hassan and others owe",
+                "[[C1]], [[C2]] and others owe",
+            ),
+            (
+                &["Mariam", "Noor Trading", "Mariam Noor"],
+                "- Mariam\n- Noor Trading",
+                "- [[C1]]\n- [[C2]]",
+            ),
+            (
+                &["أحمد", "علي حسن", "أحمد علي"],
+                "أحمد، علي حسن",
+                "[[C1]]، [[C2]]",
+            ),
+            // Without the two names the list is still no name.
+            (&["Ahmed Ali"], "Ahmed, Ali", "Ahmed, Ali"),
+            (&["Ahmed Ali"], "Ahmed\nAli", "Ahmed\nAli"),
+            (
+                &[LONG, "Sara"],
+                &format!("لل{}، Sara", &LONG["ال".len()..]),
+                "ل[[C1]]، [[C2]]",
+            ),
+            // A sign of a list that the saved name has itself.
+            (&["Car/Van, Rental"], "Car/Van, Rental", "[[C1]]"),
+            (&["Car/Van, Rental"], "car / van rental", "[[C1]]"),
+            (&["Name\nOn two lines"], "Name\nOn two lines", "[[C1]]"),
+            // The whole name, not the short one in it that is written exactly.
+            (&["العلي", "أحمد العلي"], "احمد العلي", "[[C1]]"),
+            (&["Noor", "Al-Noor Trading"], "Al Noor Trading", "[[C1]]"),
+        ]);
+    }
+
+    #[test]
+    fn of_two_names_that_overlap_nothing_is_sent() {
+        let names = [(Customer, "Al Noor"), (Customer, "Noor Trading Company")];
+        let (coder, sent) = hidden(&names, "Call Al Noor Trading Company");
+        assert_eq!(sent, "Call [[C1]] [[C2]]");
+        assert_eq!(coder.restore("[[C1]]"), "Al Noor");
+        assert_eq!(coder.restore("[[C2]]"), "Trading Company");
+        let (_, sent) = hidden(&names, "Call Al Noor-Trading - Company");
+        assert_eq!(sent, "Call [[C1]]-[[C2]]");
+    }
+
+    #[test]
+    fn a_name_without_a_letter_is_only_a_code_in_its_row() {
+        let answer = "- Sara: 1,250.50, due 2026-12-17\n- Omar: 24.00 (24 sales) \u{1f338}";
+        let names = ["-", ".", "24", "***", "\u{1f338}", "17", "1,250.50"];
+        check(&[(&names, answer, answer)]);
+        let mut coder = learned(&customers(&names), &[answer]);
+        assert_eq!(coder.party(Customer, "***"), "[[C1]]");
+        assert_eq!(coder.party(Customer, "24"), "[[C2]]");
+        assert_eq!(coder.restore("[[C1]][[C2]]"), "***24");
+    }
+
+    #[test]
+    fn a_name_and_a_number_side_by_side_are_both_hidden() {
+        let noor: &[&str] = &["Al Noor Trading 2"];
+        check(&[
+            (noor, "Al Noor Trading 2 55123456", "[[C1]] [[N1]]"),
+            (
+                noor,
+                "call Al Noor Trading 2 - 5512 3456",
+                "call [[C1]] - [[N1]]",
+            ),
+            (noor, "Al Noor Trading 2 (5512 3456)", "[[C1]] ([[N1]])"),
+            (
+                noor,
+                "55123456 al noor trading 2, +974 5512 3456",
+                "[[N1]] [[C1]], [[N2]]",
+            ),
+            (
+                &["7 Days Supermarket"],
+                "55123456 7 Days Supermarket",
+                "[[N1]] [[C1]]",
+            ),
+            (
+                &["Shop 24"],
+                "Shop 24 5512 3456 called",
+                "[[C1]] [[N1]] called",
+            ),
+            (&["Branch 17"], "Branch 17 17/12/2026", "[[C1]] 17/12/2026"),
+        ]);
+    }
+
+    #[test]
+    fn a_name_is_found_however_it_looks() {
+        for apostrophe in "'\u{2019}\u{2018}`\u{b4}\u{2bc}\u{2bb}\u{2b9}\u{ff07}\u{2032}".chars() {
+            let (name, bill) = (
+                format!("Pat O{apostrophe}Neil"),
+                format!("Sara{apostrophe}s"),
+            );
+            let sent = format!("[[C1]]{apostrophe}s");
+            check(&[
+                (&["Pat O'Neil", "Sara"], &name, "[[C1]]"),
+                (&[&name], "pat o'neil", "[[C1]]"),
+                (&["Pat O'Neil", "Sara"], &bill, &sent),
+            ]);
+        }
+        check(&[
+            // Characters nobody sees.
+            (&["Ahmed Ali"], "Ahmed\u{200b}Ali owes", "[[C1]] owes"),
+            (
+                &["Ahmed Ali"],
+                "Ah\u{200c}med\u{200f} \u{202b}Ali",
+                "[[C1]]",
+            ),
+            (&["\u{200f}دكان\u{200e} الخير"], "دكان الخير", "[[C1]]"),
+            // Digits of another script, wide letters, capitals.
+            (&["Shop 24"], "shop ٢٤ owes", "[[C1]] owes"),
+            (&["محل ٢٤"], "كم على محل 24", "كم على [[C1]]"),
+            (&["Ahmed Ali"], "Ａｈｍｅｄ Ａｌｉ", "[[C1]]"),
+            (&["May"], "MAY owes, may I", "[[C1]] owes, may I"),
+            // Accents as part of the letter or after it.
+            (
+                &["Jos\u{e9} P\u{e9}rez"],
+                "jose perez, Jose\u{301} Pe\u{301}rez",
+                "[[C1]], [[C1]]",
+            ),
+            (&["Zoe\u{308} Ange"], "Zo\u{eb} Ange", "[[C1]]"),
+            // Arabic letters that are written in several ways.
+            (&["مؤمن علی"], "مومن على", "[[C1]]"),
+            (&["محمد علي"], "مُحَمَّد عَلِيّ ومحمـــد علي", "[[C1]] و[[C1]]"),
+            (&["أحمد العلي"], "كم على احمد العلى؟", "كم على [[C1]]؟"),
+            (&["أحمد العلي"], "ﻷحمد العلي كم", "[[C1]] كم"),
+            (&["الأحمد"], "ﺍﻷﺣﻤﺪ", "[[C1]]"),
+            (&["عبد الله"], "عبد ﷲ", "[[C1]]"),
+            // Signs and spaces between and around the words.
+            (
+                &["Smith Bros. & Sons"],
+                "Smith Bros. & Sons owes",
+                "[[C1]] owes",
+            ),
+            (
+                &["Smith Bros. & Sons"],
+                "smith bros -- &&& -- sons",
+                "[[C1]]",
+            ),
+            (
+                &["Smith & Sons"],
+                "smith&sons, Smith  Sons",
+                "[[C1]], [[C1]]",
+            ),
+            (
+                &["Al-Thani Trading"],
+                "al thani trading, Al\u{2013}Thani\u{a0}Trading",
+                "[[C1]], [[C1]]",
+            ),
+            (&["Al-Thani Trading"], "AlThani Trading", "[[C1]]"),
+            (
+                &["A.B.C. Trading"],
+                "A.B.C. Trading, a b c trading, ABC Trading",
+                "[[C1]], [[C1]], [[C1]]",
+            ),
+            (&["J Smith"], "J. Smith", "[[C1]]"),
+            (
+                &["Ahmed Ali"],
+                "ahmed_ali, **Ahmed** *Ali*, Ahmed\tAli",
+                "[[C1]], **[[C1]]*, [[C1]]",
+            ),
+            (
+                &["Mariam."],
+                "Mariam. owes, mariam owes",
+                "[[C1]] owes, [[C1]] owes",
+            ),
+            (
+                &["Lulu \u{1f338}"],
+                "Lulu \u{1f338} or lulu",
+                "[[C1]] or [[C1]]",
+            ),
+            // Only whole words.
+            (
+                &["Ali", "An as"],
+                "Alicia, Khalid, Anas Ali",
+                "Alicia, Khalid, [[C1]] [[C2]]",
+            ),
+            (&["Anas"], "as quick an as", "as quick an as"),
+        ]);
     }
 
     #[test]
     fn a_name_of_one_word_is_found_unless_it_is_an_ordinary_word() {
-        let parties = [
-            (Customer, "Cash"),
-            (Customer, "Jo"),
-            (Customer, "ليلى"),
-            (Customer, "Mariam"),
-        ];
-        let (_, sent) = hidden(&parties, "cash sales to Cash, Jo, Cashier and ليلى");
-        assert_eq!(sent, "cash sales to [[C1]], Jo, Cashier and [[C2]]");
-        let (coder, sent) = hidden(&parties, "how much does mariam owe? MARIAM? Mariama?");
-        assert_eq!(sent, "how much does [[C1]] owe? [[C1]]? Mariama?");
-        assert_eq!(coder.restore("[[C1]]"), "Mariam");
+        let names = ["Cash", "ليلى", "Mariam"];
+        check(&[
+            (
+                &names,
+                "cash sales to Cash, Cashier and ليلى",
+                "cash sales to [[C1]], Cashier and [[C2]]",
+            ),
+            (
+                &names,
+                "does mariam owe? MARIAM? Mariama?",
+                "does [[C1]] owe? [[C1]]? Mariama?",
+            ),
+        ]);
     }
 
     #[test]
-    fn signs_between_and_around_words_do_not_show_a_name() {
-        let parties = [
-            (Customer, "Smith Bros. & Sons"),
-            (Supplier, "Al Meera Co. - Doha"),
-            (Customer, "Mariam."),
-            (Customer, "Lulu \u{1f338}"),
-            (Customer, "Ahmed Ali"),
-        ];
-        for (typed, sent) in [
-            ("Smith Bros. & Sons owes", "[[C1]] owes"),
-            ("smith bros and sons", "smith bros and sons"),
-            ("smith bros -- &&& -- sons", "[[C1]]"),
-            ("Al Meera Co. - Doha", "[[S1]]"),
-            ("Mariam. owes, mariam owes", "[[C1]] owes, [[C1]] owes"),
-            ("Lulu \u{1f338} or lulu", "[[C1]] or [[C1]]"),
-            ("Ahmed      Ali", "[[C1]]"),
-            ("Ahmed\u{200f} \u{202b}Ali", "[[C1]]"),
-            ("Ah\u{200c}med Ali", "[[C1]]"),
-            ("Ahmed\n\n\n\nAli", "Ahmed\n\n\n\nAli"),
+    fn a_joined_arabic_prefix_is_told_from_a_letter_of_the_name() {
+        let ahmed: &[&str] = &["أحمد العلي"];
+        check(&[
+            (ahmed, "ولأحمد العلي وكأحمد العلي", "ول[[C1]] وك[[C1]]"),
+            (ahmed, "وَلِأحمد العلي", "وَلِ[[C1]]"),
+            (&["مريم"], "لمريم وبمريم فمريم", "ل[[C1]] وب[[C1]] ف[[C1]]"),
+            (&["سام حسن"], "لسام حسن", "ل[[C1]]"),
+            (
+                &["النور للتجارة"],
+                "للنور للتجارة وللنور للتجارة",
+                "ل[[C1]] ول[[C1]]",
+            ),
+            (&["النور"], "لِلنُّور", "لِ[[C1]]"),
+            // The letter belongs to another name or word.
+            (&["ريم"], "كم على كريم؟", "كم على كريم؟"),
+            (&["ريم", "كريم"], "كريم أو ريم", "[[C1]] أو [[C2]]"),
+            (&["سام", "مال", "لال"], "وسام كمال بلال", "وسام كمال بلال"),
+            (&["مالك", "كمالك الدين"], "كمالك الدين", "[[C1]]"),
+        ]);
+    }
+
+    #[test]
+    fn numbers_of_eight_digits_are_hidden_however_they_are_written() {
+        for number in [
+            "55123456",
+            "5512 3456",
+            "5512-3456",
+            "5512.3456",
+            "5512/3456",
+            "5512    3456",
+            "5512 -- 3456",
+            "5512_3456",
+            "5512:3456",
+            "5512\u{b7}3456",
+            "5512\u{2022}3456",
+            "5512*3456",
+            "5512 . 3456",
+            "5512\u{2212}3456",
+            "55.12.34.56",
+            "55 12 34 56",
+            "+974 5512 3456",
+            "+974 (55) 12-34-56",
+            "+974 (0) 5512 3456",
+            "+974.5512.3456",
+            "00974-55123456",
+            "+\u{200e}974 5512 3456",
+            "55\u{200e}12 34\u{200e}56",
+            "+974\u{200f} 5512 3456",
+            "٥٥١٢٣٤٥٦",
+            "۵۵۱۲ ۳۴۵۶",
+            "+٩٧٤ (٥٥) ١٢.٣٤.٥٦",
+            "５５１２３４５６",
+            "5\u{fe0f}\u{20e3}5\u{fe0f}\u{20e3}1\u{fe0f}\u{20e3}2\u{fe0f}\u{20e3}3456",
+            // The end looks like a date or an amount.
+            "55 12-10-25",
+            "974 55 12-10-25",
+            "+974 55 12-10-25",
+            "00974 55 12/10/25",
+            "55 12/10/25",
+            "55 12.10.25",
+            "55-12/10/25",
+            "55 123.456",
+            "974 55 123.456",
+            "+974 55 123.456",
+            "55123.456",
+            "+974 30/12/2025",
+            "3012-2025",
+            "30 12 20 25",
+            "33 01 02 03",
+            // Nearly a date, a time or an amount.
+            "2026-13-01",
+            "2026-12-01-55",
+            "974-2026-12-01",
+            "10.11.12.13",
+            "10:11:12:13",
+            "2034-2012",
+            "123456789.50",
+            // Plain figures in a row may be a number, so they go too.
+            "1500-2000",
+            "1200 / 1300",
+            "\u{ff0b}974 5512 3456",
+            "+973 3012 2025",
+            "5512\u{2014}3456",
+            "5512=3456",
+            "55123456.50",
+            "5,512--3,456",
+            "5,512.3,456",
         ] {
-            assert_eq!(hidden(&parties, typed).1, sent, "{typed}");
+            let typed = format!("Who is {number}?");
+            let (coder, sent) = hidden(&[], &typed);
+            assert_eq!(sent, "Who is [[N1]]?", "{number}");
+            assert_eq!(coder.restore(&sent), typed);
         }
+        let typed = "+974 5512-3456 or 97455123456; on 2026-12-01: 5512 3456 and SN12345678a";
+        let sent = "[[N1]] or [[N2]]; on 2026-12-01: [[N3]] and SN[[N4]]a";
+        assert_eq!(hidden(&[], typed).1, sent);
+        // Beside a date, a time, an amount or another number.
+        check(&[
+            (&[], "(4455) 1234", "([[N1]]"),
+            (&[], "14:30 5512 3456", "14:30 [[N1]]"),
+            (&[], "5512 3456 17/12/2026", "[[N1]] 17/12/2026"),
+            (&[], "2026-12-17 - 5512 3456", "2026-12-17 - [[N1]]"),
+            (&[], "5512 3456 (1,250.50)", "[[N1]] (1,250.50)"),
+            (&[], "5512 3456, 5512 3456", "[[N1]], [[N1]]"),
+            (&[], "5512 3456 +974 6612 3456", "[[N1]] [[N2]]"),
+        ]);
     }
 
     #[test]
-    fn accents_and_letter_forms_do_not_show_a_name() {
-        let parties = [
-            (Customer, "Jos\u{e9} P\u{e9}rez"),
-            (Customer, "Zoe\u{308} Ange"),
-            (Customer, "مؤمن علی"),
-        ];
+    fn figures_with_the_same_digits_come_back_as_they_were_typed() {
         for typed in [
-            "Jose\u{301} Pe\u{301}rez",
-            "jose perez",
-            "Zo\u{eb} Ange",
-            "مومن على",
+            "invoices 1001-1010, then 1001 1010 and 100-11010",
+            "Mon 1,200.50 (12 sales)\nTue 12,005.01 (2 sales)",
+            "Item 1: 12,500.00\nItem 11: 2,500.00",
+            "| 1500 2000 | 15002000 |",
         ] {
-            assert_eq!(hidden(&parties, typed).1, "[[C1]]", "{typed}");
+            let (coder, sent) = hidden(&[], typed);
+            assert_eq!(coder.restore(&sent), typed, "{sent}");
         }
     }
 
     #[test]
-    fn arabic_prefixes_may_be_joined_two_together() {
-        let parties = [(Customer, "أحمد العلي"), (Supplier, "النور للتجارة")];
-        for (typed, sent) in [
-            ("ولأحمد العلي", "ول[[C1]]"),
-            ("وبأحمد العلي", "وب[[C1]]"),
-            ("فلأحمد العلي", "فل[[C1]]"),
-            ("وَلِأحمد العلي", "وَلِ[[C1]]"),
-            ("للنور للتجارة", "ل[[S1]]"),
-            ("وللنور للتجارة", "ول[[S1]]"),
-            ("كأحمد العلي", "ك[[C1]]"),
+    fn dates_times_and_money_stay_readable() {
+        for typed in [
+            "17/12/2026",
+            "2026-12-17",
+            "17 12 2026",
+            "17 / 12 / 2026",
+            "17.12.2026",
+            "12/17/2026",
+            "15/06/1985",
+            "15/06/1448",
+            "١٧\u{200f}/١٢\u{200f}/٢٠٢٦ ١٤:٣٠",
+            "17/12/2026 - 18/12/2026",
+            "2026-12-01/2026-12-17",
+            "2026-12-01 2026-12-17",
+            "2026-12-01..2026-12-17",
+            "from 2026-12-01 to 17-12-2026, 2026-12-01",
+            "1-17/12/2026",
+            "1/12-17/12/2026",
+            "01.12-17.12.2026",
+            "17/12 - 20/12",
+            "01/2026 - 12/2026",
+            "2026-01 - 2026-12",
+            "2025-2026",
+            "2025/2026",
+            "2025, 2026",
+            "2025 2026",
+            "2026-12-17 14:30:00",
+            "2026-12-17T14:30:00+03:00",
+            "14:30 17/12/2026",
+            "17/12/26 10:30",
+            "10:30-11:30",
+            "10:30:00 - 11:30:00",
+            "1,250.50",
+            "1,250.00 and 1,234,567.00",
+            "55,000,000",
+            "QAR 1234567.50",
+            "1234567.50 ريال",
+            "$1234567.50",
+            "KWD 1234567.500",
+            "-1500.00",
+            "1234567 pieces",
+            // A figure beside another one.
+            "- **2026-12-17**: 1,250.50 QAR",
+            "2026-12-17 - 950.50 QAR",
+            "2026-12-17 \u{2014} 1,250.50 QAR",
+            "2026-12-17 \u{2192} 1,250.50 QAR",
+            "17/12/2026 1500",
+            "17/12/26 1500",
+            "17 Dec 2026: 1,250.50 QAR",
+            "Dec 17, 2026: 950.50",
+            "2026-12-17: 1,250.50 (24 sales)",
+            "due 2026-12-17 (3 days late)",
+            "| 2026-12-17 | 1,250.50 | 24 |",
+            "| 1200 | 1300 |",
+            "iPhone 15: 3,499.00 QAR",
+            "invoice INV-00123 17/12/2026",
+            "14:30, 17/12/2026",
+            "17/12/2026 (14:30)",
+            "17/12/2026 10:00-22:00",
+            "8:00-12:00, 16:00-22:00",
+            "2026-12-17 14:30:00.123",
+            "2026-12-15, 2026-12-16, 2026-12-17",
+            "1,000 - 2,000 QAR",
+            "1,500.00-2,000.00",
+            "1,250.50 + 950.00 = 2,200.50",
+            "120.50 75.25 30.00 15",
+            "10, 20, 30, 40",
+            "1234567.50",
+            "12,34,567.89 INR",
+            "123.456,78 EUR",
+            // What an answer about sales looks like.
+            "2026-12-01: 950.50 QAR (24 sales)\n2026-12-02: 1,250.50 QAR (31 sales)",
+            "We sold 120 in 2026. 1500 items are left.",
+            "1200\n1300\n1400",
         ] {
-            assert_eq!(hidden(&parties, typed).1, sent, "{typed}");
+            assert_eq!(hidden(&[], typed).1, typed);
         }
     }
 
     #[test]
-    fn a_display_name_wins_and_a_shared_name_never_becomes_one_party() {
+    fn an_email_address_goes_whole() {
+        for address in [
+            "sara@shop.example.com",
+            "SARA.K+x@shop.example.com",
+            "sara@@shop.com",
+            "sara.o'neil@shop.com",
+            "sara.o\u{2019}neil@shop.com",
+            "sara&ali@shop.com",
+            "sara/qa@shop.com",
+            "sara\u{ff20}shop.com",
+            "sara @shop.com",
+            "sara@ shop.com",
+            "sara @ shop.com",
+            "sara@shop_qa.com",
+            "sara\u{200f}@shop.com",
+            "sara@shop",
+            "سارة@متجر.قطر",
+            "97455123456@s.whatsapp.net",
+            "sara@shop.com/x?y=1",
+        ] {
+            let typed = format!("Mail <{address}>, or \"{address}\".");
+            let (coder, sent) = hidden(&[(Customer, "Lulu")], &typed);
+            assert_eq!(sent, "Mail <[[E1]]>, or \"[[E1]]\".", "{address}");
+            assert_eq!(coder.restore(&sent), typed);
+        }
+        check(&[
+            (&[], "a@b.co,c@d.co", "[[E1]],[[E2]]"),
+            (&[], "5 @ 10.00 each, 3 @QAR 5", "5 @ 10.00 each, 3 @QAR 5"),
+            (
+                &[],
+                "5 @ 10.50/kg, 3 @ QR25.50",
+                "5 @ 10.50/kg, 3 @ QR25.50",
+            ),
+            (
+                &[],
+                "3 shirts @ 25.50QAR, 5@10.50",
+                "3 shirts @ 25.50QAR, 5@10.50",
+            ),
+            (&[], "sara@10.0.0.1", "[[E1]]"),
+            // A name in an address goes with it, and the rest of one does not stay.
+            (
+                &["Lulu"],
+                "info@lulu.example.com from Lulu",
+                "[[E1]] from [[C1]]",
+            ),
+            (
+                &["Ahmed Ali Trading"],
+                "Ahmed Ali Trading@gulf.com",
+                "[[C1]] [[E1]]",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn a_shared_name_never_becomes_one_party() {
         let named = |display, legal, contact| Names {
             kind: Customer,
             display,
@@ -1299,15 +2001,22 @@ mod tests {
             named("Gulf Foods", "Gulf Foods Holding", "Omar Said"),
             named("Branch One", "Two Branches WLL", "Omar Said"),
             named("Branch Two", "Two Branches WLL", "Huda Nasser"),
+            named("Branch Three", "Huda Nasser", "Nobody Else"),
+            named("Branch Four", "النور الجديد", "x"),
+            named("Branch Five", "النور الجديد", "x"),
         ];
         for (typed, value) in [
             // The legal name of one party, but the display name of another.
             ("gulf foods", "Gulf Foods"),
             // Only one party has this legal name.
             ("gulf foods holding", "Gulf Foods"),
-            ("Two Branches WLL", "Two Branches WLL"),
-            ("Maryam Al-Thani", "Maryam Al-Thani"),
-            ("Omar Said", "Omar Said"),
+            ("two branches WLL", "two branches WLL"),
+            ("maryam al thani", "Maryam Al-Thani"),
+            ("omar said", "Omar Said"),
+            // The contact of one party and the legal name of another.
+            ("huda nasser", "huda nasser"),
+            // The "a" that the prefix left out is part of the name.
+            ("للنور الجديد", "النور الجديد"),
         ] {
             for backwards in [false, true] {
                 let mut parties: Vec<&Names> = parties.iter().collect();
@@ -1315,26 +2024,157 @@ mod tests {
                     parties.reverse();
                 }
                 let mut coder = Coder::default();
-                let sent = Sent::new(&[typed], &[]);
+                let sent = Sent::new(&[typed]);
                 for party in parties {
                     coder.learn(party, &sent);
                 }
-                assert_eq!(coder.hide(typed), "[[C1]]", "{typed}");
+                let sent = coder.hide(typed);
+                assert_eq!(sent.trim_start_matches('ل'), "[[C1]]", "{typed}");
                 assert_eq!(coder.whole_code("[[C1]]"), Some(Some(value)), "{typed}");
             }
         }
-        // Names that differ only in their signs stay apart.
+        assert_eq!(Coder::default().whole_code("[[C9]]"), Some(None));
+        assert_eq!(Coder::default().whole_code("[[C1]] Doha"), None);
+    }
+
+    /// Each name is compared with the others of its letters only, so a name
+    /// that a whole shop shares must not be kept for each party.
+    #[test]
+    fn a_name_that_many_parties_share_is_kept_once() {
+        let shops: Vec<String> = (0..5000).map(|nth| format!("Shop {nth}")).collect();
+        let shops = shops.iter().map(|display| Names {
+            kind: Customer,
+            display,
+            legal: Some("Individual"),
+            contact: Some("-"),
+        });
+        let typed = "Who is an individual?";
+        let mut coder = learned(&shops.collect::<Vec<_>>(), &[typed]);
+        let kept: usize = coder.known.values().map(BTreeMap::len).sum();
+        assert_eq!(kept, 1);
+        assert_eq!(coder.hide(typed), "Who is an [[C1]]?");
+        assert_eq!(coder.whole_code("[[C1]]"), Some(Some("individual")));
+    }
+
+    #[test]
+    fn names_that_look_the_same_have_codes_of_their_own() {
+        for (one, other, both) in [
+            ("Mariam", "MARIAM", "mariam"),
+            ("Jos\u{e9}", "Jose", "jose"),
+            ("هالة حسن", "هاله حسن", "هالة  حسن"),
+            ("A+ Garage", "A- Garage", "a garage"),
+            ("Ahmed Ali", "Ahmed  Ali", "ahmed ali"),
+        ] {
+            let parties = [(Customer, one), (Customer, other)];
+            let (mut coder, sent) = hidden(&parties, &format!("{one}, {other}, {both}"));
+            assert_eq!(sent, "[[C1]], [[C2]], [[C3]]");
+            for (code, name) in [("[[C1]]", one), ("[[C2]]", other)] {
+                assert_eq!(coder.party(Customer, name), code);
+                assert_eq!(coder.restore(code), name);
+            }
+            // The code of both is the text as it was typed, which `lookups`
+            // finds both by.
+            assert_eq!(coder.restore("[[C3]]"), both);
+        }
+        // One of them is written more like it.
         let parties = [(Customer, "Lulu"), (Customer, "Lulu \u{1f338}")];
-        let (mut coder, sent) = hidden(&parties, "lulu, Lulu, Lulu \u{1f338}");
+        let (_, sent) = hidden(&parties, "lulu, Lulu, Lulu \u{1f338}");
         assert_eq!(sent, "[[C1]], [[C1]], [[C2]]");
-        assert_eq!(coder.party(Customer, "Lulu \u{1f338}"), "[[C2]]");
-        let (coder, _) = hidden(
-            &[(Customer, "A+ Garage"), (Customer, "A- Garage")],
-            "what does a garage owe",
+    }
+
+    /// Right to hide, though a reader may wonder: the contract says so.
+    #[test]
+    fn ordinary_text_that_is_hidden_too() {
+        check(&[
+            (
+                &["Salt", "Rose"],
+                "salt and rose water",
+                "[[C1]] and [[C2]] water",
+            ),
+            (&["Doha"], "sales in doha", "sales in [[C1]]"),
+            (&["May"], "sales in May", "sales in [[C1]]"),
+            (&["Walk-in"], "walk-in customers", "[[C1]] customers"),
+            (&["Cash Sale"], "a cash sale", "a [[C1]]"),
+            (&["نقدي"], "بيع نقدي", "بيع [[C1]]"),
+            // A joined letter and a saved name of four letters make a word.
+            (&["درية"], "بدرية", "ب[[C1]]"),
+            (
+                &["Gulf Foods WLL"],
+                "gulf foods W.L.L. owes",
+                "[[C1]]. owes",
+            ),
+            (&["Abu Ali"], "Ab. u Ali", "Ab. u Ali"),
+            (&[], "KW-INV-00000123", "KW-INV-[[N1]]"),
+            (&[], "invoices 1001-1010", "invoices [[N1]]"),
+            (&[], "5512 3456, 6612 3456", "[[N1]], [[N2]]"),
+        ]);
+    }
+
+    /// What the contract lists as not covered. A change here belongs there.
+    #[test]
+    fn this_is_sent_as_typed() {
+        let typed_only: &[Row] = &[
+            // Part of a name, a nickname, another spelling, words in another order.
+            (
+                &["Ahmed Ali"],
+                "Ahmed, Ahmad Ali, Ali Ahmed",
+                "Ahmed, Ahmad Ali, Ali Ahmed",
+            ),
+            // One or two letters, an everyday word in small letters.
+            (&["Jo", "مي"], "Jo and مي", "Jo and مي"),
+            (&["Cash"], "cash", "cash"),
+            // Three letters behind a joined prefix, or another joined letter.
+            (&["علي"], "لعلي", "لعلي"),
+            (&["أحمد"], "أأحمد", "أأحمد"),
+            // Touched by other letters, as in scripts without spaces.
+            (
+                &["李明商店", "Sara"],
+                "李明商店欠 Sarah",
+                "李明商店欠 Sarah",
+            ),
+            // Over two lines, or with the sign of a list in it.
+            (
+                &["Ahmed Ali"],
+                "Ahmed\nAli, Ahmed/Ali",
+                "Ahmed\nAli, Ahmed/Ali",
+            ),
+            // No letter at all.
+            (&["24", "***"], "24 ***", "24 ***"),
+            // Seven digits, letters, a line or a sentence between, or exactly
+            // the look of a date, years or an amount.
+            (&[], "1234567", "1234567"),
+            (&[], "5512 x 3456", "5512 x 3456"),
+            (&[], "5512\n3456", "5512\n3456"),
+            (&[], "5512. 3456", "5512. 3456"),
+            (&[], "30 12 2025", "30 12 2025"),
+            (&[], "55,123,456", "55,123,456"),
+            (&[], "974 30-12-2025", "974 30-12-2025"),
+            (&[], "5512.34 56", "5512.34 56"),
+            // A list or a table between.
+            (&[], "5512, 3456", "5512, 3456"),
+            (&[], "5512|3456", "5512|3456"),
+            // "On", though some write the name "علي" so.
+            (&["علي"], "كم على أحمد", "كم على أحمد"),
+            (&["ريمة"], "كريمة", "كريمة"),
+            // An address in words, or without its @.
+            (
+                &[],
+                "sara at shop.com, www.shop.com",
+                "sara at shop.com, www.shop.com",
+            ),
+        ];
+        for (names, text, sent) in typed_only {
+            let mut coder = learned(&customers(names), &[text]);
+            assert_eq!(coder.hide(text), *sent);
+        }
+        // An earlier answer holds short names that this server put back.
+        check(&[(&["24"], "24 sales", "24 sales")]);
+        let mut coder = learned(&customers(&["Al", "J."]), &["Al owes 5. Also J. al"]);
+        assert_eq!(
+            coder.hide_answer("Al owes 5. Also J. al"),
+            "[[C1]] owes 5. Also [[C2]] al"
         );
-        assert_eq!(coder.whole_code("[[C1]]"), Some(Some("a garage")));
-        assert_eq!(coder.whole_code("[[C9]]"), Some(None));
-        assert_eq!(coder.whole_code("[[C1]] Doha"), None);
+        assert_eq!(coder.hide("Al owes 5. Also J. al"), "Al owes 5. Also J. al");
     }
 
     /// Saved names of every awkward kind. Some are inside others, some look
@@ -1349,18 +2189,27 @@ mod tests {
         "Gulf Trading محمد", "\u{200f}دكان\u{200e} Shop", "5512 3456", "5512.3456", "2026-12-01",
         "shop@example.com", "ali ali@example.com", "ab  cd", "tab\there", "bell\u{7}s",
         "ends\u{301}", "\u{301}starts", "a a", "aa", "Z z. Z z", "Z z", "١٢٣", "ʻAli", "Ali", "A",
-        "ﷺ Store", "a-a", "Name\nOver two lines",
+        "ﷺ Store", "a-a", "Name\nOver two lines", "Shop 24", "24 Hours, 7 Days", "علي", "للنور",
+        "Ahmed, Ali", "Hassan Ali", "Ali Hassan", "Trading Ali",
     ];
 
     /// The strongest rule: a name this server put back into an answer never
-    /// leaves it as plain text with the next question.
+    /// leaves it as plain text with the next question, and no word of it does.
     #[test]
     fn a_name_that_was_put_back_never_leaves_with_the_next_question() {
         #[rustfmt::skip]
         let between = [
             " ", "", ", ", "\n- ", " = ", "**", "\u{200f}", "; ", "\u{200b} ", "! ", "و", "ول",
-            "qq", " qq ", "s", "…", "\u{301}", "77", ": ", "\"",
+            "qq", " qq ", "s", "…", "\u{301}", "77", ": ", "\"", " 55123456", "@", "-",
         ];
+        // Every place of a name that no letter touches.
+        let stands_alone = |text: &str, name: &str| {
+            let touches = |c: Option<char>| c.is_some_and(is_word);
+            text.match_indices(name).any(|(at, _)| {
+                let after = text[at + name.len()..].chars().find(|c| !is_invisible(*c));
+                last_word(&text[..at]).is_empty() && !touches(after)
+            })
+        };
         for seed in crate::test_random::seeds(&[1, 2, 3]) {
             let mut dice = crate::test_random::Dice::new(seed);
             for nth in 0..1500 {
@@ -1384,181 +2233,78 @@ mod tests {
                 answer.push_str(&restorer.finish(&rows).text);
                 let answer = answer.trim();
 
-                let parties: Vec<Names> = used.iter().map(|name| party(Customer, name)).collect();
-                let mut coder = learned(&parties, &[], &[answer]);
+                // Names nobody used may be found across two that were.
+                let mut coder = learned(&customers(AWKWARD), &[answer]);
                 let sent = coder.hide_answer(answer);
                 let mut plain = String::new();
                 let mut rest = sent.as_str();
-                while let Some(at) = rest.find("[[") {
+                while let Some(at) = rest.find('[') {
                     plain.push_str(&rest[..at]);
-                    plain.push('\0');
                     rest = &rest[at..];
-                    rest = &rest[rest.find("]]").unwrap() + 2..];
+                    let len = match read_code(rest) {
+                        Reading::Code { len, .. } => len,
+                        _ => 1,
+                    };
+                    plain.push(if len > 1 { '\0' } else { '[' });
+                    rest = &rest[len..];
                 }
                 plain.push_str(rest);
-                for name in used {
+                let told = format!("seed {seed}, {nth}: {sent:?} from {answer:?}");
+                // A name without a letter is an ordinary sign or figure.
+                for name in used
+                    .iter()
+                    .filter(|name| name.contains(char::is_alphabetic))
+                {
                     let name = clean(name);
-                    // Any place at all, but for a letter or two of a word and
-                    // a code that only looks like one.
-                    let long = name.chars().filter(|c| c.is_alphanumeric()).count() > 2;
-                    let left = if long || !name.contains(char::is_alphanumeric) {
-                        plain.contains(&name)
-                    } else {
-                        !places(&plain, &name).is_empty()
-                    };
-                    assert!(
-                        !left,
-                        "seed {seed}, {nth}: {name:?} in {sent:?} from {answer:?}"
-                    );
+                    assert!(!stands_alone(&plain, &name), "{name:?} in {told}");
+                    for word in name.split(|c: char| !c.is_alphabetic()) {
+                        let long = word.chars().count() > 2;
+                        assert!(!long || !plain.contains(word), "{word:?} in {told}");
+                    }
                 }
+                assert!(!plain.contains("55123456"), "{told}");
             }
         }
     }
 
     #[test]
-    fn a_name_touched_by_letters_gets_a_space_and_is_found_again() {
-        for (written, answer) in [
-            ("[[C1]]s bill", "Al s bill"),
-            ("x[[C1]]", "x Al"),
-            ("[[C1]][[C1]]", "Al Al"),
-            ("[[C1]]\u{200f}s", "Al\u{200f} s"),
-            ("[[C1]]\u{7}s", "Al s"),
-            ("ل[[C1]]", "لAl"),
-            ("سل[[C1]]", "سل Al"),
-            ("[[C1]]'s", "Al's"),
+    fn a_name_gets_a_space_where_a_letter_touches_it_and_a_number_does_not() {
+        for (name, written, answer) in [
+            ("Al", "[[C1]]s bill", "Al s bill"),
+            ("Al", "x[[C1]]", "x Al"),
+            ("Al", "[[C1]][[C1]]", "Al Al"),
+            ("Al", "[[C1]]\u{200f}s", "Al\u{200f} s"),
+            ("Al", "[[C1]]\u{7}s", "Al s"),
+            ("Al", "[[C1]]'s", "Al's"),
+            ("علي", "سل[[C1]]", "سل علي"),
+            // Behind a prefix only where the next question finds it.
+            ("علي", "ل[[C1]]", "ل علي"),
+            ("أحمد", "ول[[C1]]", "ولأحمد"),
+            ("علي حسن", "ل[[C1]]", "لعلي حسن"),
         ] {
             let mut rows = Coder::default();
-            rows.party(Customer, "Al");
+            rows.party(Customer, name);
             assert_eq!(rows.restore(written), answer);
-            let mut coder = learned(&[party(Customer, "Al")], &[], &[answer]);
+            let mut coder = learned(&customers(&[name]), &[answer]);
             let sent = coder.hide_answer(answer);
-            assert!(!sent.contains("Al"), "{sent}");
+            assert!(!sent.contains(name), "{sent}");
         }
-        let mut coder = learned(&[party(Customer, "و")], &[], &["عميل: و, 5"]);
-        assert_eq!(coder.hide_answer("عميل: و, 5"), "عميل: [[C1]], 5");
-        // Typed, a name this short may be a word.
-        let mut coder = learned(&[party(Customer, "Al")], &["Al Wakra"], &["Al owes 5"]);
-        assert_eq!(coder.hide("Al Wakra"), "Al Wakra");
-        assert_eq!(coder.hide_answer("Al owes 5. Also"), "[[C1]] owes 5. Also");
-    }
-
-    #[test]
-    fn phone_numbers_are_found_however_they_are_written() {
-        for number in [
-            "5512.3456",
-            "55.12.34.56",
-            "5512/3456",
-            "(4455) 1234",
-            "+974 (55) 12-34-56",
-            "+974.5512.3456",
-            "+974 55 123.456",
-            "+974 55 12-10-25",
-            "00974 55 12/10/25",
-            "55\u{200e}12 34\u{200e}56",
-            "+974\u{200f} 5512 3456",
-            "+\u{200e}974 5512 3456",
-            "٥٥١٢٣٤٥٦",
-            "۵۵۱۲۳۴۵۶",
-            "+٩٧٤ (٥٥) ١٢.٣٤.٥٦",
-            "5512\u{2212}3456",
-            "10.11.12.13",
-            "123456789.50",
+        // What a person typed comes back as it was.
+        for typed in [
+            "55123456a",
+            "SN12345678",
+            "INV-00000123x",
+            "لsara@shop.com، ل55123456",
         ] {
-            let typed = format!("Who is {number}?");
-            let (coder, sent) = hidden(&[], &typed);
-            assert!(sent.ends_with("[[N1]]?"), "{number}: {sent}");
-            let digits = sent.chars().filter(|c| digit(*c).is_some()).count();
-            assert_eq!(digits, 1, "{number}: {sent}");
+            let (coder, sent) = hidden(&[], typed);
+            assert_ne!(sent, typed);
             assert_eq!(coder.restore(&sent), typed);
         }
-        assert_eq!(
-            hidden(&[], "at 14:30 55123456 (2 times) or 1500.00").1,
-            "at 14:30 [[N1]] (2 times) or 1500.00"
-        );
-    }
-
-    #[test]
-    fn dates_times_and_money_stay_readable() {
-        for typed in [
-            "150.50 75.25 30.00",
-            "1,250.00 and 1,234,567.00",
-            "1234567.50",
-            "-1234567.50",
-            "1234567.500 1234567.250",
-            "1500.00-2000.00",
-            "1500.00 - 2000.00",
-            "1500.00/2000.00",
-            "17/12/2026 - 18/12/2026",
-            "17/12/2026-18/12/2026",
-            "1-17/12/2026",
-            "1/12-17/12/2026",
-            "17/12 - 20/12",
-            "17.12.2026 10.30",
-            "12/17/2026 1500",
-            "1/2/2026 14:30",
-            "17/12/26 10:30",
-            "2026-12-17 14:30:00",
-            "2026-12-17T14:30:00",
-            "2026/12/17 2026.12.17",
-            "01/2026 - 12/2026",
-            "2026-01 - 2026-12",
-            "١٧\u{200f}/١٢\u{200f}/٢٠٢٦ ١٤:٣٠",
-            "۲۰۲۶-۱۲-۱۷ ۱۲۳۴",
-            "١٢٣٤٥٦٧٫٥٠",
-            "We sold 120 in 2026. 1500 items are left.",
-            "10:30-11:30 1500",
-        ] {
-            assert_eq!(hidden(&[], typed).1, typed);
-        }
-    }
-
-    #[test]
-    fn an_email_is_hidden_with_marks_in_it() {
-        let typed = "sara\u{200f}@shop.example.com\u{200f}, SARA@shop.example.com";
-        assert_eq!(hidden(&[], typed).1, "[[E1]]\u{200f}, [[E1]]");
-        // A name inside an address goes with it.
-        let (_, sent) = hidden(&[(Customer, "Lulu")], "info@lulu.example.com from Lulu");
-        assert_eq!(sent, "[[E1]] from [[C1]]");
-    }
-
-    #[test]
-    fn arabic_names_are_found_as_people_write_them() {
-        let parties = [(Customer, "أحمد العلي"), (Supplier, "شركة النور")];
-        let (coder, sent) = hidden(
-            &parties,
-            "كم على احمد العلى؟ وماذا عن لأحمد العلي وشركة النور",
-        );
-        assert_eq!(sent, "كم على [[C1]]؟ وماذا عن ل[[C1]] و[[S1]]");
-        assert_eq!(coder.restore("[[C1]]، [S1]"), "أحمد العلي، شركة النور");
-    }
-
-    #[test]
-    fn emails_and_long_numbers_become_codes() {
-        let typed = "Mail Sara.K@shop.example.com. or +974 5512-3456, 97455123456, \
-                     ٥٥١٢٣٤٥٦; 1234567 stays, sara.k@SHOP.example.com again";
-        let (coder, sent) = hidden(&[], typed);
-        assert_eq!(
-            sent,
-            "Mail [[E1]]. or [[N1]], [[N1]], [[N2]]; 1234567 stays, [[E1]] again"
-        );
-        assert_eq!(
-            coder.restore("[N1] [[E1]]"),
-            "+974 5512-3456 Sara.K@shop.example.com"
-        );
-    }
-
-    #[test]
-    fn a_date_stays_readable_and_a_number_shaped_like_one_does_not() {
-        let typed = "from 2026-12-01 to 17-12-2026, 2026-12-01 2026-12-17";
-        assert_eq!(hidden(&[], typed).1, typed);
-        for number in [
-            "2026-13-01",
-            "+2026-12-01",
-            "2026-12-01-55",
-            "974-2026-12-01",
-        ] {
-            assert_eq!(hidden(&[], number).1, "[[N1]]", "{number}");
-        }
+        // But a number does not touch a name.
+        let (mut coder, _) = hidden(&[], "55123456");
+        coder.hide("55123456");
+        coder.party(Customer, "Al");
+        assert_eq!(coder.restore("[[C1]][[N1]][[C1]]"), "Al 55123456 Al");
     }
 
     #[test]
@@ -1577,13 +2323,10 @@ mod tests {
 
     #[test]
     fn a_name_from_a_record_has_one_code_in_the_whole_run() {
-        let mut coder = coder(&[(Customer, "Ahmed Ali")], "ahmed ali");
+        let (mut coder, _) = hidden(&[(Customer, "Ahmed Ali")], "ahmed ali");
         assert_eq!(coder.party(Customer, "Ahmed Ali"), "[[C1]]");
         assert_eq!(coder.hide("ahmed ali"), "[[C1]]");
         assert_eq!(coder.party(Supplier, "Other"), "[[S1]]");
-        assert_eq!(coder.party(Customer, "***"), "[[C2]]");
-        assert_eq!(coder.party(Customer, "---"), "[[C3]]");
-        assert_eq!(coder.restore("[[C2]][[C3]]"), "***---");
     }
 
     #[test]

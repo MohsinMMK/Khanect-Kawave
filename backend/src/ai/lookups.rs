@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Row};
 use tokio::sync::Semaphore;
 
-use super::names::{Coder, Kind, plain, unbracket, written};
+use super::names::{Coder, Kind, clean, may_be, plain, unbracket, written};
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::daily_money::{DueQueueRow, due_queue_on};
 use crate::domain::home_summary::home_summary_on;
@@ -484,14 +484,14 @@ fn wrong_args() -> Value {
     json!({"result": "not available", "reason": "The values given could not be read."})
 }
 
-/// How a name in a question fits a saved one, the best first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// Which saved names a name in a question fits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MatchedBy {
-    /// With its signs too.
-    Exactly,
     Name,
     LegalName,
     Contact,
+    /// The legal name of one party and the contact person of another.
+    LegalNameOrContact,
     PartOfName,
     PartOfLegalName,
     PartOfContact,
@@ -500,48 +500,112 @@ enum MatchedBy {
 impl MatchedBy {
     const fn as_str(self) -> &'static str {
         match self {
-            Self::Exactly | Self::Name => "whole name",
+            Self::Name => "whole name",
             Self::LegalName => "whole legal name",
             Self::Contact => "name of the contact person",
+            Self::LegalNameOrContact => "whole legal name or name of the contact person",
             Self::PartOfName => "part of the name",
             Self::PartOfLegalName => "part of the legal name",
             Self::PartOfContact => "part of the contact person's name",
         }
     }
 
-    fn is_part(self) -> bool {
-        self >= Self::PartOfName
-    }
-
-    fn of(wanted: &Wanted, display: &str, legal: &str, contact: &str) -> Option<Self> {
-        let names = [display, legal, contact].map(plain);
-        let same = |name: &String| !wanted.plain.is_empty() && *name == wanted.plain;
-        let part = |name: &String| {
-            !wanted.whole && !wanted.plain.is_empty() && name.contains(&wanted.plain)
-        };
-        [
-            (written(display) == wanted.written, Self::Exactly),
-            (same(&names[0]), Self::Name),
-            (same(&names[1]), Self::LegalName),
-            (same(&names[2]), Self::Contact),
-            (part(&names[0]), Self::PartOfName),
-            (part(&names[1]), Self::PartOfLegalName),
-            (part(&names[2]), Self::PartOfContact),
-        ]
-        .into_iter()
-        .find_map(|(fits, by)| fits.then_some(by))
+    const fn is_part(self) -> bool {
+        matches!(
+            self,
+            Self::PartOfName | Self::PartOfLegalName | Self::PartOfContact
+        )
     }
 }
 
+/// How well a name fits; the smallest is the best. `Coder` gives a typed name
+/// the code of its best fit in the same order, so a code that stands for
+/// several parties leads to each of them and to nobody else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Fit {
+    Name(Likeness),
+    /// Which of these two a name is says nothing about whom it means.
+    LegalNameOrContact(Likeness),
+    PartOfName,
+    PartOfLegalName,
+    PartOfContact,
+}
+
+/// How much a whole name is written like the saved one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Likeness {
+    /// Letter for letter: "MARIAM" is not "Mariam".
+    Same,
+    /// In another letter case or spelling, with the same signs.
+    Written,
+    /// The same letters with other signs that still make one name.
+    Letters,
+}
+
 struct Wanted {
+    name: String,
     written: String,
     plain: String,
+    letters: String,
     /// Only a whole name fits.
     whole: bool,
 }
 
+impl Wanted {
+    fn new(name: &str, whole: bool) -> Self {
+        let plain = plain(name);
+        Self {
+            name: clean(name),
+            written: written(name),
+            letters: plain.replace(' ', ""),
+            plain,
+            whole,
+        }
+    }
+
+    fn fit(&self, display: &str, legal: &str, contact: &str) -> Option<(Fit, MatchedBy)> {
+        let names = [display, legal, contact].map(|name| (name, plain(name)));
+        let [name, legal, contact] = names.each_ref().map(|name| self.likeness(name));
+        let part = |nth: usize| {
+            !self.whole && !self.plain.is_empty() && names[nth].1.contains(&self.plain)
+        };
+        if let Some(how) = name {
+            return Some((Fit::Name(how), MatchedBy::Name));
+        }
+        let either = match (legal, contact) {
+            (Some(legal), Some(contact)) if contact < legal => Some((contact, MatchedBy::Contact)),
+            (Some(legal), _) => Some((legal, MatchedBy::LegalName)),
+            (None, contact) => contact.map(|how| (how, MatchedBy::Contact)),
+        };
+        if let Some((how, by)) = either {
+            return Some((Fit::LegalNameOrContact(how), by));
+        }
+        [
+            (Fit::PartOfName, MatchedBy::PartOfName),
+            (Fit::PartOfLegalName, MatchedBy::PartOfLegalName),
+            (Fit::PartOfContact, MatchedBy::PartOfContact),
+        ]
+        .into_iter()
+        .enumerate()
+        .find_map(|(nth, fit)| part(nth).then_some(fit))
+    }
+
+    fn likeness(&self, (name, plain): &(&str, String)) -> Option<Likeness> {
+        if self.written.is_empty() || plain.replace(' ', "") != self.letters {
+            None
+        } else if clean(name) == self.name {
+            Some(Likeness::Same)
+        } else if written(name) == self.written {
+            Some(Likeness::Written)
+        } else {
+            (!plain.is_empty() && may_be(&self.name, name)).then_some(Likeness::Letters)
+        }
+    }
+}
+
 /// The parties a question names, whether or not they have anything open.
 struct Named {
+    fit: Fit,
     by: MatchedBy,
     ids: HashSet<String>,
 }
@@ -554,11 +618,7 @@ impl Named {
         name: &str,
         whole: bool,
     ) -> Result<Option<Self>, AppError> {
-        let wanted = Wanted {
-            written: written(name),
-            plain: plain(name),
-            whole,
-        };
+        let wanted = Wanted::new(name, whole);
         let mut best: Option<Self> = None;
         let mut rows =
             sqlx::query("SELECT id, display_name, legal_name, contact_name FROM parties")
@@ -567,24 +627,35 @@ impl Named {
             let row = row?;
             let (legal, contact): (Option<&str>, Option<&str>) =
                 (row.try_get("legal_name")?, row.try_get("contact_name")?);
-            let by = MatchedBy::of(
-                &wanted,
+            let fit = wanted.fit(
                 row.try_get("display_name")?,
                 legal.unwrap_or_default(),
                 contact.unwrap_or_default(),
             );
-            let Some(by) = by else { continue };
-            if best.as_ref().is_none_or(|best| by < best.by) {
-                best = Some(Self {
-                    by,
-                    ids: HashSet::new(),
-                });
-            }
-            if let Some(best) = best.as_mut().filter(|best| best.by == by) {
-                best.ids.insert(row.try_get("id")?);
+            if let Some((fit, by)) = fit {
+                Self::keep_best(&mut best, fit, by, row.try_get("id")?);
             }
         }
         Ok(best)
+    }
+
+    fn keep_best(best: &mut Option<Self>, fit: Fit, by: MatchedBy, id: String) {
+        match best {
+            Some(best) if best.fit < fit => {}
+            Some(best) if best.fit == fit => {
+                if best.by != by {
+                    best.by = MatchedBy::LegalNameOrContact;
+                }
+                best.ids.insert(id);
+            }
+            _ => {
+                *best = Some(Self {
+                    fit,
+                    by,
+                    ids: HashSet::from([id]),
+                });
+            }
+        }
     }
 }
 
@@ -632,39 +703,92 @@ fn by_party(rows: Vec<DueQueueRow>, overdue_only: bool) -> Result<Vec<Party>, Ap
 mod tests {
     use super::*;
 
+    /// The parties a name leads to, by their place in the list.
+    fn found(name: &str, whole: bool, parties: &[[&str; 3]]) -> Option<(String, MatchedBy)> {
+        let wanted = Wanted::new(name, whole);
+        let mut best = None;
+        for (nth, [display, legal, contact]) in parties.iter().enumerate() {
+            if let Some((fit, by)) = wanted.fit(display, legal, contact) {
+                Named::keep_best(&mut best, fit, by, nth.to_string());
+            }
+        }
+        best.map(|best| {
+            let mut ids: Vec<String> = best.ids.into_iter().collect();
+            ids.sort();
+            (ids.join(" "), best.by)
+        })
+    }
+
     #[test]
     fn the_best_fit_of_a_name_is_told_from_the_rest() {
-        let by = |name: &str, whole: bool, party: [&str; 3]| {
-            let wanted = Wanted {
-                written: written(name),
-                plain: plain(name),
-                whole,
-            };
-            MatchedBy::of(&wanted, party[0], party[1], party[2])
-        };
-        let trading = ["Ahmed Ali Trading", "Gulf Foods WLL", "Maryam Al-Thani"];
-        assert_eq!(by("Ahmed Ali", true, trading), None);
-        let part = by("Ahmed Ali", false, trading);
-        assert_eq!(part, Some(MatchedBy::PartOfName));
-        assert!(part.unwrap().is_part());
+        let trading = [["Ahmed Ali Trading", "Gulf Foods WLL", "Maryam Al-Thani"]];
+        let by = |name: &str, whole| found(name, whole, &trading).map(|(_, by)| by);
+        assert_eq!(by("Ahmed Ali", true), None);
         for (name, wanted) in [
-            ("ahmed  ali trading", MatchedBy::Exactly),
+            ("ahmed  ali trading", MatchedBy::Name),
             ("Ahmed Ali-Trading", MatchedBy::Name),
             ("gulf foods wll", MatchedBy::LegalName),
             ("Maryam Al Thani", MatchedBy::Contact),
         ] {
-            assert_eq!(by(name, true, trading), Some(wanted), "{name}");
+            assert_eq!(by(name, true), Some(wanted), "{name}");
             assert!(!wanted.is_part());
         }
-        assert_eq!(
-            by("foods", false, trading),
-            Some(MatchedBy::PartOfLegalName)
-        );
-        assert_eq!(by("maryam", false, trading), Some(MatchedBy::PartOfContact));
+        for (name, wanted) in [
+            ("Ahmed Ali", MatchedBy::PartOfName),
+            ("foods", MatchedBy::PartOfLegalName),
+            ("maryam", MatchedBy::PartOfContact),
+        ] {
+            assert_eq!(by(name, false), Some(wanted), "{name}");
+            assert!(wanted.is_part());
+        }
         // A name of signs only is a name, and an empty field fits nothing.
-        assert_eq!(by("***", true, ["***", "", ""]), Some(MatchedBy::Exactly));
-        assert_eq!(by("***", false, ["---", "", ""]), None);
-        assert_eq!(by("A+", true, ["A-", "", ""]), Some(MatchedBy::Name));
+        let signs = [["***", "", ""], ["---", "", ""]];
+        assert_eq!(
+            found("***", true, &signs),
+            Some(("0".into(), MatchedBy::Name))
+        );
+        assert_eq!(found("+++", false, &signs), None);
+        assert_eq!(found("\u{7}", false, &signs), None);
+        assert_eq!(found("\u{200f}", true, &signs), None);
+    }
+
+    #[test]
+    fn a_name_leads_to_everybody_it_may_mean_and_to_nobody_else() {
+        use MatchedBy::{Contact, LegalNameOrContact, Name};
+        let parties = [
+            ["Mariam", "", ""],
+            ["MARIAM", "", ""],
+            ["Ahmed Ali", "", "Huda Nasser"],
+            ["Ahmed-Ali", "Huda Nasser", ""],
+            ["Doha Cables", "", "HUDA NASSER"],
+            ["A+ Garage", "", "Mariam"],
+            ["A- Garage", "Huda Nasser", "Huda Nasser"],
+            // One word is not two, and a list of two names is not one name.
+            ["HudaNasser", "", ""],
+            ["Sara Said", "", ""],
+            ["Doha Mills", "", "Sara, Said"],
+            ["\u{200f}", "", ""],
+        ];
+        for (name, ids, by) in [
+            // The code of a row, which is written as it is saved.
+            ("Mariam", "0", Name),
+            ("MARIAM", "1", Name),
+            ("A- Garage", "6", Name),
+            // Typed text that fits several.
+            ("mariam", "0 1", Name),
+            ("ahmedali", "2 3", Name),
+            ("AHMED_ALI", "2 3", Name),
+            ("a garage", "5 6", Name),
+            ("Huda Nasser", "2 3 6", LegalNameOrContact),
+            ("huda nasser", "2 3 4 6", LegalNameOrContact),
+            ("HUDA NASSER", "4", Contact),
+            ("hudanasser", "7", Name),
+            ("Sara, Said", "9", Contact),
+            ("sara-said", "8", Name),
+        ] {
+            let wanted = Some((ids.to_owned(), by));
+            assert_eq!(found(name, true, &parties), wanted, "{name}");
+        }
     }
 
     #[test]
