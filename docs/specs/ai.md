@@ -94,13 +94,13 @@ Names are replaced before anything is sent and put back in the answer:
 
 - Customer and supplier names in look-up rows become codes such as `[[C1]]`.
 - In typed text (the question, earlier messages, instructions and the "always know" text), whole names of the shop's customers and suppliers (display, legal and contact name), email addresses and numbers of 8 or more digits become codes. Letters are compared without case, accents or Arabic vowel marks. Dates, times and amounts stay, also beside each other or beside such a number. The same writing of a number always gets the same code, so each code gives back exactly what was typed.
-- A name that fits several parties gets one code that means all of them, so the answer never picks a person by chance. Names that overlap are all hidden. Two parties with exactly the same display name cannot be told apart.
+- A name that fits several parties gets one code that means all of them, so the answer never picks a person by chance. Names that overlap are all hidden. Two parties with exactly the same display name cannot be told apart. A name nobody saved can hold one that is: "وسام حسن" reads as "and" and the customer "سام حسن".
 - Earlier answers are hidden again before they are sent as earlier text, also with names that have changed since.
 - Text that already looks like a code is changed before it is sent (`[[C1]]` becomes `((C1))`), so nobody can borrow a name. Names are read once per question, up to 200,000 customers and suppliers; past that the question fails and is given back, rather than sending names.
 - **Not covered**, so sent as typed:
   - part of a name, a nickname, another spelling, or the words of a name in another order;
   - a name of one or two letters, a name with no letter in it, and a one-word name that is also an everyday word ("Cash") when typed in small letters;
-  - a one-word Arabic name of up to three letters with a prefix joined to it (of any length behind "ك"), and any name that touches other letters;
+  - a one-word Arabic name of up to three letters with a prefix joined to it, any name behind a joined "ك" ("like"), and any name that touches other letters;
   - a name split by a new line, the end of a sentence or a list sign;
   - numbers of up to 7 digits, longer ones split by letters, a new line, a table cell, a comma or a full stop with a space, digits written exactly like a date, time or amount, and numbers in words;
   - email addresses without the @ sign or split by a new line, the part of one in quotes or brackets, web addresses, and any other private detail a person types.

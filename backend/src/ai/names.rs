@@ -30,9 +30,11 @@ const LONG_NAME: usize = 60;
 /// A shorter name is hidden in earlier answers, but not in typed text.
 const MIN_TYPED_NAME: usize = 3;
 /// A shorter name of one word is not looked for behind a joined prefix:
-/// "كريم" is not "ك" and "ريم".
+/// "وسام" is not "و" and "سام".
 const MIN_JOINED_NAME: usize = 4;
 const MIN_NUMBER: usize = 8;
+/// The digits of a phone number with the code of its country.
+const WITH_COUNTRY: usize = 11;
 const MAX_CODE_DIGITS: usize = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -549,11 +551,9 @@ impl<'a> Letters<'a> {
         self.at.iter().filter(|letter| letter.starts_word).count()
     }
 
-    /// Whether the name may be written right behind a prefix that ends with
-    /// this letter. After "like" it needs two words: "كريمة" is a name of her
-    /// own, not "like" the customer "ريمة".
-    fn may_follow(&self, prefix: char) -> bool {
-        self.words() > 1 || (prefix != 'ك' && self.at.len() >= MIN_JOINED_NAME)
+    /// Whether the name may be written right behind a prefix.
+    fn may_be_joined(&self) -> bool {
+        self.at.len() >= MIN_JOINED_NAME || self.words() > 1
     }
 
     /// The letters of some neighbours, as one text.
@@ -641,8 +641,7 @@ impl<'a> Letters<'a> {
         let mut range = self.range(stretch.clone());
         let typed = &self.text[range.clone()];
         let same_case = || cased(typed).eq(cased(name));
-        let after = &self.at[stretch.start.saturating_sub(1)];
-        if !self.at[stretch.start].starts_word && !saved.may_follow(after.c) {
+        if !self.at[stretch.start].starts_word && !saved.may_be_joined() {
             return None;
         }
         if saved.at.len() < MIN_TYPED_NAME && !(answer && exact && same_case()) {
@@ -691,8 +690,8 @@ impl<'a> Letters<'a> {
 
 /// Titles and short forms that people write with a full stop.
 const SHORT_FORMS: &[&str] = &[
-    "bros", "capt", "corp", "eng", "engr", "est", "inc", "intl", "ltd", "messrs", "mrs", "prof",
-    "sons", "trad",
+    "abd", "bros", "capt", "cont", "contr", "corp", "eng", "engr", "est", "gen", "inc", "intl",
+    "ltd", "messrs", "mohd", "mrs", "muhd", "prof", "pvt", "sons", "trad", "trdg",
 ];
 
 const LIST_SIGNS: &str = "\n,،、;؛:/\\|!?؟。۔·•‣◦∙▪▫■□●○⁃・";
@@ -783,13 +782,10 @@ fn digit(c: char) -> Option<char> {
     char::from_digit(c - zero, 10)
 }
 
-/// Arabic joins "and" or "so" to the word after them, then "to", "by" or
-/// "like".
+/// Arabic joins "and" or "so" to the word after them, then "to" or "by". Not
+/// "like": "كريم علي" is a person of his own, not "like" the customer "ريم علي".
 fn is_prefix(letters: &str) -> bool {
-    matches!(
-        letters,
-        "و" | "ف" | "ل" | "ب" | "ك" | "ول" | "وب" | "وك" | "فل" | "فب" | "فك"
-    )
+    matches!(letters, "و" | "ف" | "ل" | "ب" | "ول" | "وب" | "فل" | "فب")
 }
 
 /// A letter, or a mark on one.
@@ -892,11 +888,8 @@ impl Restorer {
         let run = last_word(&self.before);
         let touches =
             !run.is_empty() && (value.chars().find(|c| !is_invisible(*c))).is_some_and(is_word);
-        let after_prefix = || {
-            let prefix = Letters::of(&run).all;
-            let last = prefix.chars().next_back();
-            is_prefix(&prefix) && last.is_some_and(|last| Letters::of(value).may_follow(last))
-        };
+        let after_prefix =
+            || is_prefix(&Letters::of(&run).all) && Letters::of(value).may_be_joined();
         if touches && (self.after_name || (is_name && !after_prefix())) {
             out.text.push(' ');
         }
@@ -991,7 +984,10 @@ const fn is_code_letter(byte: u8) -> bool {
 
 /// Text that stays. A control character goes, so it cannot break a code up.
 fn sent_as_typed(text: &str) -> String {
-    unbracket(&text.chars().filter(|c| may_stay(*c)).collect::<String>())
+    let lines = text
+        .replace("\r\n", "\n")
+        .replace(['\r', '\u{b}', '\u{c}', '\u{85}'], "\n");
+    unbracket(&lines.chars().filter(|c| may_stay(*c)).collect::<String>())
 }
 
 /// Anything a restorer could take for a code, written with round brackets.
@@ -1119,8 +1115,9 @@ fn emails(text: &str) -> Vec<Range<usize>> {
         let is_address = if apart {
             ending.is_some_and(|(_, last)| last.starts_with(char::is_alphabetic))
         } else {
-            domain.contains(char::is_alphabetic)
-                || (domain.contains(is_word) && text[start..at].contains(char::is_alphabetic))
+            let is_server = domain.matches('.').count() >= 3;
+            (domain.contains(char::is_alphabetic) && !is_price(domain))
+                || (is_server && text[start..at].contains(char::is_alphabetic))
         };
         if is_address {
             let is_sign = |c: char| !is_at(c) && !is_word(c);
@@ -1144,6 +1141,13 @@ struct Digits {
 
 /// Several signs, as in "5512 -- 3456".
 const SIGNS: char = '\u{fffd}';
+
+/// "5@10.50QAR" and "10kg@12.50/kg", but not "sara@163.com".
+fn is_price(domain: &str) -> bool {
+    let ending = domain.rsplit_once('.').map(|(_, last)| last);
+    domain.starts_with(char::is_numeric)
+        && !ending.is_some_and(|last| last.starts_with(char::is_alphabetic))
+}
 
 /// Numbers of eight digits or more, however they are spaced: the figures of
 /// one line, sentence or list entry with no letter between are read together,
@@ -1206,11 +1210,15 @@ fn numbers(text: &str) -> Vec<Range<usize>> {
 /// in a list or a table.
 fn ends_entry(raw: &str, gap: &str) -> bool {
     raw.contains('\t')
-        || gap.contains(['\n', '|', ';', '\u{61b}'])
+        || gap.contains(['\n', '|', ';', '\u{61b}', '%', '\u{66a}'])
         || [". ", "! ", "? ", "؟ "]
             .iter()
             .any(|end| gap.starts_with(end))
         || (gap.contains(' ') && gap.contains([',', '\u{60c}', ':', '=']))
+}
+
+fn digits_in(run: &[Digits]) -> usize {
+    run.iter().map(|digits| digits.len).sum()
 }
 
 /// What has to go of digits that stand together.
@@ -1220,7 +1228,7 @@ fn hidden_parts(text: &str, run: &[Digits], found: &mut Vec<Range<usize>>) {
             return;
         };
         let place = first.range.start..last.range.end;
-        let digits: usize = part.iter().map(|digits| digits.len).sum();
+        let digits = digits_in(part);
         let is_readable =
             || is_clear(part) || is_money(part, &text[..place.start], &text[place.end..]);
         if digits >= MIN_NUMBER && (abroad || !is_readable()) {
@@ -1228,14 +1236,19 @@ fn hidden_parts(text: &str, run: &[Digits], found: &mut Vec<Range<usize>>) {
         }
     };
     let plain = plain_figures(run);
-    let abroad = run.first().is_some_and(|first| first.sign == '+');
-    // "+974 30-12-2025" is a phone number.
-    if plain.is_empty() || is_clear(run) || (abroad && plain[0].start > 0) {
+    // "+974", but not a rise of "+125,000.00".
+    let abroad = run.first().is_some_and(|first| first.sign == '+') && !has_commas(run);
+    let ahead = plain
+        .first()
+        .map_or(0, |figure| digits_in(&run[..figure.start]));
+    // "+974 30-12-2025" is a phone number, and "+974 5512 3456 17/12/2026" is
+    // one with a date.
+    if plain.is_empty() || is_clear(run) || (abroad && ahead > 0 && ahead < WITH_COUNTRY) {
         return hide(run, abroad);
     }
     let mut from = 0;
     for figure in plain {
-        hide(&run[from..figure.start], false);
+        hide(&run[from..figure.start], abroad && from == 0);
         from = figure.end;
     }
     hide(&run[from..], false);
@@ -1246,6 +1259,7 @@ fn hidden_parts(text: &str, run: &[Digits], found: &mut Vec<Range<usize>>) {
 fn plain_figures(run: &[Digits]) -> Vec<Range<usize>> {
     // "8:00-12:00", but not "2026-12-01-55".
     let is_between = |next: &Digits| next.spaced || "-/+=*~\u{d7}".contains(next.sign);
+    let is_comma = |next: &Digits| matches!(next.sign, ',' | '\u{60c}');
     // From the end, as each one may lean on the next.
     let mut longest = vec![0; run.len()];
     for at in (0..run.len()).rev() {
@@ -1253,10 +1267,17 @@ fn plain_figures(run: &[Digits]) -> Vec<Range<usize>> {
             None => true,
             Some(next) => next.spaced || (is_between(next) && longest[end] > 0),
         };
+        // A row pasted from a sheet: "2026-12-17,950.50,12".
+        let ends_cell = |part: &[Digits], end: usize| {
+            let last = &part[part.len() - 1];
+            run.get(end).is_some_and(is_comma)
+                && (is_date(part) || is_time(part) || (last.sign == '.' && last.len == 2))
+        };
         let last = run.len().min(at + 8);
         let fits = (at + 2..=last).rev().find(|end| {
             let part = &run[at..*end];
-            (is_moment(part) || is_time(part) || is_amount(part)) && ends_well(*end)
+            (is_moment(part) || is_time(part) || is_amount(part))
+                && (ends_well(*end) || ends_cell(part, *end))
         });
         longest[at] = fits.map_or(0, |end| end - at);
     }
@@ -1265,10 +1286,11 @@ fn plain_figures(run: &[Digits]) -> Vec<Range<usize>> {
     while at < run.len() {
         let follows = at == 0 || found.last().is_some_and(|last| last.end == at);
         let part = at..at + longest[at];
+        let joins = is_between(&run[at]) || is_comma(&run[at]);
         // "55 12/10/25" is no date behind a 55.
-        let starts_well = (run[at].spaced || (follows && is_between(&run[at])) || at == 0)
+        let starts_well = (run[at].spaced || (follows && joins) || at == 0)
             && (follows || !is_short_date(&run[part.clone()]));
-        if part.is_empty() || !starts_well {
+        if part.is_empty() || !starts_well || splits_number(run, &part, &longest) {
             at += 1;
         } else {
             at = part.end;
@@ -1276,6 +1298,27 @@ fn plain_figures(run: &[Digits]) -> Vec<Range<usize>> {
         }
     }
     found
+}
+
+/// Whether an amount takes the end of a number, or its start, with only a
+/// comma between: "55 123 456,120.50" and "1,050 123 4567".
+fn splits_number(run: &[Digits], part: &Range<usize>, longest: &[usize]) -> bool {
+    if !has_commas(&run[part.clone()]) {
+        return false;
+    }
+    let joins = |loose: usize, group: &Digits| {
+        (1..MIN_NUMBER).contains(&loose) && loose + group.len >= MIN_NUMBER
+    };
+    let before = (0..part.start)
+        .rev()
+        .take_while(|nth| run[*nth + 1].sign == ' ' && longest[*nth] == 0)
+        .map(|nth| run[nth].len)
+        .sum();
+    let after = (part.end..run.len())
+        .take_while(|nth| run[*nth].sign == ' ' && longest[*nth] == 0)
+        .map(|nth| run[nth].len)
+        .sum();
+    joins(before, &run[part.start]) || joins(after, &run[part.end - 1])
 }
 
 /// One date, time or amount with its commas, or a range of two dates or
@@ -1418,21 +1461,39 @@ fn has_commas(run: &[Digits]) -> bool {
         }
 }
 
-/// 1234567.50 with a currency right beside it.
+/// 1234567.50 with a currency right beside it, or a range of two with three
+/// decimals.
 fn is_money(run: &[Digits], before: &str, after: &str) -> bool {
-    let [whole, decimals] = run else { return false };
-    let shape = whole.len < MIN_NUMBER && decimals.sign == '.' && !decimals.spaced;
+    let [_, decimals, ..] = run else { return false };
+    let is_one = |part: &[Digits]| {
+        matches!(part, [whole, end] if whole.len < MIN_NUMBER
+            && end.sign == '.' && !end.spaced && end.len == decimals.len)
+    };
+    let shape = match run.len() {
+        2 => is_one(run),
+        4 => "-/+".contains(run[2].sign) && is_one(&run[..2]) && is_one(&run[2..]),
+        _ => false,
+    };
     let is_letter = |c: char| c.is_alphabetic();
     let (before, after) = (before.trim_end(), after.trim_start());
     let word_before = &before[before.trim_end_matches(is_letter).len()..];
     let word_after = &after[..after.len() - after.trim_start_matches(is_letter).len()];
     let symbol = before.ends_with(is_money_sign) || after.starts_with(is_money_sign);
+    let short = |signs: [&str; 3]| {
+        decimals.len == 3
+            && (signs.iter()).any(|sign| before.ends_with(sign) || after.starts_with(sign))
+    };
     let is_currency = |word: &str| {
         (decimals.len == 2 && matches!(word, "ريال" | "درهم" | "دينار"))
+            || (decimals.len == 3 && matches!(word, "KD" | "BD" | "دينار"))
             || (countries().iter())
                 .any(|c| c.currency == word && c.minor_units as usize == decimals.len)
     };
-    shape && ((symbol && decimals.len == 2) || is_currency(word_before) || is_currency(word_after))
+    shape
+        && ((symbol && decimals.len == 2)
+            || short(["د.ك", "د.ب", "ر.ع"])
+            || is_currency(word_before)
+            || is_currency(word_after))
 }
 
 const fn is_money_sign(c: char) -> bool {
@@ -1736,7 +1797,7 @@ mod tests {
     fn a_joined_arabic_prefix_is_told_from_a_letter_of_the_name() {
         let ahmed: &[&str] = &["أحمد العلي"];
         check(&[
-            (ahmed, "ولأحمد العلي وكأحمد العلي", "ول[[C1]] وك[[C1]]"),
+            (ahmed, "ولأحمد العلي وبأحمد العلي", "ول[[C1]] وب[[C1]]"),
             (ahmed, "وَلِأحمد العلي", "وَلِ[[C1]]"),
             (&["مريم"], "لمريم وبمريم فمريم", "ل[[C1]] وب[[C1]] ف[[C1]]"),
             (&["سام حسن"], "لسام حسن", "ل[[C1]]"),
@@ -1838,6 +1899,12 @@ mod tests {
             (&[], "5512 3456 (1,250.50)", "[[N1]] (1,250.50)"),
             (&[], "5512 3456, 5512 3456", "[[N1]], [[N1]]"),
             (&[], "5512 3456 +974 6612 3456", "[[N1]] [[N2]]"),
+            (&[], "+974 5512 3456 17/12/2026", "[[N1]] 17/12/2026"),
+            (&[], "+974 5512 3456 120.50 QAR", "[[N1]] 120.50 QAR"),
+            (&[], "2026-12-15,55123456,120.50", "2026-12-15,[[N1]]"),
+            // An amount never takes the end of a number, or its start.
+            (&["Sara"], "Sara,55 123 456,120.50", "[[C1]],[[N1]]"),
+            (&[], "1,050 123 4567", "[[N1]]"),
         ]);
     }
 
@@ -1896,6 +1963,17 @@ mod tests {
             "KWD 1234567.500",
             "-1500.00",
             "1234567 pieces",
+            // Rows pasted from a sheet.
+            "2026-12-15,950.50,12",
+            "2026-12-15,14:30,1,950.50,3",
+            "17/12/2026,14:30",
+            "١٧/١٢/٢٠٢٦،٩٥٠٫٥٠،٣",
+            // A rise, and prices with three decimals.
+            "+125,000.00 QAR",
+            "up by +12.5% (1,250.00 QAR)",
+            "10.250 - 12.500 KWD",
+            "KD 12345.500",
+            "12345.500 د.ك",
             // A figure beside another one.
             "- **2026-12-17**: 1,250.50 QAR",
             "2026-12-17 - 950.50 QAR",
@@ -1974,6 +2052,9 @@ mod tests {
                 "3 shirts @ 25.50QAR, 5@10.50",
             ),
             (&[], "sara@10.0.0.1", "[[E1]]"),
+            (&[], "5@10.50QAR, 3@25QAR", "5@10.50QAR, 3@25QAR"),
+            (&[], "10kg@12.50/kg", "10kg@12.50/kg"),
+            (&[], "5@163.com", "[[E1]]"),
             // A name in an address goes with it, and the rest of one does not stay.
             (
                 &["Lulu"],
@@ -2098,6 +2179,8 @@ mod tests {
             (&["نقدي"], "بيع نقدي", "بيع [[C1]]"),
             // A joined letter and a saved name of four letters make a word.
             (&["درية"], "بدرية", "ب[[C1]]"),
+            (&["سام حسن"], "وسام حسن", "و[[C1]]"),
+            (&["Mohd Ali"], "does Mohd. Ali owe", "does [[C1]] owe"),
             (
                 &["Gulf Foods WLL"],
                 "gulf foods W.L.L. owes",
@@ -2156,6 +2239,7 @@ mod tests {
             // "On", though some write the name "علي" so.
             (&["علي"], "كم على أحمد", "كم على أحمد"),
             (&["ريمة"], "كريمة", "كريمة"),
+            (&["ريم علي"], "كريم علي", "كريم علي"),
             // An address in words, or without its @.
             (
                 &[],
