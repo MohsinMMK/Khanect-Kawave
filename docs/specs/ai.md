@@ -76,12 +76,14 @@ All in `kawave_control`, so a shop's export never holds a key.
 | --- | --- | --- | --- |
 | `sales_today` | `sales` | owner, accountant, cashier roles | Home |
 | `sales_by_day` (up to 31 days, one row a day) | `sales` | as the daily sales report | the daily sales report; tips are in it, which Home leaves out |
-| `who_owes` (part of a name, overdue only) | `money` | owner, accountant, cashier roles | money owed to the shop |
+| `who_owes` (a name or part of one, overdue only) | `money` | owner, accountant, cashier roles | money owed to the shop |
 | `what_we_owe` | `purchases` | owner, accountant roles | money the shop owes |
 | `low_stock` | `stock` | owner, accountant roles | Reorder planning; only items with a reorder rule |
 
 - A look-up is offered only when the agent's `can_read` holds its area **and** the person asking passes the gate of the screen it mirrors. A look-up the person may not use is not mentioned to the AI; if it asks for one anyway it is told "not available". Kitchen and Housekeeping have none.
-- Each runs in its own `READ ONLY` transaction with a 5 second limit and returns at most 20 rows with the full count and total (`sales_by_day`: one row a day). An answer uses at most 4 rounds and 8 look-ups.
+- Each runs in its own `READ ONLY` transaction with a 5 second limit and returns at most 20 rows with the full count and total (`sales_by_day`: one row a day). An answer uses at most 4 rounds and 8 look-ups, and a shop's answers use at most two database reads at once.
+- `who_owes` by name looks for the whole display name, then the legal name, then the contact person, then part of a name. The answer says which one matched (`matched_by`) and how many names were found (`names_found`); a known party with nothing open is 0, an unknown name is "not found".
+- The app suggests only questions one of these look-ups answers and whose area the agent may read (`agent-suggestions.ts`).
 - Agents read. No look-up, route or instruction lets an answer change a record, post or send.
 
 ## What leaves the server
@@ -91,9 +93,18 @@ Sent to the AI: the question, up to 10 earlier messages of the same chat, the ag
 Names are replaced before anything is sent and put back in the answer:
 
 - Customer and supplier names in look-up rows become codes such as `[[C1]]`.
-- In typed text (the question, earlier messages, instructions and the "always know" text), full names of the shop's customers and suppliers, email addresses and numbers of 8 or more digits become codes.
+- In typed text (the question, earlier messages, instructions and the "always know" text), whole names of the shop's customers and suppliers (display, legal and contact name), email addresses and numbers of 8 or more digits become codes. Letters are compared without case, accents or Arabic vowel marks. Dates, times and amounts stay, also beside each other or beside such a number. The same writing of a number always gets the same code, so each code gives back exactly what was typed.
+- A name that fits several parties gets one code that means all of them, so the answer never picks a person by chance. Names that overlap are all hidden. Two parties with exactly the same display name cannot be told apart.
+- Earlier answers are hidden again before they are sent as earlier text, also with names that have changed since.
 - Text that already looks like a code is changed before it is sent (`[[C1]]` becomes `((C1))`), so nobody can borrow a name. Names are read once per question, up to 200,000 customers and suppliers; past that the question fails and is given back, rather than sending names.
-- **Not covered:** part of a name, a nickname, a different spelling, or any other private detail a person types. It is sent as typed.
+- **Not covered**, so sent as typed:
+  - part of a name, a nickname, another spelling, or the words of a name in another order;
+  - a name of one or two letters, a name with no letter in it, and a one-word name that is also an everyday word ("Cash") when typed in small letters;
+  - a one-word Arabic name of up to three letters with a prefix joined to it (of any length behind "ك"), and any name that touches other letters;
+  - a name split by a new line, the end of a sentence or a list sign;
+  - numbers of up to 7 digits, longer ones split by letters, a new line, a table cell, a comma or a full stop with a space, digits written exactly like a date, time or amount, and numbers in words;
+  - email addresses without the @ sign or split by a new line, the part of one in quotes or brackets, web addresses, and any other private detail a person types.
+- Some ordinary words are hidden too: a word that is also a customer's name ("Rose"), an invoice number of 8 digits, or plain figures side by side ("1500-2000"). The answer shows the real words.
 
 Item names and amounts are sent as they are.
 
@@ -118,7 +129,9 @@ A new message is allowed after a failed one. Then the failed question stays as i
 
 ### Answer events
 
-`ready` `{}` → any number of `lookup` `{id, name, state: "running"|"done"}` and `text` `{text}` (an addition) → one of `done` `{message, chat, low}` or `failed` `{code}`; then the stream ends. A reader who connects late first gets everything so far. A comment is sent every 15 seconds. If this process is not writing that question, the stream answers from the saved state. `text` never holds part of a code.
+`ready` `{}` → any number of `lookup` `{id, name, state: "running"|"done"}` and `text` `{text}` (an addition) → one of `done` `{message, chat, low}` or `failed` `{code}`; then the stream ends. A reader who connects late first gets everything so far. A comment is sent every 15 seconds. If this process is not writing that question, the stream answers from the saved state. `text` never holds part of a code. `done` can come up to 10 seconds after the last text.
+
+An answer is at most 4,000 characters. A longer one, or one the time limit cuts after it wrote something, ends with one fixed sentence in English or Arabic that says it was cut short, and counts as answered; one cut before its last round wrote a word fails with `ai_empty`. Tokens and cost are null when the provider did not report them.
 
 ### Owner settings
 
