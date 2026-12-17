@@ -138,7 +138,9 @@ function AiGroups({ page }: { page: AiPage }) {
       ? dialog.payer
       : dialog?.kind === "key"
         ? "own_key"
-        : looking || (page.payer === "off" && page.request)
+        : // Waiting for a payment, with nothing yet that could be switched on.
+          looking ||
+            (page.payer === "off" && page.request && !canUseKawave(page))
           ? "kawave"
           : page.payer
 

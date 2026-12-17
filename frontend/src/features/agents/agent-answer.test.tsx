@@ -501,6 +501,13 @@ describe("an answer as it is written", () => {
       await messages.findByText("Your AI plan has ended")
     ).toBeInTheDocument()
     expect(messages.queryByText("AI is not available right now")).toBeNull()
+    // The plan can be renewed with the chat still open.
+    server.refusal = null
+    await user.click(messages.getByRole("button", { name: "Try again" }))
+    await waitFor(() =>
+      expect(messages.queryByText("Your AI plan has ended")).toBeNull()
+    )
+    expect(server.posts).toHaveLength(2)
   })
 
   it("takes the owner from a stop to the AI settings", async () => {

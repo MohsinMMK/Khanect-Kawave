@@ -240,3 +240,14 @@ export function stopPart(
       )
   }
 }
+
+/**
+ * The reason can be mended elsewhere while the chat stays open, so a question
+ * that is saved keeps its way back.
+ */
+export function withAgain(part: AgentErrorPart, t: Translate): AgentErrorPart {
+  const actions = part.actions ?? []
+  if (actions.some(({ id }) => id === "again")) return part
+  const again = button("again", t("agents.stop.action.again"))
+  return { ...part, actions: [...actions, again] }
+}

@@ -11,6 +11,7 @@ import type { AgentErrorPart } from "./agent-message-parts"
 import {
   stopNeedsFacts,
   stopPart,
+  withAgain,
   type AgentStop,
   type AgentStopAction,
 } from "./agent-stops"
@@ -38,6 +39,11 @@ export function useAgentStops(stops: readonly (AgentStop | null)[]) {
   return {
     partOf: (stop: AgentStop): AgentErrorPart =>
       stopPart(stop, t, language, facts.data),
+    /** An owner can mend the reason and ask a saved question again. */
+    partOfSaved: (stop: AgentStop): AgentErrorPart => {
+      const part = stopPart(stop, t, language, facts.data)
+      return stop.owner ? withAgain(part, t) : part
+    },
     words: (stop: AgentStop): string => {
       const { title, detail } = stopPart(stop, t, language)
       return [title, detail].filter(Boolean).join(". ")

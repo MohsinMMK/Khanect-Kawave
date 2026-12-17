@@ -282,7 +282,7 @@ export function AgentConversation({
                   ) : notAnswered ? (
                     <AgentAnswer
                       agent={agent}
-                      parts={[stops.partOf(notAnswered)]}
+                      parts={[stops.partOfSaved(notAnswered)]}
                       onErrorAction={(_, action) =>
                         stops.act(action, answer.askAgain)
                       }

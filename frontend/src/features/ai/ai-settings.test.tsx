@@ -245,6 +245,14 @@ describe("Settings, AI", () => {
     expect(changes()[0]!.path).toBe("/api/ai/requests/r1/cancel")
   })
 
+  it("can switch Kawave AI on again while a payment is open", async () => {
+    const { user } = renderAi({ ...KAWAVE, payer: "off", request: REQUEST })
+    expect(await choice(/^Off/)).toBeChecked()
+    expect(screen.getByText("AI-1042")).toBeInTheDocument()
+    await user.click(await choice(/^Kawave AI/))
+    expect(await dialog()).toBeInTheDocument()
+  })
+
   it("shows a running plan, who used it, and saves a limit at once", async () => {
     const { user } = renderAi(KAWAVE)
     expect(
