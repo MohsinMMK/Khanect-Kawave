@@ -60,6 +60,8 @@ export const aiEn = {
   "settings.ai.code": "Write this with your payment",
 
   // In use
+  "settings.ai.includedText": "Questions each month in your plan",
+  "settings.ai.shopPlan": "Your Kawave plan",
   "settings.ai.thisMonth": "This month",
   "settings.ai.left": "{left} of {questions} left",
   "settings.ai.noneLeft": "No questions left",

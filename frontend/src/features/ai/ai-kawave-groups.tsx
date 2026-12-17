@@ -18,7 +18,7 @@ import {
 import { useLanguage, useT } from "@/lib/i18n/i18n"
 import { formatCount } from "@/lib/money"
 
-import type { AiPage, AiPlan, AiRequest } from "./ai-api"
+import type { AiIncluded, AiPage, AiPlan, AiRequest } from "./ai-api"
 import {
   aiDay,
   aiPrice,
@@ -160,25 +160,100 @@ export function AiWaiting({
   )
 }
 
+/** Questions left of what one plan gives this month, with their own dates. */
+function Meter({
+  name,
+  text,
+  when,
+  given,
+  used,
+  running,
+}: {
+  /** Whose questions these are; needed only beside another plan's. */
+  name?: string
+  /** Absent while these questions wait to start. */
+  text?: string
+  when: string
+  given: number
+  used: number
+  running: boolean
+}) {
+  const t = useT()
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <span className="text-sm font-medium tabular-nums">
+          {name ? (
+            <>
+              <bdi>{name}</bdi>
+              {text ? " · " : null}
+            </>
+          ) : null}
+          {text}
+        </span>
+        <AiValue>{when}</AiValue>
+      </div>
+      <Progress
+        value={running ? Math.min(100, (used / given) * 100) : 100}
+        aria-label={
+          name ? `${name}, ${t("settings.ai.used")}` : t("settings.ai.used")
+        }
+        getAriaValueText={() =>
+          running
+            ? `${formatCount(used)} / ${formatCount(given)}`
+            : t("settings.ai.planEnded")
+        }
+      >
+        <ProgressTrack>
+          <ProgressIndicator tone={running ? "primary" : "neutral"} />
+        </ProgressTrack>
+      </Progress>
+    </div>
+  )
+}
+
 /** How many questions are left now, and until when. */
 export function AiQuestionsLeft({
-  page,
+  included,
+  plan,
+  extra,
   onAdd,
 }: {
-  page: AiPage
+  included: AiIncluded | null
+  plan: AiPlan | null
+  extra: AiPage["extra"]
   /** Absent while Kawave sells no extra questions. */
   onAdd?: () => void
 }) {
   const t = useT()
   const language = useLanguage()
-  const { plan, extra } = page
   const running = plan !== null && plan.state !== "ended"
-  const left = running ? Math.max(0, plan.questions - plan.used) : 0
-  const used = running ? Math.min(100, (plan.used / plan.questions) * 100) : 100
+  const leftOf = ({ questions, used }: { questions: number; used: number }) =>
+    Math.max(0, questions - used)
+  const anyLeft =
+    extra.left > 0 ||
+    (included !== null && leftOf(included) > 0) ||
+    (running && leftOf(plan) > 0)
+  // Nothing left is said only when nothing is left anywhere.
+  const leftText = (month: { questions: number; used: number }) =>
+    anyLeft
+      ? t("settings.ai.left", {
+          left: formatCount(leftOf(month)),
+          questions: countOf(
+            t,
+            language,
+            "settings.ai.questions",
+            month.questions
+          ),
+        })
+      : t("settings.ai.noneLeft")
+  const day = (instant: string) => aiDay(instant, language) ?? ""
   const extraWords = countOf(t, language, "settings.ai.questions", extra.left)
   const extraDay = extra.ends_at
     ? aiDay(lastPaid(extra.ends_at), language)
     : null
+  const both = included !== null && plan !== null
+  const counts = included !== null || running
   const add = onAdd ? (
     <Button
       type="button"
@@ -191,61 +266,53 @@ export function AiQuestionsLeft({
   ) : null
   return (
     <SettingsGroup title={t("settings.ai.thisMonth")}>
+      {included ? (
+        <Meter
+          name={both ? included.plan_name : undefined}
+          text={leftText(included)}
+          when={
+            included.resets_at
+              ? t("settings.ai.resets", { date: day(included.resets_at) })
+              : t("settings.ai.until", {
+                  date: day(lastPaid(included.ends_at)),
+                })
+          }
+          given={included.questions}
+          used={included.used}
+          running
+        />
+      ) : null}
       {plan ? (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <span className="text-sm font-medium tabular-nums">
-              {/* Nothing left is said only when no extra ones are. */}
-              {running && (left > 0 || extra.left > 0)
-                ? t("settings.ai.left", {
-                    left: formatCount(left),
-                    questions: countOf(
-                      t,
-                      language,
-                      "settings.ai.questions",
-                      plan.questions
-                    ),
-                  })
-                : t("settings.ai.noneLeft")}
-            </span>
-            <AiValue>
-              {!running
-                ? plan.next_starts_at
-                  ? t("settings.ai.startsOn", {
-                      date: aiDay(plan.next_starts_at, language) ?? "",
-                    })
-                  : t("settings.ai.planEnded")
-                : // The last month does not start again on its own.
-                  plan.state === "ending" && plan.resets_at >= plan.ends_at
-                  ? t("settings.ai.until", {
-                      date: aiDay(lastPaid(plan.ends_at), language) ?? "",
-                    })
-                  : t("settings.ai.resets", {
-                      date: aiDay(plan.resets_at, language) ?? "",
-                    })}
-            </AiValue>
-          </div>
-          <Progress
-            value={used}
-            aria-label={t("settings.ai.used")}
-            getAriaValueText={() =>
-              running
-                ? `${formatCount(plan.used)} / ${formatCount(plan.questions)}`
+        <Meter
+          name={both ? plan.name : undefined}
+          text={
+            running
+              ? leftText(plan)
+              : both
+                ? undefined
+                : t("settings.ai.noneLeft")
+          }
+          when={
+            !running
+              ? plan.next_starts_at
+                ? t("settings.ai.startsOn", { date: day(plan.next_starts_at) })
                 : t("settings.ai.planEnded")
-            }
-          >
-            <ProgressTrack>
-              <ProgressIndicator tone={running ? "primary" : "neutral"} />
-            </ProgressTrack>
-          </Progress>
-          {running ? (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs text-muted-foreground">
-                {t("settings.ai.notCounted")}
-              </span>
-              {add}
-            </div>
-          ) : null}
+              : // The last month does not start again on its own.
+                plan.state === "ending" && plan.resets_at >= plan.ends_at
+                ? t("settings.ai.until", { date: day(lastPaid(plan.ends_at)) })
+                : t("settings.ai.resets", { date: day(plan.resets_at) })
+          }
+          given={plan.questions}
+          used={plan.used}
+          running={running}
+        />
+      ) : null}
+      {counts ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-muted-foreground">
+            {t("settings.ai.notCounted")}
+          </span>
+          {add}
         </div>
       ) : null}
       {extra.left > 0 ? (
@@ -260,7 +327,29 @@ export function AiQuestionsLeft({
           </AiValue>
         </SettingsRow>
       ) : null}
-      {running || !add ? null : <div className="flex justify-end">{add}</div>}
+      {counts || !add ? null : <div className="flex justify-end">{add}</div>}
+    </SettingsGroup>
+  )
+}
+
+/** The shop's own Kawave plan and the questions in it. */
+export function AiIncludedGroup({ included }: { included: AiIncluded }) {
+  const t = useT()
+  const language = useLanguage()
+  return (
+    <SettingsGroup title={t("settings.ai.shopPlan")}>
+      <SettingsRow label={<bdi>{included.plan_name}</bdi>} inline>
+        <AiValue>
+          {t("settings.ai.aMonth", {
+            questions: countOf(
+              t,
+              language,
+              "settings.ai.questions",
+              included.questions
+            ),
+          })}
+        </AiValue>
+      </SettingsRow>
     </SettingsGroup>
   )
 }

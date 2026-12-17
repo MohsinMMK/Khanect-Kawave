@@ -126,6 +126,15 @@ describe("stops", () => {
     expect(stopPart(stop, ar, "ar", { plan, key: null }).detail).toBe(
       "تحصل على 1,000 أخرى في 1 يناير."
     )
+    // The shop's own plan gives its number, not an AI plan that ended.
+    const mine = (resets_at: string) =>
+      stopPart(stop, en, "en", {
+        included: { questions: 50, resets_at } as never,
+        plan,
+        key: null,
+      }).detail
+    expect(mine(RESETS)).toBe("You get 50 more on 1 January.")
+    expect(mine("2026-12-20T21:00:00Z")).toBe("You get more on 1 January.")
     expect(stopPart({ ...stop, resetsAt: null }, en, "en").detail).toBe(
       "Add more to keep asking."
     )

@@ -6,6 +6,10 @@
 //! its plan's limit until the allowance ends. A shop whose trial has ended,
 //! or that has no plan row, is on the default plan for new shops.
 //!
+//! A plan also includes a number of AI questions a month. That is not one of
+//! these limits (0 is none, and there is no "no limit"); `ai::ledger` counts
+//! them.
+//!
 //! Checks run inside the change's transaction. People are checked under the
 //! shop's membership lock (the caller holds the business row); locations,
 //! products and document emails take a per-shop lock for that limit first.
@@ -131,6 +135,8 @@ pub struct PlanInForce {
     #[sqlx(flatten)]
     #[serde(flatten)]
     pub limits: PlanLimits,
+    /// AI questions a month on Kawave's key; 0 is none (`docs/specs/ai.md`).
+    pub ai_questions_per_month: i32,
     pub features: Vec<String>,
     /// The plan the Console chose, when a trial on it has ended.
     pub trial_plan_id: Option<String>,
@@ -195,7 +201,7 @@ pub async fn plan_in_force(
          )
          SELECT p.plan_id, p.name, p.max_members, p.max_owners, p.max_accountants,
                 p.max_cashiers, p.max_locations, p.max_products,
-                p.max_document_emails_per_day, p.features,
+                p.max_document_emails_per_day, p.ai_questions_per_month, p.features,
                 CASE WHEN c.ended THEN c.plan_id END AS trial_plan_id,
                 c.trial_ends_at, COALESCE(c.ended, false) AS trial_ended
          FROM (SELECT 1) one
@@ -207,6 +213,37 @@ pub async fn plan_in_force(
     .bind(business_id)
     .fetch_optional(conn)
     .await?)
+}
+
+/// Each managed shop's plan name and AI questions a month now, for the
+/// shops whose plan includes any. The same rule as `plan_in_force`.
+pub(crate) async fn ai_questions_by_shop(
+    conn: &mut PgConnection,
+) -> Result<Vec<(String, String, i32)>, AppError> {
+    Ok(sqlx::query_as(
+        "SELECT b.business_id, p.name, p.ai_questions_per_month
+         FROM kawave_control.businesses b
+         LEFT JOIN kawave_control.business_plans c
+           ON c.business_id = b.business_id
+          AND (c.trial_ends_at IS NULL OR c.trial_ends_at > clock_timestamp())
+         JOIN kawave_control.console_plans p
+           ON p.plan_id = COALESCE(c.plan_id,
+                  (SELECT plan_id FROM kawave_control.console_plans WHERE is_default))
+         WHERE p.ai_questions_per_month > 0",
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
+/// AI questions a month in the default plan, where a shop goes when its
+/// trial ends.
+pub(crate) async fn default_ai_questions(conn: &mut PgConnection) -> Result<i32, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT ai_questions_per_month FROM kawave_control.console_plans WHERE is_default",
+    )
+    .fetch_optional(conn)
+    .await?
+    .unwrap_or(0))
 }
 
 /// Running allowances by limit: (extra, ends at).

@@ -2021,3 +2021,304 @@ async fn one_shops_requests_and_payments_are_out_of_anothers_reach() {
     assert_eq!(page["request"]["id"], json!(request), "still open");
     assert_eq!(page["left"], 10, "still paid for");
 }
+
+/// Change how many AI questions the default plan (Starter) includes, as the
+/// Console does.
+async fn include(desk: &Desk, questions: i32) -> Reply {
+    let plans = call(
+        &desk.router,
+        Method::GET,
+        "/api/console/plans",
+        Value::Null,
+        Some(&desk.operator),
+    )
+    .await
+    .ok();
+    let starter = plans["plans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|plan| plan["plan_id"] == "starter")
+        .unwrap();
+    let mut body = starter.clone();
+    let fields = body.as_object_mut().unwrap();
+    for read_only in ["plan_id", "version", "shop_count", "updated_at"] {
+        fields.remove(read_only);
+    }
+    body["ai_questions_per_month"] = json!(questions);
+    body["expected_version"] = starter["version"].clone();
+    write(
+        &desk.router,
+        Method::PATCH,
+        "/api/console/plans/starter",
+        body,
+        &desk.operator,
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn a_shop_plan_includes_questions_every_month() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let mut spool = None;
+    let desk = desk(&db, |state| spool = Some(with_mail(state))).await;
+    let ai = desk.state.ai.clone();
+    run(
+        &desk.control,
+        "UPDATE kawave_control.business_plans SET plan_id = 'starter' WHERE business_id = $1",
+        &desk.shop,
+    )
+    .await;
+    let lease = shop_lease(&desk.state, &desk.shop).await;
+    let pool = lease.pool();
+    let answered = |n: i32| {
+        let (pool, ai) = (pool.clone(), ai.clone());
+        async move {
+            let held = take(
+                &pool,
+                &ai,
+                &format!("p{n}"),
+                &format!("c{n}"),
+                &format!("q{n}"),
+            )
+            .await?;
+            assert!(finish(&pool, &held).await);
+            Ok::<_, AppError>(())
+        }
+    };
+    let ask_plan = |plan: &str, key: &str| {
+        call(
+            &desk.router,
+            Method::POST,
+            "/api/ai/requests",
+            json!({"plan_id": plan, "months": 1, "idempotency_key": key}),
+            Some(&desk.owner),
+        )
+    };
+
+    // Nothing is included until an operator types a number, and the number
+    // is always a number.
+    let page = desk.page().await;
+    assert_eq!(page["included"], Value::Null);
+    assert_eq!(page["plans"].as_array().unwrap().len(), 2);
+    assert_eq!(include(&desk, -1).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        include(&desk, 100_001).await.status,
+        StatusCode::BAD_REQUEST
+    );
+    include(&desk, 5).await.ok();
+
+    // The owner sees them, and nothing runs until the owner turns AI on.
+    let page = desk.page().await;
+    assert_eq!(page["payer"], "off");
+    assert_eq!(page["included"]["questions"], 5);
+    assert_eq!(page["included"]["used"], 0);
+    assert_eq!(page["included"]["resets_at"], page["included"]["ends_at"]);
+    assert_eq!(page["left"], 5);
+    assert_eq!(page["extra"]["left"], 0);
+    assert_eq!(page["plan"], Value::Null);
+    let kinds: Vec<_> = page["plans"].as_array().unwrap().iter().collect();
+    assert_eq!((kinds.len(), &kinds[0]["kind"]), (1, &json!("extra")));
+    assert_eq!(
+        ask_plan(&desk.plan, "plan-1").await.status,
+        StatusCode::NOT_FOUND
+    );
+    ask_plan(&desk.pack, "pack-1").await.ok();
+    assert_eq!(answered(0).await.unwrap_err().code, "ai_off");
+    set_payer(&desk.control, &desk.shop, "kawave").await;
+
+    // The first two of a month at once still make one month.
+    let barrier = Arc::new(tokio::sync::Barrier::new(2));
+    let both = [1, 2].map(|n| {
+        let (asked, barrier) = (answered(n), barrier.clone());
+        tokio::spawn(async move {
+            barrier.wait().await;
+            asked.await
+        })
+    });
+    for one in both {
+        one.await.unwrap().unwrap();
+    }
+    const MONTHS: &str =
+        "SELECT count(*) FROM kawave_control.ai_allowances WHERE source = 'included'";
+    assert_eq!(count(&desk.control, MONTHS).await, 1);
+    let page = desk.page().await;
+    assert_eq!(
+        (&page["included"]["used"], &page["left"]),
+        (&json!(2), &json!(3))
+    );
+    let shop = desk.shop_ai().await;
+    assert_eq!(
+        shop["included"],
+        json!({"plan_name": "Starter", "questions": 5, "used": 2})
+    );
+    let row = desk.overview().await["shops"][0].clone();
+    assert_eq!(row["status"], "waiting", "for the pack");
+    call(
+        &desk.router,
+        Method::POST,
+        &format!(
+            "/api/ai/requests/{}/cancel",
+            page["request"]["id"].as_str().unwrap()
+        ),
+        json!({}),
+        Some(&desk.owner),
+    )
+    .await
+    .ok();
+    let row = desk.overview().await["shops"][0].clone();
+    assert_eq!(row["status"], "included");
+    assert_eq!((&row["left"], &row["questions"]), (&json!(3), &json!(5)));
+
+    // Used up: the owner is told once, and reads when new ones start.
+    for n in 3..6 {
+        answered(n).await.unwrap();
+    }
+    let error = answered(6).await.unwrap_err();
+    assert_eq!(error.code, "ai_limit_reached");
+    let resets = serde_json::to_value(error.details).unwrap()["resets_at"].clone();
+    assert_eq!(resets, desk.page().await["included"]["resets_at"]);
+    assert_ne!(resets, Value::Null);
+    assert_eq!(notices::send_due(&desk.state).await.unwrap(), 1);
+    assert_eq!(notices::send_due(&desk.state).await.unwrap(), 0);
+    assert_eq!(subjects(&desk).await, ["ai_used_100"]);
+
+    // A gift goes on after them, and is kept for after them.
+    give(&desk.control, &desk.shop, 1).await;
+    answered(7).await.unwrap();
+    assert_eq!(answered(8).await.unwrap_err().code, "ai_limit_reached");
+
+    // More at once when the plan gives more; what was used stays used.
+    include(&desk, 7).await.ok();
+    assert_eq!(desk.page().await["included"]["used"], 5);
+    answered(9).await.unwrap();
+    assert_eq!(count(&desk.control, MONTHS).await, 1);
+
+    // Fewer than were used, and none: nothing is left and nothing breaks.
+    include(&desk, 2).await.ok();
+    assert_eq!(desk.page().await["left"], 0);
+    assert_eq!(answered(10).await.unwrap_err().code, "ai_limit_reached");
+    assert_eq!(
+        notices::send_due(&desk.state).await.unwrap(),
+        1,
+        "told anew, though no question was taken on the new number"
+    );
+    include(&desk, 3).await.ok();
+    include(&desk, 0).await.ok();
+    assert_eq!(notices::send_due(&desk.state).await.unwrap(), 0);
+    let shop = desk.shop_ai().await;
+    assert_eq!(shop["included"], Value::Null);
+    assert!(
+        shop["allowances"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|one| one["source"] != "included")
+    );
+    let page = desk.page().await;
+    assert_eq!(
+        (&page["included"], &page["left"]),
+        (&Value::Null, &json!(0))
+    );
+    run(
+        &desk.control,
+        "DELETE FROM kawave_control.ai_usage WHERE business_id = $1 AND question_id = 'q7'",
+        &desk.shop,
+    )
+    .await;
+    run(
+        &desk.control,
+        "DELETE FROM kawave_control.ai_allowances WHERE business_id = $1 AND source = 'gift'",
+        &desk.shop,
+    )
+    .await;
+    assert_eq!(
+        answered(11).await.unwrap_err().code,
+        "ai_no_plan",
+        "no AI plan ended: there never was one"
+    );
+
+    // A month that moved a little with the shop's time zone is the same
+    // month; the next month starts full.
+    include(&desk, 7).await.ok();
+    run(
+        &desk.control,
+        "UPDATE kawave_control.ai_allowances
+         SET starts_at = starts_at - interval '9 hours', ends_at = ends_at - interval '9 hours'
+         WHERE business_id = $1 AND source = 'included'",
+        &desk.shop,
+    )
+    .await;
+    assert_eq!(desk.page().await["included"]["used"], 6);
+    run(
+        &desk.control,
+        "UPDATE kawave_control.ai_allowances
+         SET starts_at = starts_at - interval '1 month', ends_at = ends_at - interval '1 month'
+         WHERE business_id = $1 AND source = 'included'",
+        &desk.shop,
+    )
+    .await;
+    assert_eq!(desk.page().await["included"]["used"], 0);
+    answered(12).await.unwrap();
+    assert_eq!(count(&desk.control, MONTHS).await, 2);
+
+    // An AI plan paid for adds to them and ends without a word.
+    let paid = desk.pay(desk.payment(&desk.plan, 1, "now")).await.ok();
+    assert_eq!(desk.page().await["left"], 6 + 10);
+    desk.shift(&paid, "-40 days").await;
+    answered(13).await.unwrap();
+    notices::send_due(&desk.state).await.unwrap();
+    assert!(!subjects(&desk).await.contains(&"ai_ended".to_string()));
+
+    // A trial that ends before the month does, with none in the plan after
+    // it: no new questions are promised, and they stop with the trial.
+    let trial = write(
+        &desk.router,
+        Method::POST,
+        "/api/console/plans",
+        json!({"name": "Growth", "max_members": null, "max_owners": null,
+               "max_accountants": null, "max_cashiers": null, "max_locations": null,
+               "max_products": null, "max_document_emails_per_day": null,
+               "ai_questions_per_month": 9, "features": [], "is_default": false}),
+        &desk.operator,
+    )
+    .await
+    .ok();
+    include(&desk, 0).await.ok();
+    sqlx::query(
+        "INSERT INTO kawave_control.business_plans (business_id, plan_id, trial_ends_at)
+         VALUES ($1, $2, clock_timestamp() + interval '1 second')
+         ON CONFLICT (business_id) DO UPDATE
+         SET plan_id = EXCLUDED.plan_id, trial_ends_at = EXCLUDED.trial_ends_at",
+    )
+    .bind(&desk.shop)
+    .bind(trial["plan_id"].as_str().unwrap())
+    .execute(&desk.control)
+    .await
+    .unwrap();
+    let page = desk.page().await;
+    assert_eq!(page["included"]["questions"], 9);
+    assert_eq!(page["included"]["plan_name"], "Growth");
+    assert_eq!(page["included"]["resets_at"], Value::Null);
+    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    assert_eq!(desk.page().await["included"], Value::Null);
+    assert_eq!(answered(14).await.unwrap_err().code, "ai_plan_ended");
+
+    // The shop's own key works on a plan that includes none, with no number
+    // from Kawave.
+    let key = crate::ai::SecretKey::parse(OTHER_KEY).unwrap();
+    let provider = crate::ai::Provider::OpenAi;
+    let sealed = keys::seal(&ai, &desk.shop, provider, &key)
+        .unwrap()
+        .unwrap();
+    let mut conn = desk.control.acquire().await.unwrap();
+    keys::store(&mut conn, &desk.shop, provider, &sealed, "wxyz", "owner")
+        .await
+        .unwrap();
+    set_payer(&desk.control, &desk.shop, "own_key").await;
+    for n in 20..32 {
+        answered(n).await.unwrap();
+    }
+}

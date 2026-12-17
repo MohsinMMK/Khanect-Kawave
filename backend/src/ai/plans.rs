@@ -117,11 +117,16 @@ pub(crate) async fn list(conn: &mut PgConnection) -> Result<Vec<Plan>, AppError>
     .await?)
 }
 
-pub(crate) async fn offers(conn: &mut PgConnection) -> Result<Vec<Offer>, AppError> {
+/// What this shop can buy. One whose own plan includes questions adds to
+/// them with extra questions, not with a second monthly plan.
+pub(crate) async fn offers(
+    conn: &mut PgConnection,
+    has_included: bool,
+) -> Result<Vec<Offer>, AppError> {
     Ok(list(conn)
         .await?
         .into_iter()
-        .filter(|plan| plan.offered)
+        .filter(|plan| plan.offered && (plan.is_extra() || !has_included))
         .map(Offer::from)
         .collect())
 }
@@ -349,9 +354,12 @@ pub(crate) async fn create_request(
             Err(AppError::idempotency_mismatch())
         };
     }
+    let has_included = ledger::plan_with_questions(conn, business_id)
+        .await?
+        .is_some();
     let plan = lock_plan(conn, plan_id)
         .await?
-        .filter(|plan| plan.offered)
+        .filter(|plan| plan.offered && (plan.is_extra() || !has_included))
         .ok_or_else(|| AppError::not_found("This is not offered now. Choose another."))?;
     let amount = plan
         .price(months)
@@ -980,6 +988,7 @@ mod tests {
             payment_id: Some(id.into()),
             cancelled_at: None,
             used: 0,
+            renews_at: None,
         }
     }
 

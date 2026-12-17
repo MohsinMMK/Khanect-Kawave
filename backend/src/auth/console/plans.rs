@@ -34,6 +34,8 @@ pub struct PlanView {
     #[sqlx(flatten)]
     #[serde(flatten)]
     pub limits: PlanLimits,
+    /// AI questions a month on Kawave's key; 0 is none.
+    pub ai_questions_per_month: i32,
     pub features: Vec<String>,
     pub is_default: bool,
     pub version: i32,
@@ -46,6 +48,7 @@ pub struct PlanView {
 pub struct PlanWrite {
     pub name: String,
     pub limits: PlanLimits,
+    pub ai_questions_per_month: i32,
     pub features: Vec<String>,
     pub is_default: bool,
 }
@@ -76,7 +79,8 @@ pub async fn list_plans(state: &AppState) -> Result<Vec<PlanView>, AppError> {
     Ok(sqlx::query_as::<_, PlanView>(
         "SELECT p.plan_id, p.name, p.max_members, p.max_owners, p.max_accountants,
                 p.max_cashiers, p.max_locations, p.max_products,
-                p.max_document_emails_per_day, p.features, p.is_default, p.version,
+                p.max_document_emails_per_day, p.ai_questions_per_month, p.features,
+                p.is_default, p.version,
                 (SELECT count(*) FROM kawave_control.business_plans b
                   WHERE b.plan_id = p.plan_id)::bigint AS shop_count,
                 p.updated_at
@@ -109,6 +113,11 @@ fn checked(write: &PlanWrite) -> Result<(String, Vec<String>), AppError> {
             "Each limit is a whole number up to 100000; people, owners and locations start at 1.",
         ));
     }
+    if !(0..=100_000).contains(&write.ai_questions_per_month) {
+        return Err(AppError::validation(
+            "AI questions a month is a whole number from 0 to 100000.",
+        ));
+    }
     let mut features = Vec::new();
     for feature in &write.features {
         if !FEATURES.contains(&feature.as_str()) {
@@ -137,7 +146,8 @@ async fn plan_tx(
     sqlx::query_as::<_, PlanView>(
         "SELECT p.plan_id, p.name, p.max_members, p.max_owners, p.max_accountants,
                 p.max_cashiers, p.max_locations, p.max_products,
-                p.max_document_emails_per_day, p.features, p.is_default, p.version,
+                p.max_document_emails_per_day, p.ai_questions_per_month, p.features,
+                p.is_default, p.version,
                 (SELECT count(*) FROM kawave_control.business_plans b
                   WHERE b.plan_id = p.plan_id)::bigint AS shop_count,
                 p.updated_at
@@ -197,8 +207,9 @@ pub async fn create_plan(
     sqlx::query(
         "INSERT INTO kawave_control.console_plans
              (plan_id, name, max_members, max_owners, max_accountants, max_cashiers,
-              max_locations, max_products, max_document_emails_per_day, features, is_default)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+              max_locations, max_products, max_document_emails_per_day, features, is_default,
+              ai_questions_per_month)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(&plan_id)
     .bind(&name)
@@ -211,6 +222,7 @@ pub async fn create_plan(
     .bind(limits.max_document_emails_per_day)
     .bind(&features)
     .bind(write.is_default)
+    .bind(write.ai_questions_per_month)
     .execute(&mut *tx)
     .await
     .map_err(name_taken)?;
@@ -275,6 +287,7 @@ pub async fn update_plan(
          SET name = $2, max_members = $3, max_owners = $4, max_accountants = $5,
              max_cashiers = $6, max_locations = $7, max_products = $8,
              max_document_emails_per_day = $9, features = $10, is_default = $11,
+             ai_questions_per_month = $12,
              version = version + 1, updated_at = clock_timestamp()
          WHERE plan_id = $1",
     )
@@ -289,6 +302,7 @@ pub async fn update_plan(
     .bind(limits.max_document_emails_per_day)
     .bind(&features)
     .bind(write.is_default)
+    .bind(write.ai_questions_per_month)
     .execute(&mut *tx)
     .await
     .map_err(name_taken)?;

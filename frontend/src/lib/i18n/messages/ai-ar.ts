@@ -56,6 +56,8 @@ export const aiAr: Record<keyof typeof aiEn, string> = {
   "settings.ai.payByAsk": "تواصل مع Kawave",
   "settings.ai.code": "اكتب هذا مع دفعتك",
 
+  "settings.ai.includedText": "أسئلة كل شهر ضمن خطتك",
+  "settings.ai.shopPlan": "خطتك في Kawave",
   "settings.ai.thisMonth": "هذا الشهر",
   "settings.ai.left": "متبقٍ {left} من {questions}",
   "settings.ai.noneLeft": "لا أسئلة متبقية",

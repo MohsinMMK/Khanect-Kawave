@@ -427,8 +427,8 @@ Plans:
 
 | Method | Route | Request → response |
 | --- | --- | --- |
-| GET | `/api/console/plans` | `{plans: [{plan_id, name, max_members, max_owners, max_accountants, max_cashiers, max_locations, max_products, max_document_emails_per_day, features, is_default, version, shop_count, updated_at}]}`; a null limit means none |
-| POST | `/api/console/plans` | Code again; `{name, max_members, max_owners, max_accountants, max_cashiers, max_locations, max_products, max_document_emails_per_day, features, is_default, reason, idempotency_key}` → the plan. `features` holds only `"document_email"` today |
+| GET | `/api/console/plans` | `{plans: [{plan_id, name, max_members, max_owners, max_accountants, max_cashiers, max_locations, max_products, max_document_emails_per_day, ai_questions_per_month, features, is_default, version, shop_count, updated_at}]}`; a null limit means no limit; `ai_questions_per_month` is a number, 0 for none |
+| POST | `/api/console/plans` | Code again; `{name, max_members, max_owners, max_accountants, max_cashiers, max_locations, max_products, max_document_emails_per_day, ai_questions_per_month, features, is_default, reason, idempotency_key}` → the plan. `features` holds only `"document_email"` today; `ai_questions_per_month` is required, 0 to 100,000 |
 | PATCH | `/api/console/plans/{plan_id}` | Code again; the same body plus `expected_version` → the plan. Shops are not emailed |
 | POST | `/api/console/plans/{plan_id}/assign` | Code again; `{business_ids (1–200), trial_ends_at?, reason, idempotency_key}` → `{moved, plan_id}`. With a trial end the shop returns to the default plan after it. Owners of shops whose plan or trial really changed get a `shop_plan_changed` email |
 
@@ -887,7 +887,7 @@ Owner only. Payloads, the page and the refusals are in the [AI contract](specs/a
 
 | Method | Route | Notes |
 | --- | --- | --- |
-| GET | `/api/ai` | Who pays, plan, questions left, key facts (never the key), use by person |
+| GET | `/api/ai` | Who pays, questions in the shop's plan, AI plan, questions left, key facts (never the key), use by person |
 | PUT | `/api/ai/settings` | Who pays and the limits; changing who pays needs the password or a Google confirmation |
 | POST | `/api/ai/requests`, `/api/ai/requests/{id}/cancel` | Ask to pay for a plan or extra questions, or take it back |
 | PUT | `/api/ai/key` | Try, seal and save the shop's own key; needs the password or a Google confirmation |

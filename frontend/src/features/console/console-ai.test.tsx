@@ -713,6 +713,39 @@ describe("Recording an AI payment", () => {
 })
 
 describe("A shop’s AI", () => {
+  it("shows the questions in its plan, by name and by use", async () => {
+    mockApi({
+      "GET /api/console/auth/me": () => json({ operator: OPERATOR }),
+      "GET /api/console/shops/b-3/ai": () =>
+        json(
+          shopAi({
+            payer: "kawave",
+            request: null,
+            included: { plan_name: "Starter", questions: 100, used: 30 },
+            allowances: [
+              {
+                id: "al-9",
+                source: "included",
+                plan_name: null,
+                questions: 100,
+                used: 30,
+                starts_at: fromNow(-10),
+                ends_at: fromNow(20),
+                payment_id: null,
+                cancelled_at: null,
+              },
+            ],
+          })
+        ),
+    })
+    renderAt(<ShopAi businessId="b-3" shopName="New Corner" />)
+    expect(
+      await screen.findByText("Starter: 30 of 100 used this month")
+    ).toBeInTheDocument()
+    expect(screen.getAllByText("Included in plan").length).toBeGreaterThan(1)
+    expect(screen.getByText("Nothing paid")).toBeInTheDocument()
+  })
+
   const running = {
     id: "al-1",
     source: "plan" as const,

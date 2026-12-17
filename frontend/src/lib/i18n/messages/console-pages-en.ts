@@ -461,6 +461,9 @@ export const consolePagesEn = {
   "console.plans.limitInvalid":
     "Use a whole number from {min} to 100,000, or leave it empty.",
   "console.plans.feature.document_email": "Document email",
+  "console.plans.aiQuestions": "AI questions a month",
+  "console.plans.aiQuestionsInvalid":
+    "Enter a whole number from 0 to {max}. Use 0 for none.",
   "console.plans.isDefault": "Default for new shops",
   "console.plans.isDefaultHint": "Shops whose trial ends move to it too.",
   "console.plans.isDefaultLocked":
@@ -1073,6 +1076,7 @@ export const consolePagesEn = {
   "console.ai.status.endingMany": "Ends in {count} days",
   "console.ai.status.ended": "Ended",
   "console.ai.status.ownKey": "Own key",
+  "console.ai.status.included": "Included in plan",
   "console.ai.status.none": "No plan",
   "console.ai.payer": "Who pays",
   "console.ai.payer.kawave": "Kawave AI",
@@ -1089,6 +1093,7 @@ export const consolePagesEn = {
   "console.ai.month.costHint":
     "What the AI services charge Kawave, in US dollars. Shops with their own key cost nothing.",
   "console.ai.month.today": "Asked today",
+  "console.ai.includedUse": "{plan}: {used} of {questions} used this month",
   "console.ai.month.use": "{count} asked, cost {cost}",
   "console.ai.plans": "AI plans and extra packs",
   "console.ai.plans.none": "No plans yet",

@@ -26,6 +26,7 @@ import { AiChoiceRow, AiChoices } from "./ai-choice-row"
 import { AiConfirmDialog } from "./ai-confirm-dialog"
 import { countOf, extraOffers } from "./ai-format"
 import {
+  AiIncludedGroup,
   AiPlanGroup,
   AiPlanNotice,
   AiQuestionsLeft,
@@ -64,9 +65,12 @@ type OpenDialog =
   | { kind: "remove" }
   | { kind: "extra" }
 
-/** Kawave AI can answer now: a plan runs, or extra questions are left. */
-const canUseKawave = ({ plan, left }: AiPage): boolean =>
-  left > 0 || (plan !== null && plan.state !== "ended")
+/**
+ * Kawave AI can be switched on: the shop's plan includes questions, an AI plan
+ * runs, or extra questions are left.
+ */
+const canUseKawave = ({ included, plan, left }: AiPage): boolean =>
+  left > 0 || !!included || (plan !== null && plan.state !== "ended")
 
 function AiGroups({ page }: { page: AiPage }) {
   const t = useT()
@@ -165,9 +169,14 @@ function AiGroups({ page }: { page: AiPage }) {
     else setDialog({ kind: "payer", payer: "off" })
   }
 
-  const { plan } = page
+  const included = page.included ?? null
+  // A shop whose own plan includes questions has nothing to renew.
+  const plan =
+    included && page.plan?.state === "ended" && !page.plan.next_starts_at
+      ? null
+      : page.plan
   const sellsPlans = page.plans.some(({ kind }) => kind === "plan")
-  const hasUse = plan !== null || page.extra.left > 0
+  const hasUse = included !== null || plan !== null || page.extra.left > 0
   const closeRequest = () => {
     request.reset()
     setPicking(false)
@@ -211,9 +220,11 @@ function AiGroups({ page }: { page: AiPage }) {
             value="kawave"
             title={t("settings.ai.kawave")}
             text={t(
-              page.available.kawave
-                ? "settings.ai.kawaveText"
-                : "settings.ai.notAvailable"
+              !page.available.kawave
+                ? "settings.ai.notAvailable"
+                : included
+                  ? "settings.ai.includedText"
+                  : "settings.ai.kawaveText"
             )}
             disabled={!page.available.kawave && shown !== "kawave"}
           />
@@ -238,6 +249,7 @@ function AiGroups({ page }: { page: AiPage }) {
       {shown === "kawave" &&
       (page.payer === "kawave" || looking) &&
       plan &&
+      !included &&
       !page.request ? (
         <AiPlanNotice plan={plan} onRenew={openPicker} />
       ) : null}
@@ -252,10 +264,12 @@ function AiGroups({ page }: { page: AiPage }) {
 
       {shown === "kawave" ? (
         <>
-          {picking || (!plan && !page.request) ? picker : null}
+          {!included && (picking || (!plan && !page.request)) ? picker : null}
           {hasUse ? (
             <AiQuestionsLeft
-              page={page}
+              included={included}
+              plan={plan}
+              extra={page.extra}
               onAdd={
                 extraOffers(page).length > 0
                   ? () => {
@@ -267,6 +281,7 @@ function AiGroups({ page }: { page: AiPage }) {
               }
             />
           ) : null}
+          {included ? <AiIncludedGroup included={included} /> : null}
           {plan ? (
             <AiPlanGroup
               plan={plan}

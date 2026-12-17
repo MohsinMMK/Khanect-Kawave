@@ -775,6 +775,8 @@ pub struct PlanRequest {
     pub max_locations: Option<i32>,
     pub max_products: Option<i32>,
     pub max_document_emails_per_day: Option<i32>,
+    /// 0 is none. Always sent, so an old page cannot clear it unseen.
+    pub ai_questions_per_month: i32,
     pub features: Vec<String>,
     pub is_default: bool,
     /// The plan version the change was made from; edits only.
@@ -796,6 +798,7 @@ impl PlanRequest {
                 max_products: self.max_products,
                 max_document_emails_per_day: self.max_document_emails_per_day,
             },
+            ai_questions_per_month: self.ai_questions_per_month,
             features: self.features.clone(),
             is_default: self.is_default,
         }

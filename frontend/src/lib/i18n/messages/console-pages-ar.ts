@@ -455,6 +455,9 @@ export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
   "console.plans.limitInvalid":
     "استخدم عددًا صحيحًا من {min} إلى 100,000، أو اتركه فارغًا.",
   "console.plans.feature.document_email": "إرسال المستندات بالبريد",
+  "console.plans.aiQuestions": "أسئلة الذكاء الاصطناعي في الشهر",
+  "console.plans.aiQuestionsInvalid":
+    "أدخل عددًا صحيحًا من 0 إلى {max}. استخدم 0 لعدم التضمين.",
   "console.plans.isDefault": "افتراضية للمتاجر الجديدة",
   "console.plans.isDefaultHint": "تنتقل إليها أيضًا المتاجر التي انتهت تجربتها.",
   "console.plans.isDefaultLocked": "اجعل خطة أخرى افتراضية لتغيير ذلك.",
@@ -1062,6 +1065,7 @@ export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
   "console.ai.status.endingMany": "ينتهي، الأيام المتبقية: {count}",
   "console.ai.status.ended": "انتهى",
   "console.ai.status.ownKey": "مفتاح خاص",
+  "console.ai.status.included": "ضمن الخطة",
   "console.ai.status.none": "بلا خطة",
   "console.ai.payer": "من يدفع",
   "console.ai.payer.kawave": "ذكاء Kawave",
@@ -1078,6 +1082,7 @@ export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
   "console.ai.month.costHint":
     "ما تتقاضاه خدمات الذكاء الاصطناعي من Kawave، بالدولار الأمريكي. المتاجر ذات المفتاح الخاص لا تكلّف شيئًا.",
   "console.ai.month.today": "أُسئل اليوم",
+  "console.ai.includedUse": "{plan}: استُخدم {used} من {questions} هذا الشهر",
   "console.ai.month.use": "الأسئلة: {count}، التكلفة: {cost}",
   "console.ai.plans": "خطط الذكاء الاصطناعي والحزم الإضافية",
   "console.ai.plans.none": "لا توجد خطط بعد",

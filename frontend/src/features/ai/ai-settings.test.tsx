@@ -415,6 +415,82 @@ describe("Settings, AI", () => {
     ).toBeInTheDocument()
   })
 
+  const INCLUDED = {
+    plan_name: "Starter",
+    questions: 100,
+    used: 30,
+    resets_at: "2026-12-31T21:00:00Z",
+    ends_at: "2026-12-31T21:00:00Z",
+  }
+  const PACKS = TEST_PLANS.filter(({ kind }) => kind === "extra")
+
+  it("switches on the questions in the shop's plan without selling one", async () => {
+    const { user } = renderAi({ included: INCLUDED, left: 70, plans: PACKS })
+    expect(await choice(/^Off/)).toBeChecked()
+    expect(
+      screen.getByText("Questions each month in your plan")
+    ).toBeInTheDocument()
+    await user.click(await choice(/^Kawave AI/))
+    expect(await dialog()).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Request plan" })).toBeNull()
+    expect(
+      screen.queryByText("Plans are not ready yet. Contact Kawave.")
+    ).toBeNull()
+  })
+
+  it("shows the plan's questions, when new ones start, and sells more", async () => {
+    const { user } = renderAi({
+      payer: "kawave",
+      included: INCLUDED,
+      left: 70,
+      plans: PACKS,
+    })
+    expect(
+      await screen.findByText("70 of 100 questions left")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Resets 1 January")).toBeInTheDocument()
+    expect(screen.getByText("Starter")).toBeInTheDocument()
+    expect(screen.getByText("100 questions a month")).toBeInTheDocument()
+    await user.click(await button("Add questions"))
+    expect(within(await dialog()).getByText("QAR 3.33")).toBeInTheDocument()
+  })
+
+  it("can switch on a plan whose questions are used up", async () => {
+    const { user } = renderAi({
+      included: { ...INCLUDED, used: 120, resets_at: null },
+      left: 0,
+      plans: [],
+    })
+    await user.click(await choice(/^Kawave AI/))
+    expect(await dialog()).toBeInTheDocument()
+    expect(await screen.findByText("No questions left")).toBeInTheDocument()
+    expect(screen.getByText("Until 31 December")).toBeInTheDocument()
+  })
+
+  it("names both plans while a paid one runs beside the shop's", async () => {
+    renderAi({ ...KAWAVE, included: INCLUDED, left: 140, plans: PACKS })
+    expect(await screen.findByText("Your Kawave plan")).toBeInTheDocument()
+    expect(
+      screen.getByRole("progressbar", { name: /^Starter/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("progressbar", { name: /^Small test/ })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Change plan" })).toBeNull()
+  })
+
+  it("says nothing about an ended AI plan once the shop's has questions", async () => {
+    renderAi({
+      ...KAWAVE,
+      plan: { ...PLAN, state: "ended" },
+      included: INCLUDED,
+      left: 70,
+    })
+    await screen.findByText("70 of 100 questions left")
+    expect(screen.queryByRole("button", { name: "Renew" })).toBeNull()
+    expect(screen.queryByText("Plan ended")).toBeNull()
+  })
+
   it("shows a paid plan that waits to start, with nothing to renew", async () => {
     renderAi({
       ...KAWAVE,

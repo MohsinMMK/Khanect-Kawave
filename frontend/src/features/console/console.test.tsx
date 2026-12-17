@@ -1762,6 +1762,7 @@ describe("Console plans and limits", () => {
     max_locations: 1,
     max_products: null,
     max_document_emails_per_day: null,
+    ai_questions_per_month: 150,
   }
 
   it("lists plans, checks each limit, and adds a plan", async () => {
@@ -1777,6 +1778,7 @@ describe("Console plans and limits", () => {
     })
     expect(within(table).getByDisplayValue("Starter")).toBeInTheDocument()
     expect(within(table).getByText("Default")).toBeInTheDocument()
+    expect(within(table).getByText("150")).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "New plan" }))
     const dialog = await screen.findByRole("dialog", { name: "New plan" })
@@ -1793,6 +1795,19 @@ describe("Console plans and limits", () => {
     ).toBeInTheDocument()
     await user.clear(within(dialog).getByLabelText("People"))
     await user.type(within(dialog).getByLabelText("People"), "10")
+    // AI questions start at none, and empty is never read as no limit.
+    const questions = within(dialog).getByLabelText("AI questions a month")
+    expect(questions).toHaveValue("0")
+    await user.clear(questions)
+    await user.click(
+      within(dialog).getByRole("button", { name: "Create plan" })
+    )
+    expect(
+      await within(dialog).findByText(
+        "Enter a whole number from 0 to 100,000. Use 0 for none."
+      )
+    ).toBeInTheDocument()
+    await user.type(questions, "300")
     await user.click(
       within(dialog).getByRole("button", { name: "Create plan" })
     )
@@ -1814,6 +1829,7 @@ describe("Console plans and limits", () => {
       max_locations: null,
       max_products: null,
       max_document_emails_per_day: null,
+      ai_questions_per_month: 300,
       reason: "Bigger shops",
       idempotency_key: expect.any(String),
     })

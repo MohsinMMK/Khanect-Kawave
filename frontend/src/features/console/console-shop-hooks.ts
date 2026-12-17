@@ -30,6 +30,8 @@ export function useRefreshPlans() {
   return () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: consoleKeys.plans }),
+      // A plan sets how many AI questions its shops get.
+      queryClient.invalidateQueries({ queryKey: consoleKeys.ai }),
       queryClient.invalidateQueries({ queryKey: consoleKeys.shops }),
     ])
 }

@@ -192,8 +192,17 @@ function ShopAiView({
             ) : null
           }
         >
-          {formatConsoleNumber(aiQuestionsLeft(ai.allowances, now), language)}
+          {formatConsoleNumber(aiQuestionsLeft(ai, now), language)}
         </RecordRow>
+        {ai.included ? (
+          <RecordRow label={t("console.ai.status.included")}>
+            {t("console.ai.includedUse", {
+              plan: ai.included.plan_name,
+              used: formatConsoleNumber(ai.included.used, language),
+              questions: formatConsoleNumber(ai.included.questions, language),
+            })}
+          </RecordRow>
+        ) : null}
         <RecordRow label={t("console.ai.month.title")}>
           {t("console.ai.month.use", {
             count: formatConsoleNumber(ai.month.questions, language),
@@ -264,6 +273,7 @@ function ShopAiView({
 /** The plan it came from, or what it is. */
 function allowanceName(allowance: ConsoleAiAllowance, t: Translate): string {
   if (allowance.source === "gift") return t("console.ai.source.gift")
+  if (allowance.source === "included") return t("console.ai.status.included")
   return (
     allowance.plan_name ??
     t(

@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 467.6,
+      "estimated_seconds": 470.1,
       "tests": [
         {
           "name": "document_delivery::live_tests::admission_defers_without_attempt_and_source_lock_survives_dispatch_ack",
@@ -96,12 +96,12 @@
           "estimated_seconds": 4.0
         },
         {
-          "name": "live_tests_agents::notification_choices_keep_the_existing_email_switches_in_step",
-          "estimated_seconds": 3.4
-        },
-        {
           "name": "live_tests_ai::a_question_is_taken_once_and_counted_only_when_answered",
           "estimated_seconds": 4.3
+        },
+        {
+          "name": "live_tests_ai::a_shop_plan_includes_questions_every_month",
+          "estimated_seconds": 5.9
         },
         {
           "name": "live_tests_ai::one_failing_sweep_never_stops_the_others",
@@ -1375,7 +1375,7 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 468.1,
+      "estimated_seconds": 471.5,
       "tests": [
         {
           "name": "document_delivery::line_discount_tests::chrome_renders_line_discount_pdf",
@@ -1456,6 +1456,10 @@
         {
           "name": "live_tests::numeric_sql_roundtrip_through_postgres",
           "estimated_seconds": 0.6
+        },
+        {
+          "name": "live_tests_agents::notification_choices_keep_the_existing_email_switches_in_step",
+          "estimated_seconds": 3.4
         },
         {
           "name": "live_tests_ai::months_follow_the_first_start_in_the_shops_own_time",

@@ -14,6 +14,7 @@ import type {
   ConsoleAiRequest,
   ConsoleAiShop,
   ConsoleAiShopStatus,
+  ConsoleShopAi,
 } from "./console-api"
 import {
   formatConsoleDate,
@@ -38,6 +39,7 @@ export const AI_STATUSES = [
   "active",
   "ending",
   "ended",
+  "included",
   "own_key",
   "none",
 ] as const satisfies readonly ConsoleAiShopStatus[]
@@ -47,6 +49,7 @@ export const AI_STATUS_KEYS: Record<ConsoleAiShopStatus, MessageKey> = {
   active: "console.ai.status.active",
   ending: "console.ai.status.ending",
   ended: "console.ai.status.ended",
+  included: "console.ai.status.included",
   own_key: "console.ai.status.ownKey",
   none: "console.ai.status.none",
 }
@@ -56,6 +59,7 @@ export const AI_STATUS_TONES: Record<ConsoleAiShopStatus, StatusTone> = {
   active: "success",
   ending: "warning",
   ended: "destructive",
+  included: "success",
   own_key: "muted",
   none: "muted",
 }
@@ -441,12 +445,18 @@ export function aiAllowanceState(
 
 /** Every question the shop can use right now on Kawave AI. */
 export function aiQuestionsLeft(
-  allowances: readonly ConsoleAiAllowance[],
+  { allowances, included }: Pick<ConsoleShopAi, "allowances" | "included">,
   now: number
 ): number {
+  // Included ones have no row until the month's first question.
+  const inPlan = included ? Math.max(0, included.questions - included.used) : 0
   return allowances
-    .filter((allowance) => aiAllowanceState(allowance, now) === "running")
-    .reduce((sum, item) => sum + item.questions - item.used, 0)
+    .filter(
+      (allowance) =>
+        allowance.source !== "included" &&
+        aiAllowanceState(allowance, now) === "running"
+    )
+    .reduce((sum, item) => sum + item.questions - item.used, inPlan)
 }
 
 /** The payments a reversal already corrected. */

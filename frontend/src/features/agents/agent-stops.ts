@@ -22,7 +22,7 @@ export type AgentStop = {
 }
 
 /** What the owner's AI settings add to the words, once they are read. */
-export type AgentStopFacts = Pick<AiPage, "plan" | "key">
+export type AgentStopFacts = Pick<AiPage, "included" | "plan" | "key">
 
 /** The buttons under a stop; the first two open Settings › AI. */
 export type AgentStopAction = "settings" | "own-key" | "again"
@@ -134,7 +134,13 @@ export function stopPart(
           t("agents.stop.noneLeft.staff")
         )
       if (stop.code === "ai_limit_reached") {
-        const count = facts?.plan?.questions
+        // The number that belongs to the date the server gave.
+        const included = facts?.included
+        const count = !included
+          ? facts?.plan?.questions
+          : included.resets_at === stop.resetsAt
+            ? included.questions
+            : undefined
         return part(
           "waiting",
           t("agents.stop.noneLeft.title"),

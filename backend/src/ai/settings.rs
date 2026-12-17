@@ -22,6 +22,18 @@ pub(crate) struct Available {
     providers: Vec<&'static str>,
 }
 
+/// The questions in the shop's own plan this month.
+#[derive(Debug, Serialize)]
+pub(crate) struct Included {
+    plan_name: String,
+    questions: i32,
+    used: i64,
+    /// When new ones start; null when the plan after a trial has none.
+    resets_at: Option<DateTime<Utc>>,
+    /// The end of these: of the month, or of a trial with none after it.
+    ends_at: DateTime<Utc>,
+}
+
 /// Gifts and extra questions together.
 #[derive(Debug, Default, Serialize)]
 pub(crate) struct Extra {
@@ -73,6 +85,7 @@ pub(crate) struct Page {
     person_limit: Option<i32>,
     month_limit: Option<i32>,
     available: Available,
+    included: Option<Included>,
     plan: Option<PlanNow>,
     extra: Extra,
     left: i64,
@@ -95,7 +108,7 @@ pub(crate) async fn page(pool: &PgPool, config: &AiConfig) -> Result<Page, AppEr
     };
     let saved = ledger::read_settings(&mut tx, &business_id).await?;
     let payer = Payer::stored(&saved.payer);
-    let all = ledger::allowances(&mut tx, &business_id).await?;
+    let all = ledger::allowances(&mut tx, &business_id, now).await?;
     let terms = plans::terms(&mut tx, &business_id).await?;
     let (paused, how_to_pay): (bool, String) =
         sqlx::query_as("SELECT paused, how_to_pay FROM kawave_control.ai_service")
@@ -103,11 +116,26 @@ pub(crate) async fn page(pool: &PgPool, config: &AiConfig) -> Result<Page, AppEr
             .await?;
     let extras: Vec<_> = all
         .iter()
-        .filter(|one| !one.is_plan() && one.runs_at(now) && one.left() > 0)
+        .filter(|one| !one.is_plan() && !one.is_included() && one.runs_at(now) && one.left() > 0)
         .collect();
     let extra = Extra {
         left: extras.iter().map(|one| one.left()).sum(),
         ends_at: extras.iter().map(|one| one.ends_at).min(),
+    };
+    let included = match all.iter().find(|one| one.is_included()) {
+        None => None,
+        Some(month) => ledger::plan_with_questions(&mut tx, &business_id)
+            .await?
+            .map(|plan| Included {
+                ends_at: match month.renews_at {
+                    Some(at) => at,
+                    None => plan.trial_ends_at.unwrap_or(month.ends_at),
+                },
+                plan_name: plan.name,
+                questions: month.questions,
+                used: month.used,
+                resets_at: month.renews_at,
+            }),
     };
     let period = ledger::period(&mut tx, payer, &all, now).await?;
     let providers = config.own_key_providers();
@@ -158,7 +186,8 @@ pub(crate) async fn page(pool: &PgPool, config: &AiConfig) -> Result<Page, AppEr
         how_to_pay,
         key,
         usage: usage(&mut tx, &business_id, payer, period).await?,
-        plans: plans::offers(&mut tx).await?,
+        plans: plans::offers(&mut tx, included.is_some()).await?,
+        included,
     })
 }
 
@@ -175,6 +204,7 @@ fn no_ai(month: Period) -> Page {
             own_key: false,
             providers: Vec::new(),
         },
+        included: None,
         plan: None,
         extra: Extra::default(),
         left: 0,

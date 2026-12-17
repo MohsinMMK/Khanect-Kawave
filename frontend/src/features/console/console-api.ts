@@ -163,6 +163,8 @@ export type ConsolePlanFeature = (typeof CONSOLE_PLAN_FEATURES)[number]
 export type ConsolePlan = ConsolePlanLimits & {
   plan_id: string
   name: string
+  /** Kawave AI questions a shop gets each month; 0 is none, never no limit. */
+  ai_questions_per_month: number
   features: ConsolePlanFeature[]
   /** New shops start on it; a shop whose trial ends falls back to it. */
   is_default: boolean
@@ -173,6 +175,7 @@ export type ConsolePlan = ConsolePlanLimits & {
 
 export type ConsolePlanWrite = ConsolePlanLimits & {
   name: string
+  ai_questions_per_month: number
   features: ConsolePlanFeature[]
   is_default: boolean
 }
@@ -450,6 +453,8 @@ export type ConsoleAiShopStatus =
   | "ended"
   | "own_key"
   | "waiting"
+  /** On the questions in its shop plan, with no AI plan paid for. */
+  | "included"
   | "none"
 
 /** A shop that uses, used or asked for AI. `ends_at` is the last paid term's. */
@@ -500,7 +505,7 @@ export type ConsoleAiView = {
 /** Questions a shop may ask between two moments; `ends_at` is the first one after. */
 export type ConsoleAiAllowance = {
   id: string
-  source: "plan" | "extra" | "gift"
+  source: "plan" | "extra" | "gift" | "included"
   plan_name: string | null
   questions: number
   used: number
@@ -543,6 +548,8 @@ export type ConsoleShopAi = {
   payer: ConsoleAiPayer
   /** The shop's own, which its plan months follow; absent on an older server. */
   time_zone?: string
+  /** The questions in the shop's plan and how many were used this month. */
+  included?: { plan_name: string; questions: number; used: number } | null
   allowances: ConsoleAiAllowance[]
   payments: ConsoleAiPayment[]
   request: ConsoleAiRequest | null

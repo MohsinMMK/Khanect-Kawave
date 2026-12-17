@@ -13,6 +13,7 @@ use crate::AppState;
 use crate::auth::console::mail::{plain, queue_tx};
 use crate::auth::console::shop_actions::owner_emails_tx;
 use crate::auth::lifecycle::MailCtx;
+use crate::domain::plan_limits::ai_questions_by_shop;
 use crate::error::AppError;
 
 /// Older events are not told any more.
@@ -163,8 +164,21 @@ async fn ending(control: &sqlx::PgPool) -> Result<Vec<Due>, AppError> {
     .fetch_all(control)
     .await?;
     let known = known(control, &["ends_14", "ends_3", "ended"]).await?;
+    // A shop whose own plan includes questions loses no answers when an AI
+    // plan paid for earlier ends, and is offered no new one.
+    let included: std::collections::HashSet<String> = if rows.is_empty() {
+        Default::default()
+    } else {
+        let mut conn = control.acquire().await?;
+        ai_questions_by_shop(&mut conn)
+            .await?
+            .into_iter()
+            .map(|(business_id, ..)| business_id)
+            .collect()
+    };
     Ok(rows
         .into_iter()
+        .filter(|(business_id, ..)| !included.contains(business_id))
         .filter_map(|(business_id, allowance_id, ends_at, now)| {
             let notices: &[&'static str] = match ends_at - now {
                 left if left <= Duration::zero() => &["ended"],
@@ -193,36 +207,74 @@ async fn ending(control: &sqlx::PgPool) -> Result<Vec<Due>, AppError> {
 struct UsedRow {
     business_id: String,
     allowance_id: String,
+    included: bool,
     questions: i32,
     ends_at: DateTime<Utc>,
     answered: i64,
     more_after: bool,
 }
 
-/// Running plan months of shops on Kawave AI with 80% or more answered.
+/// Running months, of a paid AI plan or of the questions in the shop's own
+/// plan, of shops on Kawave AI with 80% or more answered.
 async fn used(control: &sqlx::PgPool) -> Result<Vec<Due>, AppError> {
     let rows: Vec<UsedRow> = sqlx::query_as(
         "SELECT * FROM (
-             SELECT a.business_id, a.allowance_id, a.questions, a.ends_at,
+             SELECT a.business_id, a.allowance_id, a.source = 'included' AS included,
+                    a.questions, COALESCE(last.ends_at, a.ends_at) AS ends_at,
                     (SELECT count(*) FROM kawave_control.ai_usage u
                       WHERE u.allowance_id = a.allowance_id AND u.status = 'answered') AS answered,
-                    EXISTS (SELECT 1 FROM kawave_control.ai_allowances later
+                    (a.source = 'included' AND last.ends_at IS NULL)
+                    OR EXISTS (SELECT 1 FROM kawave_control.ai_allowances later
                              WHERE later.business_id = a.business_id AND later.source = 'plan'
                                AND later.cancelled_at IS NULL AND later.ends_at > a.ends_at)
                         AS more_after
              FROM kawave_control.ai_allowances a
              JOIN kawave_control.ai_settings s
                ON s.business_id = a.business_id AND s.payer = 'kawave'
-             WHERE a.source = 'plan' AND a.cancelled_at IS NULL
-               AND a.starts_at <= clock_timestamp() AND a.ends_at > clock_timestamp()) month
-         WHERE answered * 100 >= questions::bigint * 80",
+             -- A trial that ends this month, with no questions in the plan
+             -- after it.
+             LEFT JOIN LATERAL (
+                 SELECT b.trial_ends_at AS ends_at FROM kawave_control.business_plans b
+                  WHERE a.source = 'included' AND b.business_id = a.business_id
+                    AND b.trial_ends_at > clock_timestamp() AND b.trial_ends_at <= a.ends_at
+                    AND NOT EXISTS (SELECT 1 FROM kawave_control.console_plans p
+                                     WHERE p.is_default AND p.ai_questions_per_month > 0)
+             ) last ON true
+             WHERE a.source IN ('plan', 'included') AND a.cancelled_at IS NULL
+               AND a.starts_at <= clock_timestamp() AND a.ends_at > clock_timestamp()
+               -- An AI plan beside the included ones goes on answering, and
+               -- tells of its own end.
+               AND NOT (a.source = 'included' AND EXISTS (
+                     SELECT 1 FROM kawave_control.ai_allowances paid
+                      WHERE paid.business_id = a.business_id AND paid.source = 'plan'
+                        AND paid.cancelled_at IS NULL AND paid.starts_at <= clock_timestamp()
+                        AND paid.ends_at > clock_timestamp()))) month
+         WHERE included OR answered * 100 >= questions::bigint * 80",
     )
     .fetch_all(control)
     .await?;
+    // The plan in force says how many are included, not the number kept with
+    // the last question taken.
+    let included: std::collections::HashMap<String, i32> = if rows.iter().any(|row| row.included) {
+        let mut conn = control.acquire().await?;
+        ai_questions_by_shop(&mut conn)
+            .await?
+            .into_iter()
+            .map(|(business_id, _, questions)| (business_id, questions))
+            .collect()
+    } else {
+        Default::default()
+    };
     let known = known(control, &["used_80", "used_100"]).await?;
     Ok(rows
         .into_iter()
-        .filter_map(|row| {
+        .filter_map(|mut row| {
+            if row.included {
+                row.questions = *included.get(&row.business_id)?;
+                if row.answered * 100 < i64::from(row.questions) * 80 {
+                    return None;
+                }
+            }
             let all = row.answered >= i64::from(row.questions);
             let kinds: &[&'static str] = if all {
                 &["used_100", "used_80"]
@@ -231,7 +283,15 @@ async fn used(control: &sqlx::PgPool) -> Result<Vec<Due>, AppError> {
             };
             let notices: Vec<_> = kinds
                 .iter()
-                .map(|kind| (*kind, format!("{kind}:{}", row.allowance_id)))
+                .map(|kind| {
+                    // A plan with another number is told about anew.
+                    let key = if row.included {
+                        format!("{kind}:{}:{}", row.allowance_id, row.questions)
+                    } else {
+                        format!("{kind}:{}", row.allowance_id)
+                    };
+                    (*kind, key)
+                })
                 .collect();
             (!known.contains(&notices[0].1)).then_some(Due {
                 business_id: row.business_id,

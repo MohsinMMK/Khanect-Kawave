@@ -2769,7 +2769,7 @@ async fn plans_set_limits_that_shops_meet_when_adding() {
     let starter_default = serde_json::json!({
         "name": "Starter", "max_members": 3, "max_owners": 1, "max_accountants": null,
         "max_cashiers": null, "max_locations": 1, "max_products": null,
-        "max_document_emails_per_day": null, "features": ["document_email"],
+        "max_document_emails_per_day": null, "ai_questions_per_month": 0, "features": ["document_email"],
         "is_default": true, "expected_version": starter_version,
         "reason": "Shipped default", "idempotency_key": "plan-default-1",
     });
@@ -2860,7 +2860,7 @@ async fn plans_set_limits_that_shops_meet_when_adding() {
         serde_json::json!({
             "name": name, "max_members": 5, "max_owners": 2, "max_accountants": null,
             "max_cashiers": null, "max_locations": 2, "max_products": null,
-            "max_document_emails_per_day": 50, "features": ["document_email"],
+            "max_document_emails_per_day": 50, "ai_questions_per_month": 0, "features": ["document_email"],
             "is_default": false, "expected_version": null,
             "reason": "Bigger shops", "idempotency_key": key,
         })

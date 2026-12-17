@@ -285,8 +285,20 @@ describe("Console AI questions", () => {
       )
     ).toEqual(["running", "used", "later", "ended", "cancelled"])
     expect(
-      aiQuestionsLeft([allowance(), used, later, ended, cancelled], now)
+      aiQuestionsLeft(
+        { allowances: [allowance(), used, later, ended, cancelled] },
+        now
+      )
     ).toBe(640)
+    // The plan's own count, whether or not its month has a row yet.
+    const included = { plan_name: "Starter", questions: 100, used: 30 }
+    expect(aiQuestionsLeft({ allowances: [], included }, now)).toBe(70)
+    expect(
+      aiQuestionsLeft(
+        { allowances: [allowance({ source: "included" })], included },
+        now
+      )
+    ).toBe(70)
   })
 
   it("finds the payments a reversal corrected", () => {

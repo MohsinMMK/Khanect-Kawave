@@ -136,8 +136,8 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (126 files, latest `0137_agents_job_defaults_notifications.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0026_ai.sql`).
-- **Next free business number: 0138.** Next free control number: 0026.
+- `backend/migrations/` holds business migrations (126 files, latest `0137_agents_job_defaults_notifications.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0027_plan_ai_questions.sql`).
+- **Next free business number: 0138.** Next free control number: 0028.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - A change that adds a business or control migration also adds a saved shop at the production release, so the [upgrade tests](development.md#upgrade-tests) prove the new migration on a shop with records. An edited applied migration fails those tests.
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
@@ -229,5 +229,6 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | Control 0022 | No country default (O17): drops the `'Asia/Qatar'` default on `console_operators.time_zone`; every insert names the zone (the `khanect-console` command uses UTC, an invitation the inviter's zone). No row changes |
 | Control 0023 | The job an invitation gives, beside its role; empty means the role's own job |
 | Control 0026 | AI answers ([contract](specs/ai.md)): `ai_service`, `ai_plans`, `ai_settings`, `ai_requests`, `ai_payments` (append-only, corrected by a reversal), `ai_allowances`, `ai_usage` (one row per question asked, no text), `ai_keys` (sealed, one per shop) and `ai_notices`. No business migration |
+| Control 0027 | AI questions in the shop plans: `console_plans.ai_questions_per_month` (0 for every plan) and the `included` source of `ai_allowances`, one row a shop and month |
 
 0018 departs from the [CON-7 contract](specs/platform.md#data-model), which planned no control migration for that phase: it adds one column to the email outbox for the per-shop staff notice share (EMAIL-1) and adds no table.

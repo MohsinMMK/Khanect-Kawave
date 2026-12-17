@@ -18,6 +18,7 @@ use tokio::sync::OwnedSemaphorePermit;
 
 use super::{AiConfig, Payer, Provider, Refusal, SecretKey, StopCode, keys};
 use crate::auth::console::overview::TOTALS_ZONE;
+use crate::domain::plan_limits::{self, PlanInForce};
 use crate::error::AppError;
 
 const HELD_PER_PERSON: i64 = 2;
@@ -114,7 +115,7 @@ pub(crate) async fn lock_settings(
 
 /// A number of questions with a start and an end, and how many are used:
 /// answered or being answered now.
-#[derive(Debug, Clone, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub(crate) struct Allowance {
     pub(crate) allowance_id: String,
     pub(crate) business_id: String,
@@ -125,11 +126,19 @@ pub(crate) struct Allowance {
     pub(crate) payment_id: Option<String>,
     pub(crate) cancelled_at: Option<DateTime<Utc>>,
     pub(crate) used: i64,
+    /// When the shop's plan gives new questions; only for the month of
+    /// included ones.
+    #[sqlx(default)]
+    pub(crate) renews_at: Option<DateTime<Utc>>,
 }
 
 impl Allowance {
     pub(crate) fn is_plan(&self) -> bool {
         self.source == "plan"
+    }
+
+    pub(crate) fn is_included(&self) -> bool {
+        self.source == "included"
     }
 
     pub(crate) fn runs_at(&self, now: DateTime<Utc>) -> bool {
@@ -140,12 +149,14 @@ impl Allowance {
         (i64::from(self.questions) - self.used).max(0)
     }
 
-    /// Plan first, then gifts, then extra questions; the soonest end first.
+    /// Questions in the shop's plan first, then a paid AI plan, then gifts,
+    /// then extra questions; the soonest end first.
     fn order(&self) -> (u8, DateTime<Utc>, &str) {
         let source = match self.source.as_str() {
-            "plan" => 0,
-            "gift" => 1,
-            _ => 2,
+            "included" => 0,
+            "plan" => 1,
+            "gift" => 2,
+            _ => 3,
         };
         (source, self.ends_at, &self.allowance_id)
     }
@@ -169,18 +180,115 @@ macro_rules! allowance_select {
     };
 }
 
-/// Every allowance of one shop, past ones too, for the owner's page.
+/// The shop's plan now, when it includes AI questions.
+pub(crate) async fn plan_with_questions(
+    conn: &mut PgConnection,
+    business_id: &str,
+) -> Result<Option<PlanInForce>, AppError> {
+    if !super::sells_to(business_id) {
+        return Ok(None);
+    }
+    Ok(plan_limits::plan_in_force(conn, business_id)
+        .await?
+        .filter(|plan| plan.ai_questions_per_month > 0))
+}
+
+/// This month's questions in the shop's plan (`docs/specs/ai.md`, Questions
+/// in the shop's plan), or `None` when its plan has none. The plan in force
+/// gives the number; the stored row only counts what is used, and has no id
+/// until the first question is taken. The connection is the shop's.
+async fn included(
+    conn: &mut PgConnection,
+    business_id: &str,
+    now: DateTime<Utc>,
+) -> Result<Option<Allowance>, AppError> {
+    let Some(plan) = plan_with_questions(conn, business_id).await? else {
+        return Ok(None);
+    };
+    let month = calendar_month(conn, now).await?;
+    // The row of this month has its middle in it, also after the shop moved
+    // to another time zone: a move never gives a second month.
+    let row: Option<Allowance> = sqlx::query_as(concat!(
+        allowance_select!("true"),
+        " WHERE a.business_id = $1 AND a.source = 'included' AND a.ends_at > $2
+            AND a.starts_at + (a.ends_at - a.starts_at) / 2 >= $2
+            AND a.starts_at + (a.ends_at - a.starts_at) / 2 < $3
+          ORDER BY a.starts_at LIMIT 1"
+    ))
+    .bind(business_id)
+    .bind(month.starts_at)
+    .bind(month.ends_at)
+    .fetch_optional(&mut *conn)
+    .await?;
+    // A trial that ends this month leaves the shop on the default plan.
+    let trial_ends = plan
+        .trial_ends_at
+        .is_some_and(|ends| !plan.trial_ended && ends <= month.ends_at);
+    let renews = !trial_ends || plan_limits::default_ai_questions(conn).await? > 0;
+    Ok(Some(Allowance {
+        allowance_id: row
+            .as_ref()
+            .map_or_else(String::new, |row| row.allowance_id.clone()),
+        business_id: business_id.to_owned(),
+        source: "included".to_owned(),
+        questions: plan.ai_questions_per_month,
+        starts_at: month.starts_at,
+        ends_at: month.ends_at,
+        payment_id: None,
+        cancelled_at: None,
+        used: row.map_or(0, |row| row.used),
+        renews_at: renews.then_some(month.ends_at),
+    }))
+}
+
+/// The stored row of this month's included questions, made or brought up to
+/// the plan's number. The caller holds the shop's settings row, so the first
+/// two questions of a month never make two.
+async fn store_included(conn: &mut PgConnection, month: &Allowance) -> Result<String, AppError> {
+    if !month.allowance_id.is_empty() {
+        sqlx::query(
+            "UPDATE kawave_control.ai_allowances SET questions = $2
+             WHERE allowance_id = $1 AND questions <> $2",
+        )
+        .bind(&month.allowance_id)
+        .bind(month.questions)
+        .execute(conn)
+        .await?;
+        return Ok(month.allowance_id.clone());
+    }
+    let id = crate::ids::new_id();
+    sqlx::query(
+        "INSERT INTO kawave_control.ai_allowances
+             (allowance_id, business_id, source, questions, starts_at, ends_at)
+         VALUES ($1, $2, 'included', $3, $4, $5)",
+    )
+    .bind(&id)
+    .bind(&month.business_id)
+    .bind(month.questions)
+    .bind(month.starts_at)
+    .bind(month.ends_at)
+    .execute(conn)
+    .await?;
+    Ok(id)
+}
+
+/// Every allowance of one shop, past ones too, for the owner's page, with
+/// this month's included questions. Past months of those are left out.
 pub(crate) async fn allowances(
     conn: &mut PgConnection,
     business_id: &str,
+    now: DateTime<Utc>,
 ) -> Result<Vec<Allowance>, AppError> {
-    Ok(sqlx::query_as(concat!(
+    let mut all: Vec<Allowance> = sqlx::query_as(concat!(
         allowance_select!("true"),
-        " WHERE a.business_id = $1 ORDER BY a.starts_at, a.allowance_id"
+        " WHERE a.business_id = $1 AND a.source <> 'included'
+          ORDER BY a.starts_at, a.allowance_id"
     ))
     .bind(business_id)
-    .fetch_all(conn)
-    .await?)
+    .fetch_all(&mut *conn)
+    .await?;
+    all.extend(included(conn, business_id, now).await?);
+    Ok(all)
 }
 
 /// The allowances a question can still take from, now or later: not
@@ -190,29 +298,35 @@ async fn live_allowances(
     business_id: &str,
     now: DateTime<Utc>,
 ) -> Result<Vec<Allowance>, AppError> {
-    Ok(sqlx::query_as(concat!(
+    let mut all: Vec<Allowance> = sqlx::query_as(concat!(
         allowance_select!("true"),
-        " WHERE a.business_id = $1 AND a.cancelled_at IS NULL AND a.ends_at > $2
+        " WHERE a.business_id = $1 AND a.source <> 'included' AND a.cancelled_at IS NULL
+            AND a.ends_at > $2
           ORDER BY a.starts_at, a.allowance_id"
     ))
     .bind(business_id)
     .bind(now)
-    .fetch_all(conn)
-    .await?)
+    .fetch_all(&mut *conn)
+    .await?;
+    all.extend(included(conn, business_id, now).await?);
+    Ok(all)
 }
 
-/// Whether the shop was ever given questions, reversed ones too.
+/// Whether the shop ever paid for or was given questions, reversed ones too.
+/// Those its plan included are not an AI plan that can end.
 async fn ever_had(conn: &mut PgConnection, business_id: &str) -> Result<bool, AppError> {
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM kawave_control.ai_allowances WHERE business_id = $1)",
+        "SELECT EXISTS (SELECT 1 FROM kawave_control.ai_allowances
+                         WHERE business_id = $1 AND source <> 'included')",
     )
     .bind(business_id)
     .fetch_one(conn)
     .await?)
 }
 
-/// Every shop's allowances, for the Console's list. Use is counted for those
-/// that run at `now`; the others read 0.
+/// Every shop's allowances as stored, for the Console's list: a month of
+/// included questions has the number it had when one was last taken. Use is
+/// counted for those that run at `now`; the others read 0.
 pub(crate) async fn every_allowance(
     conn: &mut PgConnection,
     now: DateTime<Utc>,
@@ -228,9 +342,9 @@ pub(crate) async fn every_allowance(
 
 /// What a shop on Kawave AI may do with its next question.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Next {
+pub(crate) enum Next<'a> {
     /// Take from this allowance.
-    Use(String),
+    Use(&'a Allowance),
     /// Nothing runs now.
     NoneRuns {
         next_start: Option<DateTime<Utc>>,
@@ -244,10 +358,11 @@ fn next_start(all: &[Allowance], now: DateTime<Utc>) -> Option<DateTime<Utc>> {
     all.iter()
         .filter(|one| one.cancelled_at.is_none() && one.starts_at > now)
         .map(|one| one.starts_at)
+        .chain(all.iter().filter_map(|one| one.renews_at))
         .min()
 }
 
-pub(crate) fn next_question(all: &[Allowance], now: DateTime<Utc>) -> Next {
+pub(crate) fn next_question(all: &[Allowance], now: DateTime<Utc>) -> Next<'_> {
     let mut running: Vec<&Allowance> = all.iter().filter(|one| one.runs_at(now)).collect();
     if running.is_empty() {
         return Next::NoneRuns {
@@ -256,7 +371,7 @@ pub(crate) fn next_question(all: &[Allowance], now: DateTime<Utc>) -> Next {
     }
     running.sort_by(|a, b| a.order().cmp(&b.order()));
     match running.iter().find(|one| one.left() > 0) {
-        Some(one) => Next::Use(one.allowance_id.clone()),
+        Some(one) => Next::Use(one),
         None => Next::UsedUp {
             next_start: next_start(all, now),
         },
@@ -431,12 +546,12 @@ pub(crate) async fn take(
     .unwrap_or_default();
 
     let payer = resolve_payer(&settings, asker.user_id);
-    let (access, allowance_id, key_id) = match payer {
+    let (access, allowance, key_id) = match payer {
         Payer::Off => return Err(refuse(Refusal::Off)),
         Payer::Kawave => {
-            let (access, allowance_id) =
+            let (access, allowance) =
                 ready_on_kawave(conn, config, &business_id, &settings, asker).await?;
-            (access, Some(allowance_id), None)
+            (access, Some(allowance), None)
         }
         Payer::OwnKey => {
             let (access, key_id) =
@@ -476,6 +591,10 @@ pub(crate) async fn take(
         .clone()
         .try_acquire_owned()
         .map_err(|_| refuse(Refusal::Busy))?;
+    let allowance_id = match &allowance {
+        Some(month) if month.is_included() => Some(store_included(conn, month).await?),
+        other => other.as_ref().map(|one| one.allowance_id.clone()),
+    };
     if payer == Payer::Kawave {
         // From here on every shop's questions wait for this one, until the
         // caller's transaction ends.
@@ -556,7 +675,7 @@ async fn ready_on_kawave(
     business_id: &str,
     settings: &SavedSettings,
     asker: Asker<'_>,
-) -> Result<(Access, String), AppError> {
+) -> Result<(Access, Allowance), AppError> {
     let refuse = |refusal: Refusal| refusal.error(asker.is_owner, json!({}));
     let Some((provider, key)) = config.kawave().filter(|_| super::sells_to(business_id)) else {
         return Err(refuse(Refusal::Paused));
@@ -567,8 +686,8 @@ async fn ready_on_kawave(
     let now = db_now(conn).await?;
     let all = live_allowances(conn, business_id, now).await?;
     let resets = |at: Option<DateTime<Utc>>| json!({ "resets_at": at });
-    let allowance_id = match next_question(&all, now) {
-        Next::Use(id) => id,
+    let allowance = match next_question(&all, now) {
+        Next::Use(one) => one.clone(),
         Next::NoneRuns { next_start: None } if !ever_had(conn, business_id).await? => {
             return Err(refuse(Refusal::NoPlan));
         }
@@ -598,7 +717,7 @@ async fn ready_on_kawave(
             model: config.model_name(provider).to_string(),
             key: key.clone(),
         },
-        allowance_id,
+        allowance,
     ))
 }
 
@@ -851,24 +970,30 @@ mod tests {
             payment_id: None,
             cancelled_at: None,
             used,
+            renews_at: None,
         }
     }
 
     #[test]
-    fn plan_soonest_first_then_gift_then_extra() {
+    fn included_first_then_plan_then_gift_then_extra() {
         let mut all = vec![
+            allowance("included", "included", (1, 31), 5, 0),
             allowance("extra", "extra", (1, 12), 5, 0),
             allowance("gift", "gift", (1, 11), 5, 0),
             allowance("plan-late", "plan", (1, 20), 5, 0),
             allowance("plan-soon", "plan", (1, 15), 5, 0),
         ];
         let mut order = Vec::new();
-        while let Next::Use(id) = next_question(&all, day(10)) {
+        while let Next::Use(next) = next_question(&all, day(10)) {
+            let id = next.allowance_id.clone();
             let one = all.iter_mut().find(|one| one.allowance_id == id).unwrap();
             one.used = i64::from(one.questions);
             order.push(id);
         }
-        assert_eq!(order, ["plan-soon", "plan-late", "gift", "extra"]);
+        assert_eq!(
+            order,
+            ["included", "plan-soon", "plan-late", "gift", "extra"]
+        );
         assert_eq!(
             next_question(&all, day(10)),
             Next::UsedUp { next_start: None }
@@ -904,6 +1029,27 @@ mod tests {
         assert_eq!(
             next_question(&[reversed], now),
             Next::NoneRuns { next_start: None }
+        );
+    }
+
+    #[test]
+    fn included_questions_say_when_new_ones_start() {
+        let now = day(10);
+        let mut month = allowance("", "included", (1, 31), 5, 5);
+        month.renews_at = Some(day(31));
+        let all = [month.clone()];
+        assert_eq!(
+            next_question(&all, now),
+            Next::UsedUp {
+                next_start: Some(day(31))
+            }
+        );
+        assert_eq!(low(&all, now).unwrap().resets_at, Some(day(31)));
+        // A trial ends first, and the plan after it has none.
+        month.renews_at = None;
+        assert_eq!(
+            next_question(&[month], now),
+            Next::UsedUp { next_start: None }
         );
     }
 

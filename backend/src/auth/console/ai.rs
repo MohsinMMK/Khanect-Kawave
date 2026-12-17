@@ -21,6 +21,7 @@ use crate::auth::console::overview::TOTALS_ZONE;
 use crate::auth::console::session::ConsoleSession;
 use crate::auth::console::shop_actions::{Begun, begin, begin_on, lock_shop_tx};
 use crate::db::require_pool;
+use crate::domain::plan_limits::ai_questions_by_shop;
 use crate::error::AppError;
 use crate::ids::new_id;
 
@@ -114,6 +115,8 @@ enum ShopStatus {
     Ending,
     Ended,
     OwnKey,
+    /// Answers from the questions in its own shop plan.
+    Included,
     Waiting,
     None,
 }
@@ -182,10 +185,19 @@ pub struct PaymentRow {
 }
 
 #[derive(Debug, Serialize)]
+pub struct IncludedUse {
+    plan_name: String,
+    questions: i32,
+    used: i64,
+}
+
+#[derive(Debug, Serialize)]
 pub struct ShopAi {
     payer: Payer,
     /// Plan months follow it. `None` when the shop's records are gone.
     time_zone: Option<String>,
+    /// The questions in its shop plan; `None` when it has none.
+    included: Option<IncludedUse>,
     allowances: Vec<AllowanceRow>,
     payments: Vec<PaymentRow>,
     request: Option<RequestRow>,
@@ -243,11 +255,20 @@ async fn shop_names(conn: &mut PgConnection) -> Result<BTreeMap<String, String>,
     Ok(rows.into_iter().collect())
 }
 
+/// Included questions used in the month that runs now.
+fn included_used(all: &[Allowance], now: DateTime<Utc>) -> i64 {
+    all.iter()
+        .filter(|one| one.is_included() && one.runs_at(now))
+        .map(|one| one.used)
+        .sum()
+}
+
 fn shop_row(
     business_id: &str,
     shop_name: String,
     payer: Payer,
     waiting: bool,
+    included: Option<&(String, i32)>,
     all: &[Allowance],
     terms: &[Term],
     now: DateTime<Utc>,
@@ -258,10 +279,27 @@ fn shop_row(
         (Payer::OwnKey, _) => ShopStatus::OwnKey,
         (_, Some(PlanState::Active)) => ShopStatus::Active,
         (_, Some(PlanState::Ending)) => ShopStatus::Ending,
+        (Payer::Kawave, _) if included.is_some() && !waiting => ShopStatus::Included,
         _ if waiting => ShopStatus::Waiting,
         (_, Some(PlanState::Ended)) => ShopStatus::Ended,
         (_, None) => ShopStatus::None,
     };
+    if status == ShopStatus::Included
+        && let Some((name, questions)) = included
+    {
+        return ShopAiRow {
+            business_id: business_id.to_string(),
+            shop_name,
+            payer,
+            plan_name: Some(name.clone()),
+            months: None,
+            starts_at: None,
+            ends_at: None,
+            left: Some((i64::from(*questions) - included_used(all, now)).max(0)),
+            questions: Some(*questions),
+            status,
+        };
+    }
     ShopAiRow {
         business_id: business_id.to_string(),
         shop_name,
@@ -316,6 +354,11 @@ pub async fn overview(state: &AppState) -> Result<AiOverview, AppError> {
     let allowances = by_shop(ledger::every_allowance(&mut tx, now).await?, |one| {
         &one.business_id
     });
+    let included: BTreeMap<String, (String, i32)> = ai_questions_by_shop(&mut tx)
+        .await?
+        .into_iter()
+        .map(|(id, name, questions)| (id, (name, questions)))
+        .collect();
     let terms = by_shop(plans::every_term(&mut tx).await?, |one| &one.business_id);
     let requests: Vec<RequestRow> = plans::every_open_request(&mut tx)
         .await?
@@ -348,6 +391,7 @@ pub async fn overview(state: &AppState) -> Result<AiOverview, AppError> {
                 name_of(id),
                 Payer::stored(payers.get(id).map_or("off", String::as_str)),
                 requests.iter().any(|one| one.business_id == id),
+                included.get(id),
                 allowances.get(id).map_or(&[][..], Vec::as_slice),
                 terms.get(id).map_or(&[][..], Vec::as_slice),
                 now,
@@ -416,7 +460,7 @@ pub async fn shop(state: &AppState, raw_business_id: &str) -> Result<ShopAi, App
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::not_found("Shop not found."))?;
-    let allowances = sqlx::query_as(
+    let mut allowances: Vec<AllowanceRow> = sqlx::query_as(
         "SELECT a.allowance_id AS id, a.source, p.plan_name, a.questions,
                 (SELECT count(*) FROM kawave_control.ai_usage u
                   WHERE u.allowance_id = a.allowance_id
@@ -444,7 +488,29 @@ pub async fn shop(state: &AppState, raw_business_id: &str) -> Result<ShopAi, App
     .fetch_all(&mut *tx)
     .await?;
     let settings = ledger::read_settings(&mut tx, &business_id).await?;
+    let now = ledger::db_now(&mut tx).await?;
+    let mut used = 0;
+    let plan = ledger::plan_with_questions(&mut tx, &business_id).await?;
+    if plan.is_none() {
+        // The plan that included this month's is gone, and they with it.
+        allowances.retain(|one| one.source != "included" || one.ends_at <= now);
+    }
+    for month in allowances
+        .iter_mut()
+        .filter(|one| one.source == "included" && one.starts_at <= now && now < one.ends_at)
+    {
+        used += month.used;
+        // The stored number waits for the next question; the plan's counts.
+        if let Some(plan) = &plan {
+            month.questions = plan.ai_questions_per_month;
+        }
+    }
     Ok(ShopAi {
+        included: plan.map(|plan| IncludedUse {
+            questions: plan.ai_questions_per_month,
+            plan_name: plan.name,
+            used,
+        }),
         payer: Payer::stored(&settings.payer),
         time_zone: time_zone(&mut tx, &schema).await?,
         allowances,

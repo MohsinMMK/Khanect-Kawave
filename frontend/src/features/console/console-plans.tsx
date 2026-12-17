@@ -1,6 +1,7 @@
 import {
   Layers01Icon,
   PencilEdit02Icon,
+  SparklesIcon,
   Store01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -63,6 +64,7 @@ import { ConsoleActionSheet, type ConsoleActionWords } from "./console-action"
 
 const PLAN_NAME_MAX_CHARS = 60
 const LIMIT_MAX = 100_000
+const AI_QUESTIONS_MAX = 100_000
 
 /** The smallest value each limit takes; zero turns it off entirely. */
 const LIMIT_MIN = {
@@ -142,6 +144,23 @@ function planColumns(words: ConsoleWords): DatabaseColumn<ConsolePlan>[] {
         ),
       }
     }),
+    {
+      id: "ai_questions",
+      type: "number",
+      label: t("console.plans.aiQuestions"),
+      icon: SparklesIcon,
+      width: 190,
+      numeric: true,
+      sortable: true,
+      value: (plan) => plan.ai_questions_per_month,
+      preview: (plan) =>
+        formatConsoleNumber(plan.ai_questions_per_month, language),
+      cell: (plan) => (
+        <DatabaseReadCell numeric>
+          {formatConsoleNumber(plan.ai_questions_per_month, language)}
+        </DatabaseReadCell>
+      ),
+    },
     {
       id: "shops",
       type: "number",
@@ -283,6 +302,7 @@ function limitText(
 type PlanForm = {
   name: string
   limits: Record<ConsoleLimit, string>
+  aiQuestions: string
   features: ConsolePlanFeature[]
   is_default: boolean
 }
@@ -296,6 +316,7 @@ function formFor(plan: ConsolePlan | null): PlanForm {
         return [limit, value === null ? "" : String(value)]
       })
     ) as Record<ConsoleLimit, string>,
+    aiQuestions: String(plan?.ai_questions_per_month ?? 0),
     features: plan?.features ?? [...CONSOLE_PLAN_FEATURES],
     is_default: plan?.is_default ?? false,
   }
@@ -313,9 +334,18 @@ function parsedLimit(
   return value >= LIMIT_MIN[limit] && value <= LIMIT_MAX ? value : undefined
 }
 
+/** The AI questions typed, or null: empty is not a number here. */
+function parsedAiQuestions(raw: string): number | null {
+  const text = raw.trim()
+  if (!/^\d+$/.test(text)) return null
+  const value = Number(text)
+  return value <= AI_QUESTIONS_MAX ? value : null
+}
+
 function writeFor(form: PlanForm): ConsolePlanWrite {
   const write = {
     name: form.name.trim(),
+    ai_questions_per_month: parsedAiQuestions(form.aiQuestions) ?? 0,
     features: form.features,
     is_default: form.is_default,
   } as ConsolePlanWrite
@@ -337,7 +367,7 @@ function PlanDialog({
   editing: Editing | null
   onClose: () => void
 }) {
-  const { t } = useConsoleWords()
+  const { t, language } = useConsoleWords()
   const refresh = useRefreshPlans()
   const id = useId().replace(/[^\w-]/g, "")
   const plan = editing?.kind === "edit" ? editing.plan : null
@@ -348,6 +378,7 @@ function PlanDialog({
   const [limitErrors, setLimitErrors] = useState<
     Partial<Record<ConsoleLimit, string>>
   >({})
+  const [aiError, setAiError] = useState<string | null>(null)
   // Another plan, or a new one, starts from its own values.
   let current = form
   if (shownKey !== key) {
@@ -356,6 +387,7 @@ function PlanDialog({
     setShownKey(key)
     setNameError(null)
     setLimitErrors({})
+    setAiError(null)
   }
   const update = (patch: Partial<PlanForm>) =>
     setForm((value) => ({ ...value, ...patch }))
@@ -396,7 +428,18 @@ function PlanDialog({
           min: LIMIT_MIN[limit],
         })
     setLimitErrors(problems)
-    return nameProblem === null && Object.keys(problems).length === 0
+    const aiProblem =
+      parsedAiQuestions(current.aiQuestions) === null
+        ? t("console.plans.aiQuestionsInvalid", {
+            max: formatConsoleNumber(AI_QUESTIONS_MAX, language),
+          })
+        : null
+    setAiError(aiProblem)
+    return (
+      nameProblem === null &&
+      aiProblem === null &&
+      Object.keys(problems).length === 0
+    )
   }
 
   async function run(action: ConsoleTableAction) {
@@ -481,6 +524,25 @@ function PlanDialog({
                 </Field>
               )
             })}
+            <Field data-invalid={aiError ? true : undefined}>
+              <FieldLabel htmlFor={`${id}-ai`}>
+                {t("console.plans.aiQuestions")}
+              </FieldLabel>
+              <Input
+                id={`${id}-ai`}
+                inputMode="numeric"
+                autoComplete="off"
+                value={current.aiQuestions}
+                readOnly={locked}
+                aria-invalid={aiError ? true : undefined}
+                aria-describedby={aiError ? `${id}-ai-error` : undefined}
+                onChange={(event) => {
+                  update({ aiQuestions: event.target.value })
+                  setAiError(null)
+                }}
+              />
+              <FieldError id={`${id}-ai-error`}>{aiError}</FieldError>
+            </Field>
           </FieldGroup>
           {CONSOLE_PLAN_FEATURES.map((feature) => (
             <Field key={feature} orientation="horizontal">

@@ -28,6 +28,16 @@ export type AiPlan = {
   next_starts_at: string | null
 }
 
+/** The AI questions in the shop's own Kawave plan, this month. */
+export type AiIncluded = {
+  plan_name: string
+  questions: number
+  used: number
+  /** When new ones start; null when a trial ends with none after it. */
+  resets_at: string | null
+  ends_at: string
+}
+
 export type AiRequest = {
   id: string
   /** What the owner writes with the payment, such as `AI-1042`. */
@@ -71,6 +81,9 @@ export type AiPage = {
   /** Most questions the shop asks in a month with its own key. */
   month_limit: number | null
   available: { kawave: boolean; own_key: boolean; providers: AiProvider[] }
+  /** Null when the shop's plan has none, or on an older server. */
+  included?: AiIncluded | null
+  /** A separate AI plan the shop pays for. */
   plan: AiPlan | null
   /** Extra questions and gifts together; `ends_at` is the soonest end. */
   extra: { left: number; ends_at: string | null }
