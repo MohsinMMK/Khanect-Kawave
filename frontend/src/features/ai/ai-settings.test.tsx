@@ -253,6 +253,37 @@ describe("Settings, AI", () => {
     expect(await dialog()).toBeInTheDocument()
   })
 
+  it("shows Off once it is chosen while a renewal is open", async () => {
+    const ended = {
+      ...KAWAVE,
+      plan: { ...PLAN, state: "ended" as const },
+      left: 0,
+      request: REQUEST,
+    }
+    const { user } = renderAi(ended)
+    expect(await choice(/^Kawave AI/)).toBeChecked()
+    await user.click(await choice(/^Off/))
+    next = () => {
+      page = { ...page, payer: "off", version: 4 }
+      return { body: page }
+    }
+    const box = within(await dialog())
+    await user.type(box.getByLabelText("Password"), PASSWORD)
+    await user.click(box.getByRole("button", { name: "Continue" }))
+    await waitFor(async () => expect(await choice(/^Off/)).toBeChecked())
+    expect(screen.getByText("AI-1042")).toBeInTheDocument()
+  })
+
+  it("lets Off be chosen while a first payment is open", async () => {
+    const { user } = renderAi({ request: REQUEST })
+    expect(await choice(/^Kawave AI/)).toBeChecked()
+    await user.click(await choice(/^Off/))
+    expect(await choice(/^Off/)).toBeChecked()
+    await user.click(await choice(/^Kawave AI/))
+    expect(await choice(/^Kawave AI/)).toBeChecked()
+    expect(changes()).toEqual([])
+  })
+
   it("shows a running plan, who used it, and saves a limit at once", async () => {
     const { user } = renderAi(KAWAVE)
     expect(

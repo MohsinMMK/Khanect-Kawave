@@ -74,6 +74,8 @@ function AiGroups({ page }: { page: AiPage }) {
   const [dialog, setDialog] = useState<OpenDialog | null>(null)
   /** Looking at Kawave AI's plans while something else still pays. */
   const [looking, setLooking] = useState(false)
+  /** The last choice made here while a payment is open: Kawave AI, or not. */
+  const [wanted, setWanted] = useState<boolean | null>(null)
   const [picking, setPicking] = useState(false)
   const [requestKeys] = useState(() => messageKeys("ai-request"))
 
@@ -96,6 +98,7 @@ function AiGroups({ page }: { page: AiPage }) {
     onSuccess: (next) => {
       requestKeys.sent()
       store(next)
+      setWanted(true)
       setPicking(false)
       setDialog(null)
     },
@@ -138,13 +141,18 @@ function AiGroups({ page }: { page: AiPage }) {
       ? dialog.payer
       : dialog?.kind === "key"
         ? "own_key"
-        : // Waiting for a payment, with nothing yet that could be switched on.
+        : // Waiting for a first payment, with nothing yet to switch on. An owner
+          // who chose Off sees Off.
           looking ||
-            (page.payer === "off" && page.request && !canUseKawave(page))
+            (page.payer === "off" &&
+              page.request &&
+              !canUseKawave(page) &&
+              (wanted ?? page.plan === null))
           ? "kawave"
           : page.payer
 
   function choose(next: string) {
+    setWanted(next === "kawave")
     if (next === page.payer) return setLooking(false)
     if (next === "kawave") {
       // Without a plan there is nothing to switch to yet: show the plans.
@@ -324,6 +332,7 @@ function AiGroups({ page }: { page: AiPage }) {
           onDone={(next) => {
             store(next)
             setDialog(null)
+            setWanted(false)
             toast.success(t("settings.ai.key.removed"))
           }}
           onFailed={refresh}

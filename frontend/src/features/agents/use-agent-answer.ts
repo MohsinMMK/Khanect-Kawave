@@ -108,6 +108,9 @@ export function useAgentAnswer(
     questionId: string
     error: unknown
   } | null>(null)
+  // The question is being answered after all, asked again here or in another
+  // tab: a new failure has its own reason.
+  if (refused && refused.questionId === writing) setRefused(null)
 
   useEffect(() => {
     if (!chatId || !writing) return
@@ -189,6 +192,7 @@ export function useAgentAnswer(
       if (refusal && refusal.code !== "ai_answer_pending")
         setRefused({ questionId, error })
       else {
+        setRefused(null)
         readAgain()
         if (!refusal) toast.error(t("agents.answer.againFailed"))
       }

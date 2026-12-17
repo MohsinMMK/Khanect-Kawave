@@ -510,6 +510,29 @@ describe("an answer as it is written", () => {
     expect(server.posts).toHaveLength(2)
   })
 
+  it("drops an old refusal once the question is taken again", async () => {
+    const user = userEvent.setup()
+    failed("ai_service_down")
+    server.refusal = new ApiRequestError("No", 409, "ai_plan_ended", {
+      details: { owner: true },
+    })
+    renderChat()
+    const messages = within(await log())
+    await user.click(await messages.findByRole("button", { name: "Try again" }))
+    await messages.findByText("Your AI plan has ended")
+    // Asked again in another tab meanwhile, which then fails for its own reason.
+    server.refusal = new ApiRequestError("No", 409, "ai_answer_pending")
+    server.answer = WRITING
+    await user.click(messages.getByRole("button", { name: "Try again" }))
+    const again = await wire(1)
+    failed("ai_too_slow")
+    await again.send("failed", { code: "ai_too_slow" })
+    expect(
+      await messages.findByText("The answer took too long")
+    ).toBeInTheDocument()
+    expect(messages.queryByText("Your AI plan has ended")).toBeNull()
+  })
+
   it("takes the owner from a stop to the AI settings", async () => {
     const user = userEvent.setup()
     failed("ai_key_refused")
