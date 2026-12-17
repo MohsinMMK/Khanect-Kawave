@@ -83,7 +83,7 @@ All in `kawave_control`, so a shop's export never holds a key.
 - A look-up is offered only when the agent's `can_read` holds its area **and** the person asking passes the gate of the screen it mirrors. A look-up the person may not use is not mentioned to the AI; if it asks for one anyway it is told "not available". Kitchen and Housekeeping have none.
 - Each runs in its own `READ ONLY` transaction with a 5 second limit and returns at most 20 rows with the full count and total (`sales_by_day`: one row a day). An answer uses at most 4 rounds and 8 look-ups, and a shop's answers use at most two database reads at once.
 - `who_owes` by name looks for the whole display name, then the legal name, then the contact person, then part of a name. The answer says which one matched (`matched_by`) and how many names were found (`names_found`); a known party with nothing open is 0, an unknown name is "not found".
-- The app suggests only questions one of these look-ups answers and whose area the agent may read (`agent-suggestions.ts`).
+- The app suggests only questions one of these look-ups answers, whose area the agent may read and whose figures the person's job may see (`agent-suggestions.ts`).
 - Agents read. No look-up, route or instruction lets an answer change a record, post or send.
 
 ## What leaves the server

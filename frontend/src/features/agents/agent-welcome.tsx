@@ -5,7 +5,9 @@ import { useQuery } from "@tanstack/react-query"
 
 import { Button } from "@/components/ui/button"
 import { SectionTitle } from "@/components/workspace-heading"
+import { useAuth } from "@/lib/auth"
 import { useLanguage, useT } from "@/lib/i18n/i18n"
+import { jobOf } from "@/lib/jobs"
 import { formatShopDay, shopDay, shopToday } from "@/lib/shop-time"
 
 import { AgentChatProvider } from "./agent-chat-provider"
@@ -37,6 +39,8 @@ export function AgentWelcome({
   const t = useT()
   const greeting = useAgentGreeting()
   const panel = use(AgentChatProvider)
+  const { user } = useAuth()
+  const job = user ? jobOf(user) : null
   return (
     <div className="flex flex-1 flex-col gap-6">
       <div className="my-auto flex flex-col items-center gap-6 py-6 text-center">
@@ -50,7 +54,7 @@ export function AgentWelcome({
         <AgentSuggestionList
           tone="secondary"
           label={t("agents.welcome.suggestions")}
-          suggestions={questionsFor(agent, 3).map(({ text, icon }) => ({
+          suggestions={questionsFor(agent, job, 3).map(({ text, icon }) => ({
             id: text,
             text: t(text),
             icon,

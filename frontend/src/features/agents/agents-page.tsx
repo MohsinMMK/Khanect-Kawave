@@ -375,7 +375,9 @@ function AskAgent({
           moveDraft(drafts, agentId, chatId)
       },
     })
-  const owner = useAuth().user?.role === "owner"
+  const { user } = useAuth()
+  const job = user ? jobOf(user) : null
+  const owner = user?.role === "owner"
   const refused =
     outgoing?.state === "failed" ? stopOfError(outgoing.error, owner) : null
   const stops = useAgentStops([refused])
@@ -451,7 +453,7 @@ function AskAgent({
           aria-label={t("agents.examples")}
           className="flex flex-wrap justify-center gap-2 max-sm:flex-col max-sm:items-stretch"
         >
-          {questionsFor(agent, 4).map((example) => (
+          {questionsFor(agent, job, 4).map((example) => (
             <li key={example.text}>
               <Button
                 type="button"

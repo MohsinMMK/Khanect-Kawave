@@ -127,7 +127,7 @@ export function useAgentComposerTriggers({
   triggers.push({
     character: "/",
     items: [
-      ...questionsFor(agent).map(({ text, icon }): ComposerItemValue => ({
+      ...questionsFor(agent, job).map(({ text, icon }): ComposerItemValue => ({
         id: text,
         label: t(text),
         type: "text",

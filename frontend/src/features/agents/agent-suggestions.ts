@@ -1,4 +1,5 @@
 import type { MessageKey } from "@/lib/i18n/i18n"
+import type { Job } from "@/lib/types"
 
 import type { AgentPartIcon } from "./agent-message-parts"
 import type { AgentArea } from "./agents-access"
@@ -22,9 +23,22 @@ const QUESTIONS: readonly SuggestedQuestion[] = [
   { text: "agents.example.overdueReminders", icon: "email", area: "money" },
 ]
 
-/** The first questions that fit what the agent reads. */
+/** The jobs whose own screens show these figures (`Lookup::roles`). */
+const JOBS: Record<AgentArea, readonly Job[]> = {
+  sales: ["owner", "manager", "accountant", "cashier", "waiter"],
+  money: ["owner", "manager", "accountant", "cashier", "waiter"],
+  stock: ["owner", "manager", "accountant"],
+  purchases: ["owner", "manager", "accountant"],
+  team: [],
+}
+
+/** The first questions that fit what the agent and the person may read. */
 export const questionsFor = (
   agent: { can_read: readonly AgentArea[] },
+  job: Job | null,
   limit = QUESTIONS.length
 ): readonly SuggestedQuestion[] =>
-  QUESTIONS.filter(({ area }) => agent.can_read.includes(area)).slice(0, limit)
+  QUESTIONS.filter(
+    ({ area }) =>
+      agent.can_read.includes(area) && job !== null && JOBS[area].includes(job)
+  ).slice(0, limit)
