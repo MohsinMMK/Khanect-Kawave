@@ -10,7 +10,6 @@ import {
   optionalSearchPage,
   optionalSearchText,
   searchList,
-  searchListValue,
 } from "@/lib/route-search"
 import type { RegisterSort, RegisterSortKey } from "@/lib/types"
 
@@ -31,11 +30,6 @@ const INVOICE_URL_VIEWS = [
 ] as const
 type InvoiceUrlView = (typeof INVOICE_URL_VIEWS)[number]
 export type InvoiceView = "table" | InvoiceUrlView
-
-/** Views that list returns or drafts; every other view lists invoices. */
-export function viewListsInvoices(view: InvoiceView): boolean {
-  return view !== "drafts" && view !== "returns"
-}
 
 /**
  * Server payment filter (`payment_state` on `/api/documents/page`), chosen in
@@ -127,34 +121,6 @@ export function invoicePaymentFilters(
   search: Pick<InvoicesSearch, "payment">
 ): InvoicePaymentFilter[] {
   return searchList(search.payment, INVOICE_PAYMENT_FILTERS)
-}
-
-/** Canonical URL value for chosen payment states; undefined for all. */
-export function paymentSearchValue(
-  states: readonly InvoicePaymentFilter[]
-): string | undefined {
-  return searchListValue(states, INVOICE_PAYMENT_FILTERS)
-}
-
-export function invoiceSort(search: Pick<InvoicesSearch, "sort">) {
-  return search.sort ?? DEFAULT_INVOICE_SORT
-}
-
-/**
- * A clicked column heading: the sorted column flips its direction, another
- * column starts the way the Display menu does (newest date first, else A–Z
- * and smallest first).
- */
-export function nextInvoiceSort(
-  current: RegisterSort,
-  key: RegisterSortKey
-): RegisterSort {
-  const cut = current.lastIndexOf("_")
-  const currentKey = current.slice(0, cut)
-  const direction = current.slice(cut + 1)
-  if (currentKey === key)
-    return `${key}_${direction === "asc" ? "desc" : "asc"}`
-  return `${key}_${key === "date" ? "desc" : "asc"}`
 }
 
 export type NewInvoiceSearch = {

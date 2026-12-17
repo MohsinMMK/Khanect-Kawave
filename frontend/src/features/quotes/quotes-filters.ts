@@ -47,19 +47,6 @@ const QUOTE_STAGES: readonly {
   { value: "cancelled", label: "Cancelled", server: "cancelled" },
 ]
 
-/** Follow-up views of sent quotes; they are not lifecycle states. */
-const FOLLOW_UP_STAGES: readonly QuoteStage[] = [
-  "waiting",
-  "expiring",
-  "declined",
-  "expired",
-]
-
-/** Board columns in order: one per lifecycle state. */
-export const QUOTE_BOARD_STAGES = QUOTE_STAGES.filter(
-  (stage) => !FOLLOW_UP_STAGES.includes(stage.value)
-)
-
 /** Stage choices for the page header's Filter; "all" is the cleared state. */
 export const STAGE_OPTIONS: readonly { value: QuoteStage; label: string }[] =
   QUOTE_STAGES.map(({ value, label }) => ({ value, label }))

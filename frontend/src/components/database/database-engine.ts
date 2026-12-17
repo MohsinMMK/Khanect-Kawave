@@ -3,7 +3,6 @@ import {
   viewRules,
   viewSorts,
   type DatabaseColumn,
-  type DatabaseGroup,
   type DatabaseOption,
   type DatabaseRule,
   type DatabaseSort,
@@ -12,7 +11,6 @@ import {
 } from "./database-model"
 import {
   DATABASE_TYPES,
-  isChecked,
   optionFor,
   ruleToday,
   ruleValueComplete,
@@ -84,13 +82,6 @@ export function ruleColumns<R>(
   return columns.filter((column) => Boolean(column.type) && !column.noRules)
 }
 
-/** The columns a sort key can name: those marked `sortable`. */
-export function sortColumns<R>(
-  columns: readonly DatabaseColumn<R>[]
-): DatabaseColumn<R>[] {
-  return columns.filter((column) => column.sortable)
-}
-
 /** A column lookup by id, built once per call instead of a find per rule. */
 function columnsById<R>(
   columns: readonly DatabaseColumn<R>[]
@@ -132,16 +123,6 @@ export function activeRules<R>(
   return rules.filter((rule) => activeIn(rule, byId) !== null)
 }
 
-/** Whether one row passes one rule; an inactive rule passes every row. */
-export function rowPassesRule<R>(
-  row: R,
-  rule: DatabaseRule,
-  columns: readonly DatabaseColumn<R>[],
-  today: string
-): boolean {
-  return compileRules([rule], columns, today)(row)
-}
-
 /**
  * The view's rules as one test of a row, worked out once: each rule's
  * column, operator and type found up front, so a row costs only the
@@ -170,20 +151,6 @@ export function compileRules<R>(
   return (row) =>
     all.every((test) => test(row)) &&
     (any.length === 0 || any.some((test) => test(row)))
-}
-
-/**
- * Whether a row passes the rules: every rule without `or`, and at least
- * one of the `or` rules when the view has any that filter. For many rows,
- * `compileRules` once instead.
- */
-export function rowPassesRules<R>(
-  row: R,
-  rules: readonly DatabaseRule[],
-  columns: readonly DatabaseColumn<R>[],
-  today: string
-): boolean {
-  return compileRules(rules, columns, today)(row)
 }
 
 /** The rows that pass the rules, in their order. */
@@ -398,44 +365,4 @@ export function ruleChoices<R>(
   return [...seen]
     .sort((a, b) => a.localeCompare(b))
     .map((value) => ({ value, label: value }))
-}
-
-/**
- * A grouping from a select, status or checkbox column, for a page that
- * groups by a typed column without writing its own `DatabaseGroup`.
- * Undefined for other types or a select without options.
- */
-export function columnGroup<R>(
-  column: DatabaseColumn<R>
-): DatabaseGroup<R> | undefined {
-  const type = columnType(column)
-  if (type === "checkbox") {
-    return {
-      id: column.id,
-      label: column.label,
-      icon: column.icon,
-      options: [
-        { value: "yes", label: "Checked" },
-        { value: "", label: "Unchecked" },
-      ],
-      of: (row) => (isChecked(column.value(row)) ? "yes" : ""),
-      locked: "The board follows the checkbox.",
-    }
-  }
-  if ((type !== "select" && type !== "status") || !column.options?.length)
-    return undefined
-  const options = column.options
-  return {
-    id: column.id,
-    label: column.label,
-    icon: column.icon,
-    options: [
-      ...options,
-      { value: "", label: `No ${column.label.toLowerCase()}` },
-    ],
-    of: (row) => {
-      return optionFor(valueText(column.value(row)), options)?.value ?? ""
-    },
-    locked: `The board follows ${column.label.toLowerCase()}.`,
-  }
 }

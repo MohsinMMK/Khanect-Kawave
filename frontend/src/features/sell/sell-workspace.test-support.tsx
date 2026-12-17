@@ -429,14 +429,6 @@ export async function removePaymentIfApplied(user: User, name: string) {
   if (remove) await user.click(remove)
 }
 
-/**
- * The sale's page frame on the Sell page, by its title: "New sale",
- * "Checkout", "Sale complete" or "Held sales".
- */
-export function salePage(name: string | RegExp) {
-  return screen.getByRole("region", { name })
-}
-
 export function findSalePage(name: string | RegExp) {
   return screen.findByRole("region", { name })
 }

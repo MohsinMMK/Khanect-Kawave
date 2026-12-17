@@ -510,24 +510,6 @@ export function createSalesWork(body: {
   return apiRequest<SalesWorkItem>("POST", "/api/sales-work", { body })
 }
 
-export function updateSalesWork(
-  id: string,
-  body: {
-    expected_version: number
-    kind: SalesWorkItem["kind"]
-    party_id: string | null
-    memo?: string
-    warranty_policy_id?: string | null
-    /** Missing keeps the saved offer field; null clears it. */
-    valid_until?: string | null
-    terms?: string | null
-    customer_reference?: string | null
-    lines: SalesWorkLineWrite[]
-  }
-) {
-  return apiRequest<SalesWorkItem>("PUT", `/api/sales-work/${id}`, { body })
-}
-
 export function issueSalesQuotation(id: string, expectedVersion: number) {
   return apiRequest<SalesWorkItem>("POST", `/api/sales-work/${id}/issue`, {
     body: { expected_version: expectedVersion },

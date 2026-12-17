@@ -1,10 +1,8 @@
 import { DatabaseStatusChip } from "@/components/database/database-cells"
 import type { StatusTone } from "@/lib/status-tones"
 import {
-  documentStatusPresentation,
   paymentStatusPresentation,
   quoteStatusPresentation,
-  type DocumentState,
   type QuoteRevisionState,
   type StatusBadgeVariant,
   type StatusPresentation,
@@ -45,14 +43,6 @@ function PresentationDot({
       label={presentation.label}
     />
   )
-}
-
-/**
- * Posting state of a sales document as registers and record sheets show
- * it: a dot and its word (Draft, Saved, Cancelled), never a chip.
- */
-export function DocumentStatusDot({ state }: { state: DocumentState }) {
-  return <PresentationDot presentation={documentStatusPresentation(state)} />
 }
 
 /**

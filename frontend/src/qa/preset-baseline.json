@@ -2649,44 +2649,7 @@
         "rounded-full"
       ]
     },
-    "pagination.tsx": {
-      "Pagination": ["flex", "justify-center", "mx-auto", "w-full"],
-      "PaginationContent": [
-        "flex",
-        "flex-row",
-        "gap-1",
-        "items-center",
-        "pagination-content"
-      ],
-      "PaginationItem": ["pagination-item"],
-      "PaginationLink": [
-        "aria-current",
-        "data-active",
-        "data-slot",
-        "pagination-link"
-      ],
-      "PaginationPrevious": [
-        "max-sm:aspect-square",
-        "max-sm:hidden",
-        "max-sm:p-0",
-        "sm:-ms-1"
-      ],
-      "PaginationNext": [
-        "max-sm:aspect-square",
-        "max-sm:hidden",
-        "max-sm:p-0",
-        "sm:-me-1"
-      ],
-      "PaginationEllipsis": [
-        "flex",
-        "justify-center",
-        "min-w-7",
-        "pagination-ellipsis",
-        "size-5",
-        "sm:size-4",
-        "sr-only"
-      ]
-    },
+
     "popover.tsx": {
       "PopoverTrigger": ["popover-trigger"],
       "PopoverPopup": [

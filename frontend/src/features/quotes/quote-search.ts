@@ -99,10 +99,6 @@ export function quoteView(search: QuotesSearch): QuoteView {
   return search.view ?? "table"
 }
 
-export function quoteSort(search: Pick<QuotesSearch, "sort">): SalesWorkSort {
-  return search.sort ?? DEFAULT_QUOTE_SORT
-}
-
 export type NewQuoteSearch = {
   /** Omitted for the default quotation. */
   type?: Exclude<SalesWorkKind, "quotation">

@@ -439,7 +439,6 @@ describe("text scale", () => {
       "components/kloq/ui/input.tsx",
       "components/kloq/ui/textarea.tsx",
       "components/kloq/ui/input-group.tsx",
-      "components/kloq/ui/number-field.tsx",
       "components/kloq/calendar/event-panel.tsx",
       "components/kloq/calendar/move-to-input.tsx",
       "components/kloq/calendar/quick-add-input.tsx",

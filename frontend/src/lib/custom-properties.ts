@@ -51,15 +51,6 @@ export const CUSTOM_PROPERTY_TYPES = [
 
 export type CustomPropertyType = (typeof CUSTOM_PROPERTY_TYPES)[number]
 
-/**
- * Types whose values Kawave works out from linked records on every read:
- * nobody types into them, and no view filters or sorts by them yet.
- */
-export const COMPUTED_TYPES: readonly CustomPropertyType[] = [
-  "lookup",
-  "rollup",
-]
-
 /** Whether a property's values are worked out from linked records. */
 export function isComputedType(type?: string): boolean {
   return type === "lookup" || type === "rollup"

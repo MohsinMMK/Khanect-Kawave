@@ -135,11 +135,6 @@ export function packCards(cards: readonly DashboardCard[]): DashboardCard[] {
   })
 }
 
-/** How many grid rows the packed cards fill. */
-export function gridRows(cards: readonly DashboardCard[]) {
-  return cards.reduce((rows, card) => Math.max(rows, card.y + card.h), 0)
-}
-
 let counter = 0
 /** A new id, unique within this page and short enough to save. */
 export function newId(prefix: string) {

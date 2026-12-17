@@ -174,10 +174,6 @@ export function correctionChanged(
   )
 }
 
-export function registerPartyName(row: DocumentSummary) {
-  return row.party_name ?? "Walk-in customer"
-}
-
 export function usePanelDocument(documentId: string) {
   return useQuery({
     queryKey: keys.document(documentId),

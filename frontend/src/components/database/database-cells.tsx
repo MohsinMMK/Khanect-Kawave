@@ -509,34 +509,6 @@ export function DatabaseDateCell({
 }
 
 /**
- * A linked record's cell (a relation): the record's name as a button that
- * opens it. Without `onOpen` the name only shows.
- */
-export function DatabaseLinkCell({
-  label,
-  children,
-  onOpen,
-  wrapped = false,
-}: {
-  /** What pressing it does, for screen readers, such as "Open Apple". */
-  label: string
-  children: ReactNode
-  onOpen?: () => void
-  wrapped?: boolean
-}) {
-  if (!onOpen) {
-    return <DatabaseReadCell wrapped={wrapped}>{children}</DatabaseReadCell>
-  }
-  return (
-    <DatabaseCellButton wrapped={wrapped} aria-label={label} onClick={onOpen}>
-      <span className="truncate underline decoration-border underline-offset-4">
-        {children}
-      </span>
-    </DatabaseCellButton>
-  )
-}
-
-/**
  * A figure cell: quantities, prices, rates. Two ways to edit:
  * - `onChange`, live: every keystroke goes to the parent, as a draft
  *   document's line does (the parent validates and totals as you type).
