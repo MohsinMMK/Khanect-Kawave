@@ -526,7 +526,8 @@ describe("Recording an AI payment", () => {
       reference: "TR-9",
       received_on: expect.stringMatching(/^\d{4}-\d\d-\d\d$/),
       request_id: "rq-1",
-      start: "now",
+      // The server starts it now when nothing runs.
+      start: "after_current",
       reason: "Seen in the bank",
       idempotency_key: expect.any(String),
     })
@@ -582,6 +583,54 @@ describe("Recording an AI payment", () => {
       }
     }
   )
+
+  it("puts a payment after a plan that began since the sheet's clock ticked", async () => {
+    vi.useFakeTimers({
+      now: new Date("2026-12-20T09:00:00Z"),
+      toFake: ["Date"],
+    })
+    try {
+      const user = userEvent.setup()
+      mockApi({
+        "GET /api/console/auth/me": () => json({ operator: OPERATOR }),
+        "GET /api/console/ai": () => json(view()),
+        "GET /api/console/shops/b-3/ai": () =>
+          json(
+            shopAi({
+              payer: "kawave",
+              allowances: [
+                {
+                  id: "al-1",
+                  source: "plan",
+                  plan_name: "Standard",
+                  questions: 1000,
+                  used: 0,
+                  starts_at: "2026-12-20T09:00:20Z",
+                  ends_at: "2027-01-20T09:00:20Z",
+                  payment_id: "pay-1",
+                  cancelled_at: null,
+                },
+              ],
+            })
+          ),
+      })
+      renderAt(<ShopAi businessId="b-3" shopName="New Corner" />)
+      const record = await screen.findByRole("button", {
+        name: "Record payment",
+      })
+      // Forty seconds on, with no tick of the clock between.
+      vi.setSystemTime(new Date("2026-12-20T09:00:40Z"))
+      await user.click(record)
+      const sheet = await screen.findByRole("dialog", {
+        name: "Record payment",
+      })
+      expect(await within(sheet).findByLabelText("Starts")).toHaveTextContent(
+        "After the days already paid for"
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 
   it("prices another length by the plan, still closes the request, and keeps the form on a refusal", async () => {
     const user = userEvent.setup()

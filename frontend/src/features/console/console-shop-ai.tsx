@@ -251,6 +251,7 @@ function ShopAiView({
             shop={shop}
             payment={reversing}
             ai={ai}
+            loadedAt={loadedAt}
             timeZone={shopZone}
             onClose={() => setReversing(null)}
           />

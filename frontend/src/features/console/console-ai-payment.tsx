@@ -292,10 +292,16 @@ export function AiPaymentSheet({
 
   // A plan's months and days follow the shop's clock, not the operator's.
   const shopZone = current?.ai.time_zone ?? timeZone
-  const paidUntil = current ? aiPaidUntil(current.ai.allowances, now) : null
+  // Never behind the record just read.
+  const termsNow = Math.max(now, detail.dataUpdatedAt)
+  const paidUntil = current
+    ? aiPaidUntil(current.ai.allowances, termsNow)
+    : null
   // A pack and a first term have nothing to wait for.
   const mayWait = filled?.plan?.kind === "plan" && paidUntil !== null
-  const start = mayWait ? form.start : filled?.plan ? "now" : form.start
+  // The server starts it now when nothing runs. Decided there, as this clock
+  // can be behind a term that has just begun.
+  const start = form.start
 
   const amount = filled ? aiTypedAmount(filled.amount, filled.currency) : null
   const write: ConsoleAiPaymentWrite | null =
@@ -469,7 +475,7 @@ export function AiPaymentSheet({
                     months: filled.months,
                     start,
                     allowances: current.ai.allowances,
-                    now,
+                    now: termsNow,
                     timeZone: shopZone,
                   })
                 ),
@@ -739,19 +745,22 @@ export function AiReverseDialog({
   shop,
   payment,
   ai,
+  loadedAt,
   timeZone,
   onClose,
 }: {
   shop: AiActionShop
   payment: ConsoleAiPayment | null
   ai: ConsoleShopAi
+  /** When `ai` was read. */
+  loadedAt: number
   /** The shop's own, which its plan months follow. */
   timeZone: string
   onClose: () => void
 }) {
   const { t, language } = useConsoleWords()
   const refresh = useRefreshAi()
-  const now = useNow()
+  const now = useNow(loadedAt)
   const moves = payment
     ? aiReversalMoves(ai.allowances, payment.id, now)
     : false
