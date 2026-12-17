@@ -36,7 +36,7 @@ Only these seven POST routes accept the date keys:
 Checked in `validate_date` after the cursor lock wait:
 
 - Date in the future (shop zone) -> 400 `transaction_date_future`.
-- Past date requires role `owner` or `accountant` (otherwise 403 `forbidden`), in addition to the route's existing permission.
+- Past date requires the person's effective `backdate` permission (owner and accountant by default; otherwise 403 `forbidden`), in addition to the route's existing permission.
 - Past date on an ineligible operation -> 400 `transaction_date_unsupported`.
 - Past date needs `backdate_reason` with non-whitespace text and at most 500 Unicode scalar values (Rust `.chars().count()`, JS `[...reason].length`, whitespace counted, not trimmed). Otherwise 400 `transaction_date_reason_invalid`.
 - A reason with a today/omitted date -> 400 `transaction_date_reason_invalid`.

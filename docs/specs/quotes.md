@@ -112,7 +112,7 @@ Staff session, Origin and CSRF; responses carry the same private headers.
 `QuoteSendRequest`: `idempotency_key`, `expected_version`, `snapshot_hash`, `recipient_email`, optional `recipient_name`, `expires_at` (link deadline), `selection` (artifact template/paper).
 
 - Current staff authority gates replay before mail configuration is checked. A committed queued receipt stays valid if mail is disabled later.
-- Mail must be configured (`can_send`), otherwise 503 `database_unavailable` (the generic unavailable code).
+- With document delivery off, sending answers `503 delivery_off`. Mail must also be configured (`can_send`), otherwise 503 `database_unavailable` (the generic unavailable code).
 - One transaction: create grant, seal subject/text containing the link with `seal_quote_notification` (AES-256-GCM, see [platform](platform.md#encrypted-quote-notification)), create the required-artifact intent and queued delivery, record the staff request. Rollback leaves no usable grant or partial delivery.
 - Success means queued only, not provider acceptance or receipt.
 - `QuoteDispatchGuard` rechecks staff authority, current pending revision, exact grant/recipient/hash, revocation and live expiry under the work lock before opening the envelope. Obsolete, revoked or expired work is suppressed. Transport, PDF gate, retries and ciphertext purge follow [document delivery](document-delivery.md).

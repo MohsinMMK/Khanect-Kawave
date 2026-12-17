@@ -9,3 +9,6 @@ backend/src/document_delivery/fixtures/
 
 # Images shipped with the app
 frontend/public/catalog-assets/
+
+# Pictures the look tests compare against
+frontend/e2e/looks/pictures/

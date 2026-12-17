@@ -1,6 +1,6 @@
 # Khanect Kawave
 
-Browser-based staff POS, inventory and accounting for independent shops, restaurants and cafés. React/TypeScript frontend, Rust/Axum API, PostgreSQL. Live at <https://kawave.khanect.com> (registration closed). Current release and open work: [status](docs/status.md).
+Browser-based staff POS, inventory and accounting for independent shops, restaurants and cafés. React/TypeScript frontend, Rust/Axum API, PostgreSQL. Live at <https://kawave.khanect.com> (sign-up is open; each new shop waits for approval). Current release and open work: [status](docs/status.md).
 
 **Coding agents and contributors: start with [AGENTS.md](AGENTS.md).** It is the index to every doc and holds the working rules.
 
@@ -11,14 +11,14 @@ Browser-based staff POS, inventory and accounting for independent shops, restaur
 - Purchasing: purchases, purchase orders, receiving, supplier returns, trade-ins.
 - Inventory: stock counts, stock corrections, transfers, batches and expiry.
 - Money and accounting: tills, payments, deposits, card reconciliation, journals, periods, AR/AP, reports.
-- Multi-business accounts with owner, accountant and cashier roles.
+- Multi-business accounts with owner, accountant and cashier roles, and jobs such as manager and waiter.
 
 Not delivered: tax calculation, payment-provider charging, offline mode, hardware or statutory certification.
 
 ## Repository map
 
 ```text
-backend/       Rust API (one crate, 3 binaries), domain logic, business + control-plane migrations, tests
+backend/       Rust API (one crate, 5 binaries), domain logic, business + control-plane migrations, tests
 frontend/      React app, feature tests, Vite+ config
 scripts/       Local verification, CI planning, release packaging, backup/restore rehearsal, sample data
 docs/          Product, architecture, development, API, policies, operations, status, workspaces, specs/
