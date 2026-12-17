@@ -1292,13 +1292,14 @@ fn plain_figures(run: &[Digits]) -> Vec<Range<usize>> {
     let mut found: Vec<Range<usize>> = Vec::new();
     let mut at = 0;
     while at < run.len() {
-        let follows = at == 0 || found.last().is_some_and(|last| last.end == at);
+        let taken = found.last().map_or(0, |last| last.end);
+        let follows = taken == at;
         let part = at..at + longest[at];
         let joins = is_between(&run[at]) || is_comma(&run[at]);
         // "55 12/10/25" is no date behind a 55.
         let starts_well = (run[at].spaced || (follows && joins) || at == 0)
             && (follows || !is_short_date(&run[part.clone()]));
-        if part.is_empty() || !starts_well || splits_number(run, &part, &longest) {
+        if part.is_empty() || !starts_well || splits_number(run, &part, &longest, taken) {
             at += 1;
         } else {
             at = part.end;
@@ -1310,8 +1311,9 @@ fn plain_figures(run: &[Digits]) -> Vec<Range<usize>> {
 
 /// Whether a date or an amount takes the end of a number, or its start:
 /// "55 123 456,120.50", "1,050 123 4567", "65 86 02 25/12/2026" and
-/// "2026 06 11 74 59 08".
-fn splits_number(run: &[Digits], part: &Range<usize>, longest: &[usize]) -> bool {
+/// "2026 06 11 74 59 08". What stands before `taken` belongs to the figure
+/// found last.
+fn splits_number(run: &[Digits], part: &Range<usize>, longest: &[usize], taken: usize) -> bool {
     let loose = |nths: &mut dyn Iterator<Item = usize>| {
         nths.take_while(|nth| longest[*nth] == 0)
             .fold((0, 0), |(groups, len), nth| {
@@ -1319,7 +1321,7 @@ fn splits_number(run: &[Digits], part: &Range<usize>, longest: &[usize]) -> bool
             })
     };
     let before = loose(
-        &mut (0..part.start)
+        &mut (taken..part.start)
             .rev()
             .take_while(|nth| run[nth + 1].sign == ' '),
     );
@@ -1334,8 +1336,13 @@ fn splits_number(run: &[Digits], part: &Range<usize>, longest: &[usize]) -> bool
     if figure.len() >= 3 && figure[1].sign == ' ' && figure[2].sign == ' ' {
         return before.0 > 1 || after.0 > 1;
     }
+    // "Dec 17 2026 14:30".
+    let is_day_and_year = before.0 == 2
+        && is_small(&run[part.start - 2], 31)
+        && is_year(&run[part.start - 1..part.start]);
     // Several groups, as "123456 17/12/2026" is an invoice and its date.
     figure[0].sign == ' '
+        && !is_day_and_year
         && before.0 > 1
         && before.1 < MIN_NUMBER
         && before.1 + figure[0].len == MIN_NUMBER
@@ -1930,6 +1937,11 @@ mod tests {
             (&[], "5380 79 21 / 12/2026", "[[N1]]"),
             (&[], "17 Dec 2026 06 11 74 59 08", "17 Dec [[N1]]"),
             (&[], "123456 17/12/2026", "123456 17/12/2026"),
+            // Also behind another date or time.
+            (&[], "17/12/2026 55 123 456,120.50", "17/12/2026 [[N1]]"),
+            (&[], "14:30 55 12 34 56,120.50", "14:30 [[N1]]"),
+            (&[], "17/12/2026 5512 34 56.50 QAR", "17/12/2026 [[N1]] QAR"),
+            (&[], "17/12/2026 65 86 02 25/12/2026", "17/12/2026 [[N1]]"),
         ]);
     }
 
@@ -1949,6 +1961,13 @@ mod tests {
     #[test]
     fn dates_times_and_money_stay_readable() {
         for typed in [
+            "15/12/2026 24 16/12/2026 31 17/12/2026 28",
+            "2026-12-17 24 1250.50 QAR",
+            "2026-12-17 1006 15.50",
+            "14:30 1500 17/12/2026",
+            "Sales on Dec 17 2026 14:30",
+            "sales on Dec 17 2026 10:00-22:00",
+            "Dec 5 2026 950.50 QAR",
             "17/12/2026",
             "2026-12-17",
             "17 12 2026",

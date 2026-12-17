@@ -104,7 +104,7 @@ Names are replaced before anything is sent and put back in the answer:
   - a name split by a new line, the end of a sentence or a list sign;
   - numbers of up to 7 digits, longer ones split by letters, a new line, a table cell, a comma or a full stop with a space, digits written exactly like a date, time or amount, and numbers in words;
   - email addresses without the @ sign or split by a new line, the part of one in quotes or brackets, web addresses, and any other private detail a person types.
-- Some ordinary words are hidden too: a word that is also a customer's name ("Rose"), an invoice number of 8 digits, or plain figures side by side ("1500-2000"). The answer shows the real words.
+- Some ordinary words are hidden too: a word that is also a customer's name ("Rose"), an invoice number of 8 digits, plain figures side by side ("1500-2000"), or a date written with spaces beside a phone number. The answer shows the real words.
 
 Item names and amounts are sent as they are.
 
