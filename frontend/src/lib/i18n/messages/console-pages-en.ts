@@ -1146,6 +1146,7 @@ export const consolePagesEn = {
   "console.ai.payment.monthsChoose": "Choose how long",
   "console.ai.payment.monthsRequired": "Choose how long it is paid for.",
   "console.ai.payment.amount": "Amount received",
+  "console.ai.payment.amountPaid": "Amount",
   "console.ai.payment.amountInvalid":
     "Enter the {currency} amount received, above zero.",
   "console.ai.payment.method": "Paid by",
@@ -1214,6 +1215,7 @@ export const consolePagesEn = {
   "console.ai.service.howToPayNone": "Not written yet",
   "console.ai.service.howToPayInvalid": "Use up to {max} characters.",
   "console.ai.service.daily": "Questions a day, all shops",
+  "console.ai.service.limit": "Daily limit",
   "console.ai.service.dailyHint": "Counts every shop on Kawave’s key together.",
   "console.ai.service.changeShort": "Change",
   "console.ai.service.change": "Change AI settings",
@@ -1221,10 +1223,10 @@ export const consolePagesEn = {
   "console.ai.service.pause": "Pause Kawave AI",
   "console.ai.service.save": "Save",
   "console.ai.service.saved": "AI settings saved.",
-  "console.ai.key.kawave": "Kawave’s key",
+  "console.ai.key.kawave": "AI key",
   "console.ai.key.kawaveHint":
     "Pays for shops on Kawave AI. It is added only in the app’s setup, never here.",
-  "console.ai.key.seal": "Lock for shops’ keys",
+  "console.ai.key.seal": "Key lock",
   "console.ai.key.sealHint":
     "Keeps shops’ own keys safe. It is added only in the app’s setup, never here.",
   "console.ai.key.set": "Set",

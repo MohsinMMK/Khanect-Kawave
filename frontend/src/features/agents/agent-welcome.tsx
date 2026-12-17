@@ -11,7 +11,7 @@ import { formatShopDay, shopDay, shopToday } from "@/lib/shop-time"
 import { AgentChatProvider } from "./agent-chat-provider"
 import { AgentMark } from "./agent-mark"
 import { AgentSuggestionList } from "./agent-message-parts-view"
-import { WELCOME_QUESTIONS } from "./agent-suggestions"
+import { questionsFor } from "./agent-suggestions"
 import { agentChatListKey, fetchAgentChats, type Agent } from "./agents-api"
 import { CHAT_GROUP_LABELS, groupChatsByDay } from "./agents-model"
 import { useAgentGreeting } from "./use-agent-greeting"
@@ -50,7 +50,7 @@ export function AgentWelcome({
         <AgentSuggestionList
           tone="secondary"
           label={t("agents.welcome.suggestions")}
-          suggestions={WELCOME_QUESTIONS.map(({ text, icon }) => ({
+          suggestions={questionsFor(agent, 3).map(({ text, icon }) => ({
             id: text,
             text: t(text),
             icon,

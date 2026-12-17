@@ -108,17 +108,26 @@ export function ShopAi({
         isRetrying={ai.isFetching}
       />
     )
-  return <ShopAiView businessId={businessId} shopName={shopName} ai={ai.data} />
+  return (
+    <ShopAiView
+      businessId={businessId}
+      shopName={shopName}
+      ai={ai.data}
+      loadedAt={ai.dataUpdatedAt}
+    />
+  )
 }
 
 function ShopAiView({
   businessId,
   shopName,
   ai,
+  loadedAt,
 }: {
   businessId: string
   shopName: string
   ai: ConsoleShopAi
+  loadedAt: number
 }) {
   const words = useConsoleWords()
   const { t, language } = words
@@ -127,7 +136,7 @@ function ShopAiView({
   // What is paid for runs on the shop's clock, as its owner reads it.
   const shopZone = ai.time_zone ?? timeZone
   const canChange = operator?.role === "super_admin"
-  const now = useNow()
+  const now = useNow(loadedAt)
   const [chosen, setChosen] = useState<"payment" | "gift" | null>(null)
   const [reversing, setReversing] = useState<ConsoleAiPayment | null>(null)
   const shop = { business_id: businessId, shop_name: shopName }
@@ -443,7 +452,7 @@ function paymentColumns({
     {
       id: "amount",
       type: "text",
-      label: t("console.ai.payment.amount"),
+      label: t("console.ai.payment.amountPaid"),
       icon: Money03Icon,
       width: 150,
       value: amount,

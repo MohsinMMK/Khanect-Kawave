@@ -203,7 +203,7 @@ export function AiKeyDialog({
                     />
                     <FieldError id={`${id}-key-error`}>{keyRefusal}</FieldError>
                   </Field>
-                  <RecordPanel variant="muted">
+                  <RecordPanel variant="muted" padding="default">
                     <p className="text-sm font-medium">
                       {t("settings.ai.key.before")}
                     </p>

@@ -1136,6 +1136,7 @@ export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
   "console.ai.payment.monthsChoose": "اختر المدة",
   "console.ai.payment.monthsRequired": "اختر المدة المدفوعة.",
   "console.ai.payment.amount": "المبلغ المستلم",
+  "console.ai.payment.amountPaid": "المبلغ",
   "console.ai.payment.amountInvalid":
     "أدخل المبلغ المستلم بعملة {currency}، أكبر من صفر.",
   "console.ai.payment.method": "طريقة الدفع",
@@ -1203,6 +1204,7 @@ export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
   "console.ai.service.howToPayNone": "لم يُكتب بعد",
   "console.ai.service.howToPayInvalid": "استخدم {max} حرفًا على الأكثر.",
   "console.ai.service.daily": "الأسئلة في اليوم لكل المتاجر",
+  "console.ai.service.limit": "الحد اليومي",
   "console.ai.service.dailyHint": "يُحتسب لكل المتاجر على مفتاح Kawave معًا.",
   "console.ai.service.changeShort": "تغيير",
   "console.ai.service.change": "تغيير إعدادات الذكاء الاصطناعي",
@@ -1210,10 +1212,10 @@ export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
   "console.ai.service.pause": "إيقاف ذكاء Kawave مؤقتًا",
   "console.ai.service.save": "حفظ",
   "console.ai.service.saved": "حُفظت إعدادات الذكاء الاصطناعي.",
-  "console.ai.key.kawave": "مفتاح Kawave",
+  "console.ai.key.kawave": "مفتاح الذكاء",
   "console.ai.key.kawaveHint":
     "يدفع عن المتاجر على ذكاء Kawave. يُضاف في إعداد التطبيق فقط، وليس هنا.",
-  "console.ai.key.seal": "قفل مفاتيح المتاجر",
+  "console.ai.key.seal": "قفل المفاتيح",
   "console.ai.key.sealHint":
     "يحفظ مفاتيح المتاجر الخاصة. يُضاف في إعداد التطبيق فقط، وليس هنا.",
   "console.ai.key.set": "مضبوط",

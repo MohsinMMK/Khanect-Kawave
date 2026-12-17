@@ -217,7 +217,7 @@ export function DatabasePeek({
     )
     const opener = openerRef.current?.isConnected ? openerRef.current : null
     const frame = document.querySelector<HTMLElement>(
-      "[data-table-area][tabindex]"
+      "[data-slot=database-frame][tabindex]"
     )
     const target = row ?? opener ?? frame
     target?.focus()

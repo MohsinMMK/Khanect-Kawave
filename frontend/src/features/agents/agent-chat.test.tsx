@@ -191,7 +191,7 @@ const AGENT: Agent = {
   colour: "#005f7a",
   model: "balanced",
   tone: "friendly",
-  can_read: ["sales"],
+  can_read: ["sales", "money"],
   instructions: "",
   always_know: "",
   enabled: true,

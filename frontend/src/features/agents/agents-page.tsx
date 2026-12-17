@@ -34,7 +34,7 @@ import { AgentMessageParts } from "./agent-message-parts-view"
 import { PART_ICONS } from "./agent-part-icons"
 import { AgentSettingsSheet } from "./agent-settings-sheet"
 import { stopOfError } from "./agent-stops"
-import { EXAMPLE_QUESTIONS } from "./agent-suggestions"
+import { questionsFor } from "./agent-suggestions"
 import {
   agentChatKey,
   agentChatListKey,
@@ -354,7 +354,7 @@ function AskAgent({
   const t = useT()
   const panel = use(AgentChatProvider)
   const greeting = useAgentGreeting()
-  const suggestions = useAgentComposerTriggers()
+  const suggestions = useAgentComposerTriggers({ agent })
   const notSentWords = useNotSentWords()
   const { send, drafts, draft, value, setValue, outgoing, pending, waiting } =
     useAgentMessage({
@@ -451,7 +451,7 @@ function AskAgent({
           aria-label={t("agents.examples")}
           className="flex flex-wrap justify-center gap-2 max-sm:flex-col max-sm:items-stretch"
         >
-          {EXAMPLE_QUESTIONS.map((example) => (
+          {questionsFor(agent, 4).map((example) => (
             <li key={example.text}>
               <Button
                 type="button"

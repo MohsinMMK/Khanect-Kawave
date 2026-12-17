@@ -195,7 +195,8 @@ export function AiQuestionsLeft({
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <span className="text-sm font-medium tabular-nums">
-              {left > 0 && running
+              {/* Nothing left is said only when no extra ones are. */}
+              {running && (left > 0 || extra.left > 0)
                 ? t("settings.ai.left", {
                     left: formatCount(left),
                     questions: countOf(

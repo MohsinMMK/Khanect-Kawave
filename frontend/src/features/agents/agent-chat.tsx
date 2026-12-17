@@ -146,6 +146,7 @@ export function AgentConversation({
   const notSentWords = useNotSentWords()
   const [mentions, setMentions] = useState<readonly string[]>([])
   const suggestions = useAgentComposerTriggers({
+    agent,
     // On a phone the chat covers the page it would open.
     onOpenPage: layout === "panel" && !beside ? panel.close : undefined,
   })

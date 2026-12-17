@@ -403,6 +403,7 @@ function DatabaseRegisterPageBody<
         board={board}
         rowNumbers={options.rowNumbers}
         totals={totals}
+        section={options.section}
       />
     )
   }

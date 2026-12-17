@@ -96,6 +96,8 @@ type DatabaseRegisterProps<R> = {
   rowNumbers?: boolean
   /** Table only: the server's totals line over every record. */
   totals?: DatabaseTotals
+  /** One of several registers on a page (see `DatabaseFrame`). */
+  section?: boolean
 }
 
 /**
@@ -136,6 +138,7 @@ export function DatabaseRegister<R>({
   detail,
   rowNumbers = false,
   totals,
+  section = false,
 }: DatabaseRegisterProps<R>) {
   const view = views.active
   const [selected, setSelected] = useState<string[]>([])
@@ -187,6 +190,7 @@ export function DatabaseRegister<R>({
   return (
     <DatabaseFrame
       aria-label={label}
+      section={section}
       overlay={
         <DatabaseSelectionBar
           count={shownSelected.length}

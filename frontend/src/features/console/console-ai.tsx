@@ -374,7 +374,6 @@ export function ConsoleAi({ operator }: { operator: ConsoleOperator }) {
   const words = useConsoleWords()
   const { t } = words
   const ended = useConsoleEnded()
-  const now = useNow()
   const canChange = operator.role === "super_admin"
   const ai = useQuery({
     queryKey: consoleKeys.ai,
@@ -382,6 +381,7 @@ export function ConsoleAi({ operator }: { operator: ConsoleOperator }) {
     refetchInterval: 60_000,
     retry: false,
   })
+  const now = useNow(ai.dataUpdatedAt)
   const gone = consoleGone(ai.error)
   useEffect(() => {
     if (gone) ended()
@@ -698,7 +698,10 @@ function ServiceFacts({
           <NotAdded>{t("console.ai.service.howToPayNone")}</NotAdded>
         )}
       </RecordRow>
-      <RecordRow label={t("console.ai.service.daily")}>
+      <RecordRow
+        label={t("console.ai.service.limit")}
+        hint={t("console.ai.service.daily")}
+      >
         {formatConsoleNumber(service.daily_questions, language)}
       </RecordRow>
       <RecordRow

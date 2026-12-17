@@ -796,6 +796,7 @@ export function DatabaseFrame({
   loading = false,
   inline = false,
   flush = false,
+  section = false,
   ...props
 }: React.ComponentProps<"section"> & {
   overlay?: React.ReactNode
@@ -811,11 +812,17 @@ export function DatabaseFrame({
    * no box around it, so it sits on the page like the register's table.
    */
   flush?: boolean
+  /**
+   * One of several registers on a page: it takes its own height, up to most
+   * of a screen, and the page scrolls.
+   */
+  section?: boolean
 }) {
   return (
     <section
       data-slot="database-frame"
-      data-table-area={inline ? undefined : ""}
+      data-table-area={inline || section ? undefined : ""}
+      data-section={section ? "" : undefined}
       // Focus lands here when a closed peek's row has gone.
       tabIndex={inline ? undefined : -1}
       aria-busy={loading || undefined}
@@ -829,7 +836,10 @@ export function DatabaseFrame({
           ? flush
             ? "border-y"
             : "overflow-hidden rounded-lg border"
-          : "min-h-40 flex-1",
+          : section
+            ? // Room for the selection bar, so it never covers the rows.
+              "has-[>[role=toolbar]]:pb-16"
+            : "min-h-40 flex-1",
         className
       )}
       {...props}
@@ -844,7 +854,9 @@ export function DatabaseFrame({
           // kept from chaining (a swipe past its edge must not go back).
           inline
             ? "overflow-x-auto overflow-y-hidden overscroll-x-contain"
-            : "min-h-0 flex-1 overflow-auto overscroll-contain",
+            : section
+              ? "max-h-[70svh] overflow-auto overscroll-x-contain"
+              : "min-h-0 flex-1 overflow-auto overscroll-contain",
           loading && "opacity-60"
         )}
       >
@@ -886,7 +898,7 @@ export function DatabaseEmptyRow({
  * board), so switching layouts never moves the content sideways and the
  * last rows clear the selection bar.
  */
-export const DATABASE_BODY = "px-2 pt-2 pb-24 sm:px-4"
+export const DATABASE_BODY = "px-2 pt-2 pb-24 in-data-section:pb-2 sm:px-4"
 
 /** A list, gallery or board's content, padded like the table. */
 export function DatabaseBody({

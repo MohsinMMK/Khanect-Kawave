@@ -45,6 +45,9 @@ const itemVariants = cva(
         // A row of a divided list in a panel: the list draws the edges, so
         // the row has no corners or border.
         "list-row": "flex-nowrap rounded-none border-0 text-start",
+        // A row among others in a Settings group: it draws the line under
+        // itself, which the transparent border of the default would hide.
+        "group-row": "rounded-none border-0 border-border not-last:border-b",
       },
       size: {
         default: "gap-3.5 px-4 py-3.5",

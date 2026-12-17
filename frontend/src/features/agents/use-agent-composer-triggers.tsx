@@ -23,7 +23,8 @@ import { jobOf } from "@/lib/jobs"
 import { keys } from "@/lib/query-keys"
 
 import { PART_ICONS } from "./agent-part-icons"
-import { EXAMPLE_QUESTIONS } from "./agent-suggestions"
+import { questionsFor } from "./agent-suggestions"
+import type { Agent } from "./agents-api"
 import { useAgentMove } from "./use-agent-move"
 
 /** The pages "/" offers, when the person may open them. */
@@ -45,8 +46,13 @@ const SEARCH_DELAY = 200
  * lets a full-screen chat get out of its way.
  */
 export function useAgentComposerTriggers({
+  agent,
   onOpenPage,
-}: { onOpenPage?: () => void } = {}) {
+}: {
+  /** Questions it can answer are offered. */
+  agent: Agent
+  onOpenPage?: () => void
+}) {
   const t = useT()
   const navigate = useNavigate()
   const router = useRouter()
@@ -121,7 +127,7 @@ export function useAgentComposerTriggers({
   triggers.push({
     character: "/",
     items: [
-      ...EXAMPLE_QUESTIONS.map(({ text, icon }): ComposerItemValue => ({
+      ...questionsFor(agent).map(({ text, icon }): ComposerItemValue => ({
         id: text,
         label: t(text),
         type: "text",

@@ -52,11 +52,10 @@ export const agentsEn = {
   "agents.composer.queuedRemove": "Remove the next message",
   "agents.examples": "Examples",
   "agents.example.owes": "Who owes us money?",
-  "agents.example.bestSellers": "Best sellers this week",
+  "agents.example.salesWeek": "How were sales this week?",
   "agents.example.reorder": "What should I reorder?",
-  "agents.example.reminder": "Draft a payment reminder",
+  "agents.example.weOwe": "What do we owe suppliers?",
   "agents.example.overdueReminders": "Draft reminders for overdue customers",
-  "agents.example.stoppedBuying": "Which customers have stopped buying?",
 
   // Previous chats
   "agents.previous.title": "Previous chats",
@@ -400,11 +399,10 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.composer.queuedRemove": "إزالة الرسالة التالية",
   "agents.examples": "أمثلة",
   "agents.example.owes": "من يدين لنا بالمال؟",
-  "agents.example.bestSellers": "الأكثر مبيعًا هذا الأسبوع",
+  "agents.example.salesWeek": "كيف كانت المبيعات هذا الأسبوع؟",
   "agents.example.reorder": "ماذا أعيد طلبه؟",
-  "agents.example.reminder": "اكتب تذكير دفع",
+  "agents.example.weOwe": "كم علينا للموردين؟",
   "agents.example.overdueReminders": "اكتب تذكيرات للعملاء المتأخرين",
-  "agents.example.stoppedBuying": "أي العملاء توقفوا عن الشراء؟",
 
   "agents.previous.title": "المحادثات السابقة",
   "agents.previous.refresh": "تحديث",

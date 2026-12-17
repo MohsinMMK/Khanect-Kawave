@@ -479,7 +479,7 @@ export function ConsoleActionSheet({
     >
       <RecordSections>
         <RecordFieldSection title={t("console.action.details")}>
-          {action.controls}
+          <FieldGroup density="form">{action.controls}</FieldGroup>
         </RecordFieldSection>
         {action.alert}
       </RecordSections>

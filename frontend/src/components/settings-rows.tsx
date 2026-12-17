@@ -297,6 +297,7 @@ export function SettingsMediaRow({
     // coss Item with no side padding (`row-flush`), so the picture lines up
     // with the rows above and below it.
     <Item
+      variant="group-row"
       size="row-flush"
       data-slot="settings-media-row"
       className={cn("min-w-0", className)}
