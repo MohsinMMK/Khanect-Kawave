@@ -401,6 +401,8 @@ export function claimColumns(saves: ClaimSaves): DatabaseColumn<ClaimRow>[] {
           readOnly={row.claim.status === "closed"}
           onSave={(next) => saves.saveStatus(row, next)}
           wrapped={wrapped}
+          // Closed asks first, so the menu must not wait behind the question.
+          closeOnChoose
         />
       ),
     },
