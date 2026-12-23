@@ -1258,6 +1258,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "argon2",
+ "aws-lc-rs",
  "axum",
  "axum-extra",
  "base64 0.23.1",
@@ -1272,7 +1273,6 @@ dependencies = [
  "rand 0.10.5",
  "reqwest",
  "rig",
- "ring",
  "rust_decimal",
  "rustls",
  "serde",

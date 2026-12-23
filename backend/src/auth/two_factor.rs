@@ -14,9 +14,9 @@
 //! `KHANECT_TWO_FACTOR_KEY` set, secrets are saved sealed (AES-256-GCM, bound
 //! to their owner); ones saved before that are sealed at the next start.
 
+use aws_lc_rs::hmac;
 use rand::TryRng;
 use rand::rngs::SysRng;
-use ring::hmac;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};

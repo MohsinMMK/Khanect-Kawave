@@ -384,16 +384,9 @@ impl GoogleConfig {
             .map_err(|_| GoogleError::Rejected("signature encoding"))?;
         let key = self.key_for(&kid).await?;
         let signed = &token[..header_b64.len() + 1 + payload_b64.len()];
-        ring::signature::RsaPublicKeyComponents {
-            n: key.n.as_slice(),
-            e: key.e.as_slice(),
+        if !rs256_verifies(&key.n, &key.e, signed.as_bytes(), &signature) {
+            return Err(GoogleError::Rejected("signature"));
         }
-        .verify(
-            &ring::signature::RSA_PKCS1_2048_8192_SHA256,
-            signed.as_bytes(),
-            &signature,
-        )
-        .map_err(|_| GoogleError::Rejected("signature"))?;
 
         let claims: Claims = decode_json(payload_b64)?;
         claims.check(&self.inner.client_id, expected_nonce, now)
@@ -1088,6 +1081,18 @@ pub async fn insert_link_tx(
     Ok(inserted.is_some())
 }
 
+/// Whether `signature` is the RS256 signature of `message` under the RSA
+/// public key `n`, `e` (big-endian). Keys under 2048 bits never verify.
+fn rs256_verifies(n: &[u8], e: &[u8], message: &[u8], signature: &[u8]) -> bool {
+    aws_lc_rs::rsa::PublicKeyComponents { n, e }
+        .verify(
+            &aws_lc_rs::signature::RSA_PKCS1_2048_8192_SHA256,
+            message,
+            signature,
+        )
+        .is_ok()
+}
+
 /// Test doubles: a signing key, a token builder and a loopback stand-in
 /// for Google's token and key endpoints. Shared by the unit and live tests.
 #[cfg(test)]
@@ -1097,14 +1102,18 @@ pub(crate) mod testing {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
+    use aws_lc_rs::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
     use base64::Engine;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use ring::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
 
     use super::GoogleConfig;
 
     pub const CLIENT_ID: &str = "kawave-test.apps.googleusercontent.com";
     pub const KEY_ID: &str = "test-key-1";
+
+    /// The fixture key's public half, as OpenSSL reads it.
+    pub const MODULUS: &str = "f5e7d8ac7a71c1a55e60922dbef3d8979244f842cfc2a18d718d2e853ecdb5dfe8fe4c9466c341c356383990ec9a2edf80295d83590388851e2a7f199a9b4918b7fadbe0ffae04766fa3a3ed7891027b7415cc4e341095c26447370b1a4cbfbeaf7685d5dd2591344305d7896eeeb99a09597690788034edbc89112b35482a36bfb21a2de13ce938fa565d689e300363ca702644f8e35119421c9a69d9d894b6a021809935ede5e1e0e9100bfffb73b9c6994f1f837934f977266e0a1f3fd3c6ee1fa47425f881a391f294d69104d01fad1fe03a3991df76d59b1c757eebde9f896e92d13d12276ff0d0d2cb8e14a304aae38ec4531f95b5847e056dca543973";
+    pub const EXPONENT: [u8; 3] = [1, 0, 1];
 
     /// Test-only RSA key; never used outside tests.
     pub fn key_pair() -> RsaKeyPair {
@@ -1113,14 +1122,14 @@ pub(crate) mod testing {
     }
 
     pub fn jwks_for(kids: &[&str]) -> String {
-        let components: ring::rsa::PublicKeyComponents<Vec<u8>> = key_pair().public().into();
+        let modulus = hex::decode(MODULUS).expect("fixture modulus");
         let keys: Vec<serde_json::Value> = kids
             .iter()
             .map(|kid| {
                 serde_json::json!({
                     "kty": "RSA", "alg": "RS256", "use": "sig", "kid": kid,
-                    "n": URL_SAFE_NO_PAD.encode(&components.n),
-                    "e": URL_SAFE_NO_PAD.encode(&components.e),
+                    "n": URL_SAFE_NO_PAD.encode(&modulus),
+                    "e": URL_SAFE_NO_PAD.encode(EXPONENT),
                 })
             })
             .collect();
@@ -1135,10 +1144,10 @@ pub(crate) mod testing {
             URL_SAFE_NO_PAD.encode(claims.to_string())
         );
         let pair = key_pair();
-        let mut signature = vec![0; pair.public().modulus_len()];
+        let mut signature = vec![0; pair.public_modulus_len()];
         pair.sign(
             &RSA_PKCS1_SHA256,
-            &ring::rand::SystemRandom::new(),
+            &aws_lc_rs::rand::SystemRandom::new(),
             signing_input.as_bytes(),
             &mut signature,
         )
@@ -1318,12 +1327,31 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::testing::{
-        CLIENT_ID, KEY_ID, MockGoogle, claims, id_token, jwks_for, rs256_header, sign,
+        CLIENT_ID, EXPONENT, KEY_ID, MODULUS, MockGoogle, claims, id_token, jwks_for, rs256_header,
+        sign,
     };
     use super::*;
 
     const APP: &str = "http://127.0.0.1:5173";
     const NONCE: &str = "nonce-under-test";
+
+    /// A signature made by OpenSSL, not by the library under test: `openssl
+    /// dgst -sha256 -sign` with the fixture key over "khanect known answer".
+    #[test]
+    fn rs256_matches_a_signature_made_elsewhere() {
+        use base64::engine::general_purpose::STANDARD;
+        const MESSAGE: &[u8] = b"khanect known answer";
+        const SIGNATURE: &str = "kdpujw3vCiWwoe9N3DP83HM9iw0vF+ac93GyUYsxRpPpZbkGasl0DOR2MzrihUdCaEhR4iawGWli8gIsssaOMeeRBVUfeQoF4RM93lKIUiH8orJiLMJAiYzwjf49RKZGtP3+AgyZvjT/XV+oMno3BRwhNKL+5JMvg2lcivNHmHasCclxqufa49eaPncpStxS5yPy7TEFSXRWO5QQu40NpbE93DOi5852ftUkvIojvmC97QJSu7YS3Nyq+HtHJpWvSxtfanUDELuxk+ssKttMtnynKDkLkNLrpbg3hUyR1fAGTTyPo/eUZ/WoSdTw6yOF87qcAZb1TWxrxSdE8Yk2bQ==";
+        let modulus = hex::decode(MODULUS).unwrap();
+        let signature = STANDARD.decode(SIGNATURE).unwrap();
+        assert!(rs256_verifies(&modulus, &EXPONENT, MESSAGE, &signature));
+
+        assert!(!rs256_verifies(&modulus, &EXPONENT, b"another", &signature));
+        let mut changed = signature.clone();
+        changed[0] ^= 1;
+        assert!(!rs256_verifies(&modulus, &EXPONENT, MESSAGE, &changed));
+        assert!(!rs256_verifies(&modulus, &EXPONENT, MESSAGE, b""));
+    }
 
     fn now() -> i64 {
         chrono::Utc::now().timestamp()

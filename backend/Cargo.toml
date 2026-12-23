@@ -44,7 +44,7 @@ futures-util = { version = "0.3", default-features = false, features = ["alloc"]
 hex = "0.4"
 quick-xml = { version = "0.43", default-features = false }
 rand = "0.10"
-ring = "0.17"
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
 rig = { version = "=0.47.2", default-features = false, features = ["agent", "derive", "reqwest"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "prefer-post-quantum"] }
