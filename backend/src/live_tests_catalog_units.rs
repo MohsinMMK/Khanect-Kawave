@@ -561,18 +561,18 @@ async fn catalog_unit_profiles_are_exact_versioned_authorized_and_idempotent() {
     )
     .await;
     assert_eq!(reinterpret_pack.status(), StatusCode::CONFLICT);
-    let legacy_reassignment = send(
+    let unit_reassignment = send(
         router.clone(),
         json_request(
             Method::PATCH,
-            "/api/variants/unit-quantity/base-unit",
+            "/api/variants/unit-quantity",
             serde_json::json!({"base_unit_id":"unit-kilo"}),
             Some(&owner),
             true,
         ),
     )
     .await;
-    assert_eq!(legacy_reassignment.status(), StatusCode::CONFLICT);
+    assert_eq!(unit_reassignment.status(), StatusCode::CONFLICT);
 
     let version: i32 = sqlx::query_scalar(
         "SELECT unit_configuration_version FROM variants WHERE id='unit-quantity'",

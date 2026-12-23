@@ -295,13 +295,3 @@ pub async fn extend_reservation(
         reservations::extend_reservation(&__tenant_pool, &user.id, &id, request).await?,
     ))
 }
-
-pub async fn sweep_reservations(
-    State(state): State<AppState>,
-    user: AuthUser,
-) -> Result<Json<serde_json::Value>, AppError> {
-    let __tenant_pool = user.tenant_pool(&state)?;
-    books(&user)?;
-    let expired = reservations::sweep_expired(&__tenant_pool, &user.id).await?;
-    Ok(Json(serde_json::json!({ "expired": expired })))
-}

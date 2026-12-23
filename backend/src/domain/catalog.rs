@@ -337,11 +337,6 @@ pub struct VariantPatch {
     pub is_active: Option<bool>,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct VariantBaseUnitWrite {
-    pub base_unit_id: Option<String>,
-}
-
 #[derive(Debug, Serialize)]
 pub struct Service {
     pub id: String,
@@ -1553,47 +1548,6 @@ fn merge_variant_patch(current: Variant, patch: VariantPatch) -> VariantWrite {
         stock_mode: Some(patch.stock_mode.unwrap_or(current.stock_mode)),
         is_active: Some(patch.is_active.unwrap_or(current.is_active)),
     }
-}
-
-pub async fn assign_variant_base_unit(
-    pool: &PgPool,
-    actor_id: &str,
-    id: &str,
-    write: VariantBaseUnitWrite,
-) -> Result<Variant, AppError> {
-    let row = sqlx::query("SELECT tracking_mode, base_unit_id FROM variants WHERE id = $1")
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or_else(|| AppError::not_found("Item not found."))?;
-    use sqlx::Row;
-    let tracking_mode: String = row.try_get("tracking_mode")?;
-    let current_base_unit_id: Option<String> = row.try_get("base_unit_id")?;
-    if tracking_mode != "quantity" {
-        return Err(AppError::validation(
-            "Only accessories (counted by quantity) can have a unit.",
-        ));
-    }
-    if write.base_unit_id.as_deref() != current_base_unit_id.as_deref() {
-        if variant_has_quantity_history(pool, id).await? {
-            return Err(AppError::conflict(
-                "The unit cannot change once the item has stock or sales history.",
-            ));
-        }
-        if let Some(base_unit_id) = write.base_unit_id.as_deref() {
-            validate_active_base_unit(pool, base_unit_id).await?;
-        }
-        let mut tx = pool.begin().await?;
-        sqlx::query("UPDATE variants SET base_unit_id = $2, updated_at = now() WHERE id = $1")
-            .bind(id)
-            .bind(write.base_unit_id.as_deref())
-            .execute(&mut *tx)
-            .await?;
-        // The shop calendar lists edits; the payload stays empty on purpose.
-        super::catalog_media::audit(&mut tx, actor_id, "variant.update", "variant", id).await?;
-        tx.commit().await?;
-    }
-    get_variant(pool, id).await
 }
 
 fn validate_variant(

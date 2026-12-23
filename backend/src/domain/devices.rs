@@ -265,11 +265,7 @@ pub async fn get_device(pool: &PgPool, id: &str) -> Result<DeviceView, AppError>
         .into_iter()
         .map(map_identifier)
         .collect::<Result<Vec<_>, AppError>>()?;
-    map_device(
-        row,
-        identifiers,
-        list_device_warranties(pool, Some(id)).await?,
-    )
+    map_device(row, identifiers, list_device_warranties(pool, id).await?)
 }
 
 fn map_identifier(row: PgRow) -> Result<IdentifierView, AppError> {

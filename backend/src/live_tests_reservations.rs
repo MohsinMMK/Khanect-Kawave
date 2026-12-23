@@ -934,14 +934,6 @@ async fn sales_order_reservations_hold_atp_consume_expire_and_release() {
     )
     .await;
     assert_eq!(cashier_extend.status(), StatusCode::FORBIDDEN);
-    let cashier_sweep = post(
-        router.clone(),
-        "/api/sales-work/reservations/sweep",
-        serde_json::json!({}),
-        &cashier,
-    )
-    .await;
-    assert_eq!(cashier_sweep.status(), StatusCode::FORBIDDEN);
     // Owner reserve via HTTP works (order B still has its full remainder).
     let owner_reserve = json_body(
         post(

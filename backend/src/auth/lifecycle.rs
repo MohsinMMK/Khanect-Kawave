@@ -25,7 +25,8 @@
 //! No raw capabilities, passwords, keys, or password hashes in responses,
 //! logs, query strings, or unsealed columns. Fragment links only.
 //! `invite` purpose is reserved for lane D: C2 never issues invite
-//! capabilities and assigns no invitation semantics.
+//! capabilities and assigns no invitation semantics. Informational mails
+//! carry no capability.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -48,12 +49,9 @@ use crate::error::AppError;
 use crate::ids::new_id;
 use crate::tenancy::{CanonicalRole, ProvisionOutcome};
 
-/// Capability purposes issued by C2. `invite` is reserved for lane D.
+/// Capability purposes issued by C2.
 pub const PURPOSE_SETUP: &str = "setup";
 pub const PURPOSE_RESET: &str = "reset";
-pub const PURPOSE_INVITE: &str = "invite";
-/// Informational mails carry no token.
-pub const PURPOSE_NOTICE: &str = "notice";
 
 /// Fixed server TTLs: setup link 24h, reset link 1h, intent horizon 7d.
 pub const SETUP_TTL_SECS: i64 = 24 * 3600;

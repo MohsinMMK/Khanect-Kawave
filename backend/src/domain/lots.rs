@@ -1558,69 +1558,6 @@ pub async fn lot_balances(
     Ok(out)
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct LotAlert {
-    pub lot_id: String,
-    pub variant_id: String,
-    pub variant_sku: Option<String>,
-    pub location_id: String,
-    pub supplier_lot_code: String,
-    pub expiry_date: Option<NaiveDate>,
-    pub quantity: String,
-    pub status: String,
-}
-
-pub async fn lot_alerts(
-    tx: &mut Transaction<'_, Postgres>,
-    location_id: Option<&str>,
-) -> Result<Vec<LotAlert>, AppError> {
-    let window: i32 =
-        sqlx::query_scalar("SELECT expiry_alert_window_days FROM shop_settings WHERE id = 1")
-            .fetch_one(&mut **tx)
-            .await?;
-    let rows = sqlx::query(
-        "SELECT e.lot_id AS lot_id, e.variant_id AS variant_id, v.sku AS sku,
-                e.location_id AS location_id, l.supplier_lot_code AS lot_code,
-                l.expiry_date AS expiry_date, SUM(e.quantity) AS qty,
-                COALESCE(s.alert_window_days, $2) AS window_days,
-                CASE WHEN l.expiry_date IS NULL THEN 'no_expiry'
-                     WHEN l.expiry_date < (clock_timestamp() AT TIME ZONE business_time_zone())::date THEN 'expired'
-                     ELSE 'expiring' END AS status
-         FROM inventory_lot_events e
-         JOIN inventory_lots l ON l.id = e.lot_id
-         LEFT JOIN variants v ON v.id = e.variant_id
-         LEFT JOIN variant_lot_settings s ON s.variant_id = e.variant_id
-         WHERE ($1::text IS NULL OR e.location_id = $1)
-         GROUP BY e.lot_id, e.variant_id, v.sku, e.location_id,
-                  l.supplier_lot_code, l.expiry_date, s.alert_window_days
-         HAVING SUM(e.quantity) > 0
-           AND (l.expiry_date IS NULL
-                OR l.expiry_date <= (clock_timestamp() AT TIME ZONE business_time_zone())::date + COALESCE(s.alert_window_days, $2))
-         ORDER BY l.expiry_date ASC NULLS LAST",
-    )
-    .bind(location_id)
-    .bind(window)
-    .fetch_all(&mut **tx)
-    .await?;
-    rows.into_iter()
-        .map(|row| {
-            let expiry: Option<NaiveDate> = row.try_get("expiry_date")?;
-            let qty: Decimal = row.try_get("qty")?;
-            let status: String = row.try_get("status")?;
-            Ok(LotAlert {
-                lot_id: row.try_get("lot_id")?,
-                variant_id: row.try_get("variant_id")?,
-                variant_sku: row.try_get("sku")?,
-                location_id: row.try_get("location_id")?,
-                supplier_lot_code: row.try_get("lot_code")?,
-                expiry_date: expiry,
-                quantity: crate::money::quantity_string(qty),
-                status,
-            })
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

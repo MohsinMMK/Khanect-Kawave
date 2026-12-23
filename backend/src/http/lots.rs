@@ -12,7 +12,7 @@ use crate::domain::lot_register::{
 };
 use crate::domain::lots::{
     LotSettingsWrite, attribute_legacy, ensure_lot, find_attribution_replay, get_settings,
-    lot_alerts, lot_balances, normalize_lot_code, upsert_settings,
+    lot_balances, normalize_lot_code, upsert_settings,
 };
 use crate::error::AppError;
 
@@ -176,36 +176,6 @@ pub async fn attribute_route(
     Ok((
         StatusCode::CREATED,
         Json(serde_json::json!({ "lot_id": lot_id })),
-    ))
-}
-
-pub async fn alerts_route(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Query(query): Query<LocationQuery>,
-) -> Result<Json<Vec<serde_json::Value>>, AppError> {
-    let __tenant_pool = user.tenant_pool(&state)?;
-    books(&user)?;
-    let pool = &__tenant_pool;
-    let mut tx = pool.begin().await?;
-    let alerts = lot_alerts(&mut tx, query.location_id.as_deref()).await?;
-    tx.commit().await?;
-    Ok(Json(
-        alerts
-            .into_iter()
-            .map(|alert| {
-                serde_json::json!({
-                    "lot_id": alert.lot_id,
-                    "variant_id": alert.variant_id,
-                    "variant_sku": alert.variant_sku,
-                    "location_id": alert.location_id,
-                    "supplier_lot_code": alert.supplier_lot_code,
-                    "expiry_date": alert.expiry_date,
-                    "quantity": alert.quantity,
-                    "status": alert.status,
-                })
-            })
-            .collect(),
     ))
 }
 

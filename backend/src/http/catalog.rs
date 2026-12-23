@@ -11,14 +11,12 @@ use crate::domain::catalog::{
     CatalogBaseUnit, CatalogBaseUnitCreate, CatalogBaseUnitPatch, CatalogCategory,
     CatalogCategoryOrder, CatalogCategoryPatch, CatalogCategoryWrite, Product, ProductCreate,
     ProductPatch, ProductTrim, Service, ServicePatch, ServiceWrite, TrimPatch, TrimWrite, Variant,
-    VariantBaseUnitWrite, VariantPatch, VariantWrite,
-    assign_variant_base_unit as assign_variant_base_unit_record,
-    create_base_unit as create_base_unit_record, create_category as create_category_record,
-    create_product as create_product_record, create_service as create_service_record,
-    create_trim as create_trim_record, create_variant as create_variant_record,
-    delete_trim as delete_trim_record, get_product as get_product_record,
-    get_service as get_service_record, get_variant as get_variant_record,
-    get_variant_by_barcode as get_variant_by_barcode_record,
+    VariantPatch, VariantWrite, create_base_unit as create_base_unit_record,
+    create_category as create_category_record, create_product as create_product_record,
+    create_service as create_service_record, create_trim as create_trim_record,
+    create_variant as create_variant_record, delete_trim as delete_trim_record,
+    get_product as get_product_record, get_service as get_service_record,
+    get_variant as get_variant_record, get_variant_by_barcode as get_variant_by_barcode_record,
     list_base_units as list_base_unit_records, list_categories as list_category_records,
     list_products as list_product_records, list_services as list_service_records,
     list_trims as list_trim_records, list_variants as list_variant_records, normalize_barcode,
@@ -525,19 +523,6 @@ pub async fn update_variant(
     let pool = &__tenant_pool;
     Ok(Json(
         update_variant_record(pool, &user.id, &id, body).await?,
-    ))
-}
-
-pub async fn assign_variant_base_unit(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Path(id): Path<String>,
-    Json(body): Json<VariantBaseUnitWrite>,
-) -> Result<Json<Variant>, AppError> {
-    let __tenant_pool = user.tenant_pool(&state)?;
-    catalog_write(&user)?;
-    Ok(Json(
-        assign_variant_base_unit_record(&__tenant_pool, &user.id, &id, body).await?,
     ))
 }
 

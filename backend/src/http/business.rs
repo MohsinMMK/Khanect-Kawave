@@ -64,8 +64,7 @@ use crate::domain::trade_in::{TradeInRequest, post_trade_in};
 use crate::domain::transaction_date::DatedRequest;
 use crate::domain::warranty::{
     ClaimPatch, ClaimWrite, PolicyWrite, create_claim, create_policy, get_warranty_snapshot,
-    list_claim_page, list_claims, list_device_warranties, list_policies,
-    list_warranty_snapshot_page, patch_claim,
+    list_claim_page, list_claims, list_policies, list_warranty_snapshot_page, patch_claim,
 };
 use crate::error::AppError;
 
@@ -1438,18 +1437,6 @@ pub async fn open_documents(
     get_party(pool, &id).await?;
     Ok(Json(
         serde_json::to_value(party_open_documents(pool, &id, kind).await?).unwrap(),
-    ))
-}
-
-pub async fn device_warranties(
-    State(state): State<AppState>,
-    user: AuthUser,
-) -> Result<Json<serde_json::Value>, AppError> {
-    let __tenant_pool = user.tenant_pool(&state)?;
-    staff(&user)?;
-    let pool = &__tenant_pool;
-    Ok(Json(
-        serde_json::to_value(list_device_warranties(pool, None).await?).unwrap(),
     ))
 }
 

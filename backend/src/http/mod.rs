@@ -715,10 +715,6 @@ pub(crate) fn router_with_document_dependencies(
             get(recipes::get).put(recipes::save),
         )
         .route(
-            "/api/variants/{id}/base-unit",
-            patch(catalog::assign_variant_base_unit),
-        )
-        .route(
             "/api/catalog/unit-profiles",
             get(catalog::list_unit_profiles),
         )
@@ -864,10 +860,6 @@ pub(crate) fn router_with_document_dependencies(
         .route(
             "/api/sales-work/reservations/{id}/extend",
             post(sales_work::extend_reservation),
-        )
-        .route(
-            "/api/sales-work/reservations/sweep",
-            post(sales_work::sweep_reservations),
         )
         .route(
             "/api/sales/returns/preview",
@@ -1031,7 +1023,6 @@ pub(crate) fn router_with_document_dependencies(
             "/api/variants/{id}/lot-attribution",
             post(lots::attribute_route),
         )
-        .route("/api/inventory/lot-alerts", get(lots::alerts_route))
         .route("/api/inventory/lots", get(lots::register_route))
         .route(
             "/api/inventory/adjustments",
@@ -1075,7 +1066,6 @@ pub(crate) fn router_with_document_dependencies(
             "/api/operational-alerts",
             get(business::operational_alerts_get),
         )
-        .route("/api/device-warranties", get(business::device_warranties))
         .route(
             "/api/device-warranties/page",
             get(business::device_warranties_page),

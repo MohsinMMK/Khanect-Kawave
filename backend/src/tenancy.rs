@@ -367,6 +367,7 @@ impl SweepPool {
         }
     }
 
+    #[cfg(test)]
     pub fn is_cached(&self) -> bool {
         matches!(self, Self::Cached(_))
     }
@@ -845,6 +846,7 @@ impl TenantRegistry {
         })
     }
 
+    #[cfg(test)]
     pub async fn cached_businesses(&self) -> Vec<String> {
         self.pools.lock().await.keys().cloned().collect()
     }
@@ -852,12 +854,14 @@ impl TenantRegistry {
     /// Pools removed from the map whose close has not finished. Test and
     /// capacity observability: admission counts these until each close
     /// actually completes.
+    #[cfg(test)]
     pub fn closing_slots(&self) -> usize {
         self.closing.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Live lease counts per business. Test observability for phantom-lease
     /// regression (counts must return to zero when owners are dropped).
+    #[cfg(test)]
     pub fn leased_slots(&self) -> Vec<(String, usize)> {
         self.leases
             .lock()
@@ -920,6 +924,7 @@ pub struct ProvisionLease {
 /// Takeover rule: an unexpired lease held by another owner is respected
 /// (retry until the budget); an expired lease is claimable (crash
 /// recovery). Contended timeout fails closed as saturated, never silent.
+#[cfg(test)]
 pub async fn claim_provision_lease(
     control: &PgPool,
     business_id: &str,
@@ -1309,6 +1314,7 @@ pub async fn project_actor_tx(
 
 /// Pool convenience wrapper: runs `project_actor_tx` in its own transaction.
 /// Prefer the `_tx` variant when composing with membership/directory writes.
+#[cfg(test)]
 pub async fn project_actor(
     tenant: &PgPool,
     identity_id: &str,
@@ -1371,6 +1377,7 @@ pub async fn register_managed_session_tx(
 }
 
 /// Pool convenience wrapper for session registration (own transaction).
+#[cfg(test)]
 pub async fn register_managed_session(
     control: &PgPool,
     session_id: &str,
@@ -1507,6 +1514,7 @@ pub async fn load_managed_directory(
 /// Any mismatch fails closed with `unauthenticated` (no legacy fallback,
 /// no business selected). Returns directory metadata; the caller attaches
 /// it to a lease-pinned `TenantContext`.
+#[cfg(test)]
 pub async fn load_managed_session(
     control: &PgPool,
     lease: &TenantLease,
@@ -1688,6 +1696,7 @@ pub async fn revoke_managed_sessions_for_member_tx(
 }
 
 /// Pool convenience wrapper for member-wide revocation.
+#[cfg(test)]
 pub async fn revoke_managed_sessions_for_member(
     control: &PgPool,
     business_id: &str,

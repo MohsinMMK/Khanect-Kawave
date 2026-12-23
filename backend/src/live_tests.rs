@@ -785,10 +785,7 @@ async fn migrate_auth_settings_catalog_and_posting_core() {
         router.clone(),
         json_request(
             Method::PATCH,
-            &format!(
-                "/api/variants/{}/base-unit",
-                phone_body["id"].as_str().unwrap()
-            ),
+            &format!("/api/variants/{}", phone_body["id"].as_str().unwrap()),
             serde_json::json!({"base_unit_id":each_unit_id}),
             Some(&cookies),
             true,
@@ -802,7 +799,7 @@ async fn migrate_auth_settings_catalog_and_posting_core() {
             router.clone(),
             json_request(
                 Method::PATCH,
-                &format!("/api/variants/{accessory_id}/base-unit"),
+                &format!("/api/variants/{accessory_id}"),
                 serde_json::json!({"base_unit_id":each_unit_id}),
                 Some(&cookies),
                 true,
@@ -831,7 +828,7 @@ async fn migrate_auth_settings_catalog_and_posting_core() {
             router.clone(),
             json_request(
                 Method::PATCH,
-                &format!("/api/variants/{accessory_id}/base-unit"),
+                &format!("/api/variants/{accessory_id}"),
                 serde_json::json!({"base_unit_id":gram_unit_id}),
                 Some(&cookies),
                 true,
@@ -864,7 +861,7 @@ async fn migrate_auth_settings_catalog_and_posting_core() {
         router.clone(),
         json_request(
             Method::PATCH,
-            &format!("/api/variants/{accessory_id}/base-unit"),
+            &format!("/api/variants/{accessory_id}"),
             serde_json::json!({"base_unit_id":each_unit_id}),
             Some(&cookies),
             true,

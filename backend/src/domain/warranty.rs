@@ -83,12 +83,12 @@ pub struct ClaimPatch {
 
 pub async fn list_device_warranties(
     pool: &PgPool,
-    device_id: Option<&str>,
+    device_id: &str,
 ) -> Result<Vec<DeviceWarrantyView>, AppError> {
     let rows = sqlx::query(
         "SELECT id, device_id, policy_id, sale_document_id, starts_on, ends_on, coverage_text, status
          FROM device_warranties
-         WHERE $1::text IS NULL OR device_id = $1
+         WHERE device_id = $1
          ORDER BY created_at DESC
          LIMIT 200",
     )

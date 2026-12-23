@@ -184,7 +184,7 @@ All seven phases are built and released.
 | BE-14 | Per-line queries under posting locks: receiving runs several queries per line while holding the shop's stock locks; each accessory issue sums the item's full stock history |
 | BE-17 | Every request first checks the legacy sessions table |
 | BE-18 | Accounting follow-up: `report_group` is not checked against the account's nature |
-| BE-20 | Simplify follow-ups: `PATCH /api/variants/{id}/base-unit` and `GET /api/inventory/lot-alerts` have no screen caller, but live tests still call them, so removing them means moving those tests first; an item has no image count cap; a few draft and held-cart helpers stay separate because their types differ |
+| BE-20 | Simplify follow-ups: an item has no image count cap; a few draft and held-cart helpers stay separate because their types differ |
 | MON-3 | Split `MoneyWorkspace` (about 2,360 lines) into one component per task |
 | CAT-5 | Split `catalog-workspace.tsx` per register (filters, columns, download) behind one URL model |
 | SELL-1 | The New sale device finder needs partial IMEI/serial search: `/api/devices/page` matches `imei` and `serial` exactly (see BE-13, FU-03) |

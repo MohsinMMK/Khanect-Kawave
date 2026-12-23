@@ -33,6 +33,7 @@ pub struct LogoImage {
 }
 
 /// Renders a snapshot that carries no frozen logo.
+#[cfg(test)]
 pub fn render_html(
     snapshot: &RenderSnapshot,
     selection: &ArtifactSelection,

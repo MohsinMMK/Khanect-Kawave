@@ -428,18 +428,6 @@ async fn snapshot_pages_search_before_load_and_keep_cost_free_context() {
     );
     assert!(cashier_item["snapshot"]["coverage_text"].is_string());
 
-    // Legacy endpoint keeps its existing contract.
-    let legacy =
-        json_body(get_authed(router.clone(), "/api/device-warranties", &cookies).await).await;
-    assert_eq!(legacy.as_array().unwrap().len(), 200);
-    assert!(
-        legacy
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|row| row["id"] != "snap-warranty-0001")
-    );
-
     // One warranty by id: the oldest snapshot, outside the 200 newest, opens
     // by link in the paged row shape without costs.
     let one_response = get_authed(

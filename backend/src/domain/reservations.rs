@@ -223,6 +223,7 @@ pub async fn active_device_hold_owner(
 /// Available-to-promise for a quantity variant at a location: physical
 /// on-hand minus active unexpired holds. Transit is excluded by
 /// construction (holds never name TRANSIT; on-hand is location-scoped).
+#[cfg(test)]
 pub async fn available_to_promise(
     tx: &mut Transaction<'_, Postgres>,
     variant_id: &str,

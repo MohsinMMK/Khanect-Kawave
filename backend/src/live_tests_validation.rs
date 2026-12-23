@@ -1571,9 +1571,7 @@ async fn purchase_order_lifecycle_is_nonposting_versioned_and_audited() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
 async fn purchase_order_confirmation_serializes_supplier_and_catalog_truth() {
-    use crate::domain::catalog::{
-        VariantBaseUnitWrite, VariantPatch, assign_variant_base_unit, update_variant,
-    };
+    use crate::domain::catalog::{VariantPatch, update_variant};
     use crate::domain::purchase_orders::{
         PurchaseOrderCreate, PurchaseOrderLineWrite, PurchaseOrderTransition,
         confirm_purchase_order, create_purchase_order,
@@ -1836,12 +1834,13 @@ async fn purchase_order_confirmation_serializes_supplier_and_catalog_truth() {
 
     let (variant_pool, variant_pid) = single_backend_pool(&postgres.url).await;
     let semantic_update = tokio::spawn(async move {
-        assign_variant_base_unit(
+        update_variant(
             &variant_pool,
             "catalog-test-actor",
             "order-lock-variant",
-            VariantBaseUnitWrite {
-                base_unit_id: Some("order-lock-other-unit".into()),
+            VariantPatch {
+                base_unit_id: Some(Some("order-lock-other-unit".into())),
+                ..VariantPatch::default()
             },
         )
         .await
@@ -1919,12 +1918,13 @@ async fn purchase_order_confirmation_serializes_supplier_and_catalog_truth() {
         "order-lock-null-unit",
     )
     .await;
-    let null_to_unit = assign_variant_base_unit(
+    let null_to_unit = update_variant(
         &pool,
         "catalog-test-actor",
         "order-lock-null-unit",
-        VariantBaseUnitWrite {
-            base_unit_id: Some("order-lock-unit".into()),
+        VariantPatch {
+            base_unit_id: Some(Some("order-lock-unit".into())),
+            ..VariantPatch::default()
         },
     )
     .await

@@ -552,15 +552,6 @@ async fn expired_lots_cannot_be_sold_and_alerts_list_them() {
         .status(),
         StatusCode::CREATED
     );
-    let alerts =
-        json_body(get_authed(router.clone(), "/api/inventory/lot-alerts", &owner).await).await;
-    assert!(
-        alerts
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|row| row["supplier_lot_code"] == "SOON")
-    );
 
     // The Batches & expiry register lists every batch with its status.
     let register = json_body(get_authed(router.clone(), "/api/inventory/lots", &owner).await).await;
