@@ -81,6 +81,18 @@ describe("device identifier entry", () => {
     expect(field).toHaveValue("356938035643809")
   })
 
+  it("replaces the saved number when a scan follows a click into the field", async () => {
+    const user = userEvent.setup()
+    render(<Intake />)
+    const field = screen.getByLabelText<HTMLInputElement>("IMEI 1")
+    await user.type(field, "490154203237518")
+    await user.click(screen.getByRole("button", { name: "Copy IMEI 1" }))
+    await user.click(field)
+    await waitFor(() => expect(field.selectionStart).toBe(0))
+    await user.keyboard("356938035643809{Enter}")
+    expect(field).toHaveValue("356938035643809")
+  })
+
   it("fills a camera capture without posting and retains leading zeros", async () => {
     const user = userEvent.setup()
     const onSubmit = vi.fn()

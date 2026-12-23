@@ -135,6 +135,8 @@ type TextLike<R> = Common<R> & {
   save?: Save<R, string>
   /** A problem with what was typed, said to the person; else nothing. */
   check?: (row: R, next: string) => string | null | undefined
+  /** Holds a scanned code, so the next scan replaces it, never adds to it. */
+  scanned?: boolean
 }
 
 type Figure<R> = Common<R> & {
@@ -368,6 +370,7 @@ function typeParts<R>(
               wrapped={input ? false : wrapped}
               onSave={checked(spec, row)}
               check={problemOf(spec, row)}
+              scanned={spec.scanned}
             />
           ) : (
             <DatabaseReadCell wrapped={wrapped}>

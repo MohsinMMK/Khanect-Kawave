@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, it, vi } from "vite-plus/test"
 
@@ -91,4 +91,22 @@ it("takes the code the camera reads", async () => {
     screen.queryByRole("button", { name: "Camera reads" })
   ).not.toBeInTheDocument()
   expect(onSubmit).not.toHaveBeenCalled()
+})
+
+it("keeps the caret in a half-typed code when the person returns to the window", async () => {
+  const user = userEvent.setup()
+  render(<Form onSubmit={vi.fn()} />)
+  const field = screen.getByRole<HTMLInputElement>("textbox", {
+    name: "Barcode",
+  })
+  await user.click(field)
+  await new Promise((resolve) => requestAnimationFrame(resolve))
+  await user.keyboard("88060")
+  // A browser gives the field its focus again without a click.
+  fireEvent.blur(window)
+  fireEvent.focus(field)
+  await new Promise((resolve) => requestAnimationFrame(resolve))
+  await user.keyboard("95299525")
+
+  expect(field).toHaveValue("8806095299525")
 })

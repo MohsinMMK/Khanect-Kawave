@@ -626,6 +626,15 @@ describe("DevicesWorkspace", () => {
       ).toBe(true)
     )
     expect(fetchCalls.some((url) => url.includes("serial=4901"))).toBe(false)
+
+    // An IMEI kept without its check digit is still an IMEI.
+    await scan("C39ZX1ABCD12")
+    await scan("35693803564380")
+    await waitFor(() =>
+      expect(
+        fetchCalls.some((url) => url.includes("imei=35693803564380"))
+      ).toBe(true)
+    )
   })
 
   it("keeps one item's devices from the item link", async () => {
@@ -849,6 +858,16 @@ describe("DevicesWorkspace", () => {
     // Saving the current value unchanged says so and sends nothing.
     await user.click(screen.getByRole("button", { name: "Save correction" }))
     expect(screen.getByRole("alert")).toHaveTextContent("Nothing to change.")
+    expect(posted).toHaveLength(0)
+    // Two scans joined in the field are not an IMEI.
+    await user.clear(screen.getByLabelText("New value"))
+    await user.type(
+      screen.getByLabelText("New value"),
+      "111111111111111888888888888888"
+    )
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "IMEI must contain 8 to 16 digits."
+    )
     expect(posted).toHaveLength(0)
     await user.clear(screen.getByLabelText("New value"))
     await user.type(screen.getByLabelText("New value"), "888888888888888")

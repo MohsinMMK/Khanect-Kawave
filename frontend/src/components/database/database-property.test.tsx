@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -114,6 +114,24 @@ describe("propertyColumn", () => {
     await user.clear(field)
     await user.type(field, "ab{Enter}")
     expect(save).not.toHaveBeenCalled()
+  })
+
+  it("puts a scanned code in place of the saved one", async () => {
+    const user = userEvent.setup()
+    const save = vi.fn()
+    show({
+      type: "identifier",
+      id: "barcode",
+      label: "Barcode",
+      read: () => "8806095299525",
+      scanned: true,
+      save,
+    })
+    const field = screen.getByLabelText<HTMLInputElement>("Barcode")
+    await user.click(field)
+    await waitFor(() => expect(field.selectionStart).toBe(0))
+    await user.keyboard("036000291452{Enter}")
+    expect(save).toHaveBeenCalledWith(ROW, "036000291452")
   })
 
   it("locks a field on a row that may not change", () => {

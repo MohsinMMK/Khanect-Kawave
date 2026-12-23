@@ -6,6 +6,7 @@ import { fetchPosHeldCartPage } from "@/lib/api"
 import {
   choosePaymentMethod,
   continueToPayment,
+  continueToSettled,
   deferred,
   json,
   registerSellWorkspaceTestHooks,
@@ -280,7 +281,7 @@ describe("persisted held sales", () => {
     const user = userEvent.setup()
     renderSellWorkspace("owner")
     await holdAndResume(user)
-    await continueToPayment(user)
+    await continueToSettled(user)
     expect(
       screen.getByText(/The saved till is closed or unavailable/)
     ).toBeInTheDocument()

@@ -320,12 +320,8 @@ export async function tapPaymentRow(user: User, name: string | RegExp) {
   )
 }
 
-/**
- * Continues from the cart and answers the checkout's Customer and Payment
- * questions (the chosen customer, else Walk-in; `method` by its name), so the
- * sale lands on Amount. It stops early when nothing is left to pay.
- */
-export async function continueToPayment(user: User, method = "Cash") {
+/** Continues from the cart and answers Customer (the chosen one, else Walk-in). */
+async function openCheckout(user: User) {
   await showCart(user)
   // Continue waits for the cart's last save, as it does for a seller.
   const next = screen.getByRole("button", { name: "Continue to payment" })
@@ -335,9 +331,32 @@ export async function continueToPayment(user: User, method = "Cash") {
   await findCheckoutQuestion()
   await waitFor(() => expect(document.body).not.toHaveFocus())
   await answerCustomer(user)
+}
+
+/**
+ * Continues from the cart and answers the checkout's Customer and Payment
+ * questions (the chosen customer, else Walk-in; `method` by its name), so the
+ * sale lands on Amount. It stops early when nothing is left to pay.
+ */
+export async function continueToPayment(user: User, method = "Cash") {
+  await openCheckout(user)
   const question = await findCheckoutQuestion()
   if (!question.textContent?.startsWith("How are they paying")) return
   await tapPaymentRow(user, method)
+}
+
+/**
+ * Continues from the cart when the sale's saved payment already covers it.
+ * Payment shows until the total is known, then the settled summary takes its
+ * place and the focus, which closes a list opened before then.
+ */
+export async function continueToSettled(user: User) {
+  await openCheckout(user)
+  await waitFor(() =>
+    expect(
+      within(checkoutPage()).getByRole("heading", { name: "Ready to complete" })
+    ).toHaveFocus()
+  )
 }
 
 // Chooses an accessory in Find an accessory's list by its item code, which

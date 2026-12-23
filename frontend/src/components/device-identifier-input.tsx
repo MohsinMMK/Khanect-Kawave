@@ -17,6 +17,7 @@ import {
 import { IdentifierCameraScanner } from "@/features/sell/identifier-camera-scanner"
 import { useIsMobile } from "@/hooks/use-mobile"
 import type { LabelCode } from "@/lib/label-codes"
+import { selectForScan } from "@/lib/select-for-scan"
 
 async function copyIdentifier(value: string, label: string): Promise<void> {
   try {
@@ -124,6 +125,7 @@ export function DeviceIdentifierInput({
           id={id}
           value={value}
           onChange={(event) => onChange(event.target.value)}
+          onFocus={selectForScan}
           inputMode={kind === "imei" ? "numeric" : "text"}
           dir={kind === "imei" ? "ltr" : "auto"}
           autoComplete="off"

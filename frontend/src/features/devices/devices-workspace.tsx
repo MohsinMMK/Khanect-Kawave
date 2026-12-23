@@ -18,7 +18,6 @@ import type {
 import { DatabaseRegisterPage } from "@/components/database/database-register-page"
 import { NewPurchaseSheet } from "@/features/purchases/purchase-new-sheet"
 import { useAuth } from "@/lib/auth"
-import { isValidImei } from "@/lib/label-codes"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import type { DeviceView } from "@/lib/types"
@@ -147,8 +146,13 @@ export function DevicesListPage({
           label: "Search by IMEI or serial number",
           placeholder: `Search full ${kind === "imei" ? "IMEI" : "serial"} number…`,
           scan: true,
-          // The search takes one kind of number, the camera reads either.
-          onScan: (code) => setKind(isValidImei(code) ? "imei" : "serial"),
+          // The search takes one kind of number, the camera reads either. A
+          // shop may keep an IMEI without its check digit or with the software
+          // version, and shorter digits may be either, so the choice stands.
+          onScan: (code) => {
+            if (/^\d{14,16}$/.test(code)) setKind("imei")
+            else if (!/^\d+$/.test(code)) setKind("serial")
+          },
         },
         source: (columnsOf) => ({
           kind: "cursor",

@@ -389,6 +389,7 @@ export function catalogItemColumns(
       id: "barcode",
       label: "Barcode",
       read: (row) => row.barcode,
+      scanned: true,
       editable,
       check: (_row, next) => barcodeProblem(next),
       save: (row, value) =>

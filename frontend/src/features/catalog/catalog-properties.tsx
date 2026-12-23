@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   CancelCircleIcon,
@@ -420,6 +420,11 @@ export function ItemProperties({
     return save({ barcode: next || null })
   }
 
+  const barcodeNow = useRef(variant.barcode)
+  useEffect(() => {
+    barcodeNow.current = variant.barcode
+  }, [variant.barcode])
+
   /** The camera saves at once, so it says so and offers the old one back. */
   async function scanBarcode(code: string, before: string | null) {
     if (isValidImei(code)) {
@@ -432,7 +437,11 @@ export function ItemProperties({
       toast.success(`Barcode ${code} saved.`, {
         action: {
           label: "Undo",
-          onClick: () => void saveBarcode(before ?? "").catch(failed),
+          onClick: () => {
+            // Never puts the old one over a barcode changed since.
+            if (barcodeNow.current === code)
+              void saveBarcode(before ?? "").catch(failed)
+          },
         },
       })
     } catch (error) {

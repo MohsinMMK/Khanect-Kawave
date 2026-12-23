@@ -101,9 +101,12 @@ export function CorrectIdentifierSheet({
   const unchanged =
     newValue.trim() === (chosen?.value ?? "") &&
     scope.trim() === (chosen?.manufacturer_scope ?? "")
+  // Two scans joined in one field would otherwise be saved as the IMEI.
+  const imeiInvalid =
+    chosen?.identifier_type === "imei" && !/^\d{8,16}$/.test(newValue.trim())
   function save() {
     setSubmitted(true)
-    if (unchanged) return
+    if (unchanged || imeiInvalid) return
     correct.mutate()
   }
 
@@ -173,6 +176,11 @@ export function CorrectIdentifierSheet({
         {submitted && unchanged ? (
           <p role="alert" className="text-sm text-destructive">
             Nothing to change. Type the correct IMEI or serial number first.
+          </p>
+        ) : submitted && imeiInvalid ? (
+          <p role="alert" className="text-sm text-destructive">
+            IMEI must contain 8 to 16 digits. Check the scanned or pasted
+            number.
           </p>
         ) : submitted && correct.error ? (
           <p role="alert" className="text-sm text-destructive">
