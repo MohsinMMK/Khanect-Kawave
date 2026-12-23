@@ -56,8 +56,11 @@ describe("RecordStatusCell", () => {
     expect(
       await screen.findByRole("alertdialog", { name: "Archive Galaxy S24?" })
     ).toBeInTheDocument()
+    // The menu is gone behind the question, not waiting under it.
+    await waitFor(() => expect(cell).toHaveAttribute("aria-expanded", "false"))
     await user.click(screen.getByRole("button", { name: "Keep active" }))
     expect(onChange).not.toHaveBeenCalled()
+    await waitFor(() => expect(cell).toHaveFocus())
 
     // The cell shows the picked choice until the answer settles, so wait for
     // it to return to Active.

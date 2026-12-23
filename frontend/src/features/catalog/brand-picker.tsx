@@ -1,12 +1,12 @@
 import { useBusinessAction } from "@/lib/use-business-action"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useRef, useState } from "react"
+import { useState } from "react"
 import { Add01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
-import { SELECT_ACTION_VALUE } from "@/components/app-select"
+import { SELECT_ACTION_VALUE, useSelectAction } from "@/hooks/use-select-action"
 import { RecordFieldRow } from "@/components/record-profile"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { FieldError, FieldLabel } from "@/components/ui/field"
@@ -59,7 +59,10 @@ export function BrandPicker({
   const [error, setError] = useState<string | null>(null)
   // New brand was chosen; the panel opens once the list has closed, so its
   // name field keeps the focus.
-  const newChosen = useRef(false)
+  const { choose, onOpenChangeComplete } = useSelectAction(() => {
+    setCreating(true)
+    if (!name.trim()) setName(suggestedName.trim())
+  })
   const offerNew = canWrite && !creating
   const active = brands.data?.filter((brand) => brand.is_active) ?? []
   const [legacy] = useState(() => (brandId ? "" : brandName.trim()))
@@ -111,7 +114,7 @@ export function BrandPicker({
       value={brandId ?? (brandName.trim() && legacy ? "__legacy__" : null)}
       onValueChange={(next) => {
         if (next === SELECT_ACTION_VALUE) {
-          newChosen.current = true
+          choose()
           return
         }
         const brand = active.find((entry) => entry.id === next)
@@ -120,12 +123,7 @@ export function BrandPicker({
           brand?.name ?? (next === "__legacy__" ? legacy : "")
         )
       }}
-      onOpenChangeComplete={(open) => {
-        if (open || !newChosen.current) return
-        newChosen.current = false
-        setCreating(true)
-        if (!name.trim()) setName(suggestedName.trim())
-      }}
+      onOpenChangeComplete={onOpenChangeComplete}
       items={[
         ...(legacy ? [{ value: "__legacy__", label: legacy }] : []),
         ...(inactiveSelection ? [{ value: brandId, label: brandName }] : []),

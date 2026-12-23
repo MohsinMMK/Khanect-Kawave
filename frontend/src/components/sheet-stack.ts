@@ -319,14 +319,14 @@ function releasePage() {
 
 /**
  * A sheet that opens hides the rest of the window from screen readers,
- * except live regions (Base UI's `markOthers`). The agent is one just while
- * the sheet opens, so it stays spoken beside the sheet and a dialog opened
- * later still covers it.
+ * except live regions (Base UI's `markOthers`, which leaves out regions that
+ * are `off`). The agent is one just while the sheet opens, so it stays spoken
+ * beside the sheet and a dialog opened later still covers it.
  */
 function keepAgentSpoken() {
   const agent = dockedAgent()
   if (!agent) return
-  agent.setAttribute("aria-live", "off")
+  agent.setAttribute("aria-live", "polite")
   window.clearTimeout(spokenTimer)
   spokenTimer = window.setTimeout(() => agent.removeAttribute("aria-live"), 100)
 }

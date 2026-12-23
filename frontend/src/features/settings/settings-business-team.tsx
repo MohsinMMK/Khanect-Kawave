@@ -713,7 +713,7 @@ function MemberRow({
                   }}
                 >
                   {jobChoices(features, role).map((job) => (
-                    <DropdownMenuRadioItem key={job} value={job}>
+                    <DropdownMenuRadioItem key={job} value={job} closeOnClick>
                       {t(jobLabel(job))}
                     </DropdownMenuRadioItem>
                   ))}

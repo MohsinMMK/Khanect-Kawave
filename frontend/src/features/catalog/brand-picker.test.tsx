@@ -31,6 +31,8 @@ function renderPicker(canWrite = true) {
 async function chooseNewBrand(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("combobox", { name: "Brand" }))
   await user.click(await screen.findByRole("option", { name: "New brand" }))
+  // The panel opens just after the list has closed.
+  await screen.findByRole("textbox", { name: "New brand name" })
 }
 
 describe("BrandPicker", () => {

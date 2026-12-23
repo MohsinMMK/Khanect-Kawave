@@ -271,6 +271,7 @@ export function DatabaseSelectCell({
   onSave,
   readOnly = false,
   wrapped = false,
+  closeOnChoose = false,
 }: {
   value: string
   label: string
@@ -278,6 +279,8 @@ export function DatabaseSelectCell({
   onSave?: (next: string) => Promise<unknown> | void
   readOnly?: boolean
   wrapped?: boolean
+  /** Closes the menu on a choice, for one that opens a question first. */
+  closeOnChoose?: boolean
 }) {
   const [pending, saveNow] = usePendingSave<string>(failed)
   const current = pending ?? value
@@ -311,6 +314,7 @@ export function DatabaseSelectCell({
             <DropdownMenuRadioItem
               key={choice.value || "none"}
               value={choice.value}
+              closeOnClick={closeOnChoose}
             >
               {choice.value ? (
                 <OptionChip option={choice} />

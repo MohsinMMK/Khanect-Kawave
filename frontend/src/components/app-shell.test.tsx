@@ -586,7 +586,7 @@ describe("AppShell role nav", () => {
       within(sidebar).getByRole("button", { name: /Search & actions/ })
     )
     // No animation-complete timer: the same click closes the sheet and opens the palette.
-    expect(sidebar).not.toHaveAttribute("data-open")
+    expect(sidebar).not.toBeInTheDocument()
     const input = screen.getByPlaceholderText("Search…")
     expect(
       screen.getByRole("dialog", { name: "Search & actions" })

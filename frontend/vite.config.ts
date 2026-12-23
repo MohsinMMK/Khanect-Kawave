@@ -8,6 +8,28 @@ import { contentPolicy } from "./qa/content-policy.ts"
 const apiProxyTarget =
   process.env.KHANECT_API_PROXY_TARGET ?? "http://127.0.0.1:8080"
 
+// Since 4.5 the icon package's main entry is one file with every icon, which
+// cannot be split: icons used only on lazy screens would all load at start-up.
+// Production builds read its one-file-per-icon entry instead. Development and
+// tests keep the single file, which loads faster there.
+const splitIcons = {
+  name: "kawave:split-icons",
+  apply: "build" as const,
+  config: () => ({
+    resolve: {
+      alias: [
+        {
+          find: /^@hugeicons\/core-free-icons$/,
+          replacement: path.resolve(
+            import.meta.dirname,
+            "node_modules/@hugeicons/core-free-icons/dist/esm/index.barrel.js"
+          ),
+        },
+      ],
+    },
+  }),
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   lint: {
@@ -325,6 +347,7 @@ export default defineConfig({
     ],
   },
   plugins: [
+    splitIcons,
     tanstackRouter({
       target: "react",
       autoCodeSplitting: true,

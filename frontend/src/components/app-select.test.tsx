@@ -85,6 +85,38 @@ describe("AppSelect", () => {
     expect(screen.getByLabelText("Period")).not.toHaveTextContent("e577ccb4")
   })
 
+  it("drops a chosen value that leaves the list, but keeps one nobody touched", async () => {
+    const user = userEvent.setup()
+    const options = [
+      { value: "sale-1", label: "SI-1" },
+      { value: "sale-2", label: "SI-2" },
+    ]
+    const select = (onChange: () => void, shown: typeof options) => (
+      <AppSelect
+        id="sale"
+        value="sale-1"
+        onChange={onChange}
+        placeholder="Not applied"
+        options={shown}
+        aria-label="Sale"
+      />
+    )
+    const untouched = vi.fn()
+    const stored = render(select(untouched, options))
+    stored.rerender(select(untouched, options.slice(1)))
+    expect(untouched).not.toHaveBeenCalled()
+    stored.unmount()
+
+    const onChange = vi.fn()
+    const { rerender } = render(select(onChange, options))
+    await user.click(screen.getByLabelText("Sale"))
+    await user.click(await screen.findByRole("option", { name: "SI-1" }))
+    onChange.mockClear()
+    rerender(select(onChange, options.slice(1)))
+    rerender(select(onChange, options.slice(1)))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("")
+  })
+
   it("keeps text direction on the field and its list, and locks inside a disabled fieldset", async () => {
     const onChange = vi.fn()
     const user = userEvent.setup()

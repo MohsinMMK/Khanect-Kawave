@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { Add01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { cn } from "cn"
@@ -12,9 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-
-/** The value of a list's last "New …" choice; never saved. */
-export const SELECT_ACTION_VALUE = "__app_select_action__"
+import { SELECT_ACTION_VALUE, useSelectAction } from "@/hooks/use-select-action"
 
 export function AppSelect({
   id,
@@ -64,7 +62,9 @@ export function AppSelect({
   width?: "full" | "fit"
 }) {
   const emptyValue = "__app_select_empty__"
-  const actionChosen = useRef(false)
+  const { choose, onOpenChangeComplete } = useSelectAction(() =>
+    action?.onSelect()
+  )
   const selectableOptions: typeof options = clearLabel
     ? [{ value: emptyValue, label: clearLabel }, ...options]
     : options
@@ -72,6 +72,19 @@ export function AppSelect({
     ? options.find((option) => option.value === value)
     : undefined
   const selectedMedia = selected?.media
+  // A choice that leaves the list after it was picked, such as an invoice paid
+  // meanwhile, is dropped with what depends on it. Base UI is given no value
+  // then (see below), so it can't. A list nobody opened keeps what was stored.
+  const opened = useRef(false)
+  const listed = useRef("")
+  useEffect(() => {
+    if (selected) {
+      listed.current = value
+    } else if (opened.current && value && listed.current === value) {
+      listed.current = ""
+      onChange("")
+    }
+  })
   return (
     <Select
       // A value no choice carries (a list still loading, a choice since
@@ -79,16 +92,15 @@ export function AppSelect({
       value={selected ? value : null}
       onValueChange={(next) => {
         if (next === SELECT_ACTION_VALUE) {
-          actionChosen.current = true
+          choose()
           return
         }
         onChange(!next || next === emptyValue ? "" : next)
       }}
-      onOpenChangeComplete={(open) => {
-        if (open || !actionChosen.current) return
-        actionChosen.current = false
-        action?.onSelect()
+      onOpenChange={(open) => {
+        if (open) opened.current = true
       }}
+      onOpenChangeComplete={onOpenChangeComplete}
       disabled={disabled}
       readOnly={readOnly}
       items={

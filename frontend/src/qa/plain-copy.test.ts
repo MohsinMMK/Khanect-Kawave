@@ -1,18 +1,14 @@
 import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import {
-  createScanner,
-  type Scanner,
-  SyntaxKind,
-} from "typescript/unstable/ast"
+import { createScanner, type Scanner, SyntaxKind } from "typescript/ast"
 import { describe, expect, it } from "vite-plus/test"
 
 /**
  * FU-07 rendered-copy guard: staff screens must use plain words, never
  * technical wording such as "server default" or raw "idempotency". It
  * tokenizes every user-visible source string under frontend/src with the
- * TypeScript scanner from devDependencies (`typescript/unstable/ast`, whose
+ * TypeScript scanner from devDependencies (`typescript/ast`, whose
  * `SyntaxKind` member names differ from the classic API) and matches whole
  * words only.
  *

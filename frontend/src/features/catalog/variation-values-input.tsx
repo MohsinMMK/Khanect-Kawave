@@ -82,6 +82,11 @@ export function VariationValuesInput({
                 placeholder={
                   chips.length ? undefined : suggestions.slice(0, 3).join(", ")
                 }
+                onKeyDown={(event) => {
+                  // Space in an empty field would choose the first suggestion,
+                  // so "128 GB, 256 GB" would add a size nobody typed.
+                  if (event.key === " " && !text) event.preventBaseUIHandler()
+                }}
                 onBlur={() => add(text)}
               />
             </>

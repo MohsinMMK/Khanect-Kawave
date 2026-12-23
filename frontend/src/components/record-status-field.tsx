@@ -185,6 +185,7 @@ export function RecordStatusCell({
         value={active ? "active" : "archived"}
         label="Status"
         wrapped={wrapped}
+        closeOnChoose
         options={[
           { value: "active", label: "Active", tone: "success" },
           { value: "archived", label: inactiveLabel, tone: "secondary" },
