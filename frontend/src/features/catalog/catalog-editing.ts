@@ -3,17 +3,20 @@ import { useMemo } from "react"
 
 import type { DatabaseOption } from "@/components/database/database-model"
 import {
+  deleteProductTrim,
   fetchItemPricing,
   reorderCatalogCategories,
   replaceItemPricing,
   updateBrand,
   updateCatalogCategory,
   updateProduct,
+  updateProductTrim,
   updateService,
   updateVariant,
 } from "@/lib/api"
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
+import { businessQueryKey } from "@/lib/session-runtime"
 import type { Brand, CatalogCategory } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
@@ -24,7 +27,7 @@ import { itemSaveError, shopPriceRule } from "./catalog-utils"
  * views"), as Customers do: names, codes, prices and a model's brand and
  * category save from their cells, for people who may change the catalog,
  * on active records only. Status still changes on the record (archiving
- * asks first), and stock, tracking and editions only show.
+ * asks first), and stock and tracking only show.
  */
 
 export type CatalogEditing = {
@@ -52,6 +55,12 @@ export type CatalogEditing = {
     id: string,
     patch: Parameters<typeof updateProduct>[1]
   ) => Promise<unknown>
+  /** Renames an edition of a product. */
+  edition: (
+    productId: string,
+    trimId: string,
+    patch: { name: string }
+  ) => Promise<unknown>
   brand: (id: string, patch: { name: string }) => Promise<unknown>
   service: (
     id: string,
@@ -75,6 +84,7 @@ export const CATALOG_READ_ONLY: CatalogEditing = {
   item: async () => undefined,
   price: async () => undefined,
   product: async () => undefined,
+  edition: async () => undefined,
   brand: async () => undefined,
   service: async () => undefined,
   category: async () => undefined,
@@ -120,6 +130,50 @@ export function amountOrNull(value: string): string | null {
   return value.trim() ? parseStaffMoney(value) : null
 }
 
+/** A product's editions, as its sheet, Add item and the item form read them. */
+export function productTrimsKey(productId: string) {
+  return businessQueryKey(["catalog", "trims", productId])
+}
+
+/**
+ * Renames or removes an edition, then refreshes what names it: the
+ * product's editions, the catalog tree and lists, and the till's items.
+ */
+export function useEditionSaves() {
+  const client = useQueryClient()
+  const businessAction = useBusinessAction()
+  return useMemo(() => {
+    const refresh = async (productId: string) => {
+      try {
+        await Promise.all(
+          [
+            productTrimsKey(productId),
+            keys.products,
+            keys.variants,
+            keys.sellVariants,
+          ].map((queryKey) => client.invalidateQueries({ queryKey }))
+        )
+      } catch {
+        // The save succeeded; the next refetch catches up.
+      }
+    }
+    return {
+      rename: async (
+        productId: string,
+        trimId: string,
+        patch: { name: string }
+      ) => {
+        await businessAction(() => updateProductTrim(productId, trimId, patch))
+        await refresh(productId)
+      },
+      remove: async (productId: string, trimId: string) => {
+        await businessAction(() => deleteProductTrim(productId, trimId))
+        await refresh(productId)
+      },
+    }
+  }, [client, businessAction])
+}
+
 /** Active brands by name, for a picker. */
 export function catalogBrandChoices(
   brands: readonly Brand[] | undefined
@@ -152,6 +206,7 @@ export function useCatalogEditing(access: {
 }): CatalogEditing {
   const client = useQueryClient()
   const businessAction = useBusinessAction()
+  const { rename: edition } = useEditionSaves()
   const { canWrite, canSetCost, canPrice, brands, categories } = access
   return useMemo(() => {
     const refresh = async (...queryKeys: readonly (readonly unknown[])[]) => {
@@ -205,6 +260,7 @@ export function useCatalogEditing(access: {
         await businessAction(() => updateProduct(id, patch))
         await refresh(keys.products, keys.variants, keys.sellVariants)
       },
+      edition,
       brand: async (id, patch) => {
         await businessAction(() => updateBrand(id, patch))
         await refresh(keys.brands, keys.products, keys.sellVariants)
@@ -225,6 +281,7 @@ export function useCatalogEditing(access: {
   }, [
     client,
     businessAction,
+    edition,
     canWrite,
     canSetCost,
     canPrice,

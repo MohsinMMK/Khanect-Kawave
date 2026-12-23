@@ -1,4 +1,3 @@
-import { businessQueryKey } from "@/lib/session-runtime"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useState } from "react"
@@ -28,6 +27,7 @@ import {
 import { keys } from "@/lib/query-keys"
 import { useShop } from "@/lib/business-type"
 import type { Variant } from "@/lib/types"
+import { productTrimsKey } from "./catalog-editing"
 import {
   changedVariantFields,
   itemSaveError,
@@ -83,7 +83,7 @@ export function VariantEditSheet({
     queryFn: fetchCatalogBaseUnits,
   })
   const trims = useQuery({
-    queryKey: businessQueryKey(["catalog", "trims", variant.product_id]),
+    queryKey: productTrimsKey(variant.product_id),
     queryFn: () => fetchProductTrims(variant.product_id),
   })
   const dirty = JSON.stringify(draft) !== JSON.stringify(variantWrite(variant))

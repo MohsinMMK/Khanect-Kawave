@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import type { DatabaseColumn } from "@/components/database/database-model"
 import type { CatalogBrandRegisterRow } from "@/lib/api-registers"
 
-import { testCatalog } from "./catalog-database-test-fixtures"
+import { testCatalog, testProduct } from "./catalog-database-test-fixtures"
 import {
   CATALOG_READ_ONLY,
   amountOrNull,
@@ -42,6 +42,7 @@ function editingSpy(patch: Partial<CatalogEditing> = {}): CatalogEditing {
     item: vi.fn(async () => undefined),
     price: vi.fn(async () => undefined),
     product: vi.fn(async () => undefined),
+    edition: vi.fn(async () => undefined),
     brand: vi.fn(async () => undefined),
     service: vi.fn(async () => undefined),
     category: vi.fn(async () => undefined),
@@ -204,6 +205,50 @@ describe("catalog tree names", () => {
     await user.clear(field)
     await user.type(field, "Apple Inc{Enter}")
     expect(editing.brand).toHaveBeenCalledWith("b-apple", { name: "Apple Inc" })
+  })
+
+  const edition: CatalogTreeRow = {
+    kind: "edition",
+    rowId: "edition:p-iphone:t-pro",
+    model: {
+      ...testProduct({ id: "p-iphone", name: "iPhone 17" }),
+      item_count: 1,
+      trim_count: 1,
+      price_min: null,
+      price_max: null,
+    } as Extract<CatalogTreeRow, { kind: "edition" }>["model"],
+    trim: {
+      id: "t-pro",
+      product_id: "p-iphone",
+      name: "Pro",
+      position: 0,
+      is_active: true,
+    },
+    items: [],
+  }
+
+  it("renames an edition from its row, and refuses a blank name", async () => {
+    const user = userEvent.setup()
+    const editing = editingSpy()
+    showCell(catalogTreeColumns({ cost: true }, editing), "name", edition)
+    const field = screen.getByLabelText("Edition")
+    await user.clear(field)
+    await user.type(field, "{Enter}")
+    expect(editing.edition).not.toHaveBeenCalled()
+    await user.type(field, "Pro Max{Enter}")
+    expect(editing.edition).toHaveBeenCalledWith("p-iphone", "t-pro", {
+      name: "Pro Max",
+    })
+  })
+
+  it("keeps an archived model's edition read only", () => {
+    const editing = editingSpy()
+    showCell(catalogTreeColumns({ cost: true }, editing), "name", {
+      ...edition,
+      model: { ...edition.model, is_active: false },
+    })
+    for (const field of screen.queryAllByRole("textbox"))
+      expect(field).toHaveProperty("readOnly", true)
   })
 
   it("keeps an archived brand and No brand read only", () => {

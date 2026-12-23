@@ -91,7 +91,6 @@ import {
 import { compressProductPhoto } from "@/lib/image-compress"
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
-import { businessQueryKey } from "@/lib/session-runtime"
 import { deviceStatusPhrase } from "@/lib/staff-labels"
 import type {
   CatalogCategory,
@@ -101,6 +100,7 @@ import type {
 } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
+import { productTrimsKey } from "./catalog-editing"
 import { BrandPicker } from "./brand-picker"
 import { CategoryPicker } from "./category-picker"
 import { CatalogLabelSample } from "./catalog-label-print-lazy"
@@ -507,7 +507,7 @@ export function useAddItem({
       : undefined
 
   const trims = useQuery({
-    queryKey: businessQueryKey(["catalog", "trims", productId]),
+    queryKey: productTrimsKey(productId),
     queryFn: () => fetchProductTrims(productId),
     enabled: active && Boolean(product) && !isService,
   })

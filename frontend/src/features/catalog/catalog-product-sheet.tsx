@@ -51,6 +51,7 @@ import {
 import { CatalogProductTile } from "./catalog-registers"
 import { productBrandName, type ProductSummary } from "./catalog-register-model"
 import type { CatalogActionDefinition, CatalogPeekNav } from "./catalog-views"
+import { ProductEditions } from "./catalog-product-editions"
 import { ProductProperties } from "./catalog-properties"
 import { useProductSave } from "./product-save"
 
@@ -104,8 +105,8 @@ const PRODUCT_ITEM_COLUMNS_NO_DEVICES = catalogItemColumns({
 /**
  * A product (brand and model) as the shared side peek (`DatabasePeek`),
  * laid out like a customer's: the band (close, previous and next, the ⋯
- * menu), then its picture and name, the one-tap actions, its details and
- * its Items table. `nested` is an item opened from Items: its peek sits
+ * menu), then its picture and name, the one-tap actions, its details, its
+ * Items table and its editions. `nested` is an item opened from Items: its peek sits
  * over this one (`covered`) and closing it shows this page again. With
  * `presentation="page"` the same record fills the catalog page in place of
  * the register, laid out like the customer's full page (`RecordPage`):
@@ -405,7 +406,10 @@ function ProductPeekPage({
   )
 }
 
-/** The product's Items table, always there, under its details. */
+/**
+ * The product's Items table, always there, under its details, then its
+ * editions when it has any.
+ */
 function ProductSections({
   summary,
   canWrite,
@@ -458,6 +462,7 @@ function ProductSections({
         sortInBrowser
         download={{ noun: ["item", "items"] }}
       />
+      <ProductEditions summary={summary} canWrite={canWrite} />
     </RecordSections>
   )
 }

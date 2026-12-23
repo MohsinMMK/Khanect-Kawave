@@ -750,9 +750,9 @@ function rowActive(row: CatalogTreeRow) {
 }
 
 /**
- * Saves a renamed brand, model or item from its Name cell, for people who
- * may change the catalog, on active records; No brand and editions rename
- * only on their record.
+ * Saves a renamed brand, model, edition or item from its Name cell, for
+ * people who may change the catalog, on active records; No brand has no
+ * name of its own.
  */
 function nameSave(
   row: CatalogTreeRow,
@@ -770,6 +770,13 @@ function nameSave(
         editing.product(row.model.id, {
           name: requiredText(value, "A model needs a name."),
         })
+    case "edition":
+      return row.model.is_active
+        ? (value) =>
+            editing.edition(row.model.id, row.trim.id, {
+              name: requiredText(value, "An edition needs a name."),
+            })
+        : undefined
     case "item":
       return (value) =>
         editing.item(row.item.id, {
@@ -867,8 +874,8 @@ function itemCost(row: CatalogTreeRow): number | null {
 
 /**
  * Every column of the tree; a kind fills only what it has (a brand has no
- * price, an edition no item code). A brand's, model's or item's name saves
- * from its cell (`nameSave`); the other figures only show here and change
+ * price, an edition no item code). A brand's, model's, edition's or item's
+ * name saves from its cell (`nameSave`); the other figures only show here and change
  * on the record or the Items tab. `cost` adds the
  * items' Cost price, as on Products.
  *

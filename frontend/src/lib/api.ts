@@ -1697,6 +1697,26 @@ export function fetchProductTrims(productId: string) {
   return apiRequest<ProductTrim[]>("GET", `/api/products/${productId}/trims`)
 }
 
+export function updateProductTrim(
+  productId: string,
+  trimId: string,
+  body: { name: string }
+) {
+  return apiRequest<ProductTrim>(
+    "PATCH",
+    `/api/products/${productId}/trims/${trimId}`,
+    { body }
+  )
+}
+
+/** Removes an edition; its items stay, without one. */
+export function deleteProductTrim(productId: string, trimId: string) {
+  return apiRequest<void>(
+    "DELETE",
+    `/api/products/${productId}/trims/${trimId}`
+  )
+}
+
 export function fetchVariantUnitProfiles() {
   return apiRequest<VariantUnitProfile[]>("GET", "/api/catalog/unit-profiles")
 }
