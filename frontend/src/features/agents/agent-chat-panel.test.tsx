@@ -930,6 +930,24 @@ describe("an agent that is gone while its chat is open", () => {
     )
   })
 
+  it("waits for the Ask button when the browser draws before the chat closes", async () => {
+    const user = userEvent.setup()
+    const { readAgents } = renderFrame()
+    await ask(user)
+    // The next frame comes at once, ahead of the close being drawn.
+    const frames = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        queueMicrotask(() => callback(performance.now()))
+        return 0
+      })
+    switchOff()
+    await readAgents()
+    await waitFor(() => expect(dockedCard()).toBeNull())
+    frames.mockRestore()
+    expect(screen.getByRole("button", { name: "Ask" })).toHaveFocus()
+  })
+
   it("gives the cursor to the sheet open beside it", async () => {
     const user = userEvent.setup()
     const { readAgents } = renderFrame()

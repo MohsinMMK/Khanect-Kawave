@@ -100,10 +100,21 @@ export function AgentChatPanel({
   // Kept here, where the card and the drawer share it: a window that crosses
   // 1024px moves the chat from one to the other.
   const focusedVisit = useRef<number | null>(null)
+  // The cursor goes back once the panel has left the page, not before: the Ask
+  // button comes back in that same update.
+  const goBack = useRef<(() => void) | null>(null)
   const closeByHand = useCallback(() => {
+    goBack.current = () => returnFocus(opener)
     close()
-    requestAnimationFrame(() => returnFocus(opener))
   }, [close, opener])
+  useLayoutEffect(
+    () => () => {
+      const back = goBack.current
+      goBack.current = null
+      if (back) requestAnimationFrame(back)
+    },
+    []
+  )
   const body = ready ? (
     <PanelBody
       control={control}
