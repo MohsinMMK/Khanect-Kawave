@@ -23,6 +23,7 @@ import {
   ViewIcon,
 } from "@hugeicons/core-free-icons"
 
+import { ScanCameraButton } from "@/components/scan-camera-button"
 import { Button } from "@/components/ui/button"
 import {
   DatabaseBarButton,
@@ -114,6 +115,8 @@ type DatabaseSearch = {
   /** The field's name for screen readers, such as "Search customers". */
   label: string
   placeholder?: string
+  /** Offers the camera beside the search, where it finds an IMEI or serial. */
+  scan?: boolean
 }
 
 type DatabaseToolbarProps<R> = {
@@ -418,6 +421,12 @@ export function DatabaseToolbar<R>({
         </DatabaseBarChoices>
 
         {hideSearch ? null : <SearchField search={search} />}
+        {!hideSearch && search.scan ? (
+          <ScanCameraButton
+            onScan={search.onChange}
+            button={<DatabaseBarButton />}
+          />
+        ) : null}
         <ViewSettingsButton
           views={views}
           columns={columns}
@@ -491,6 +500,9 @@ function SearchField({ search }: { search: DatabaseSearch }) {
           event.stopPropagation()
           search.onChange("")
           setOpen(false)
+        } else if (event.key === "Enter") {
+          // A scanner ends with Enter; its next code replaces this one.
+          event.currentTarget.select()
         }
       }}
     />

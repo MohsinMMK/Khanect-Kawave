@@ -10,8 +10,11 @@ import {
   ComboboxItem,
   ComboboxList,
 } from "@/components/ui/combobox"
+import { ScanCameraButton } from "@/components/scan-camera-button"
+import { Button } from "@/components/ui/button"
 import { PartyCreateSheet } from "@/features/parties/party-create-sheet"
 import { customerMatches } from "@/features/parties/customer-search"
+import { toast } from "@/lib/toast"
 import { deviceIdentityLabel } from "@/lib/staff-labels"
 import type { DeviceView, Party, Variant } from "@/lib/types"
 
@@ -183,6 +186,17 @@ export function TradeInDevicePicker({
     return `${deviceName(variantOf(device))} · ${deviceIdentityLabel(device)}`
   }
 
+  function chooseScanned(code: string) {
+    const scanned = devices.find((device) =>
+      device.identifiers.some(
+        (identifier) =>
+          identifier.value.toLocaleLowerCase() === code.toLocaleLowerCase()
+      )
+    )
+    if (scanned) onChange(scanned.id)
+    else toast.error(`No device in stock has the number ${code}.`)
+  }
+
   return (
     <Combobox<string>
       items={items}
@@ -209,15 +223,22 @@ export function TradeInDevicePicker({
       disabled={disabled}
       autoHighlight
     >
-      <ComboboxInput
-        id={id}
-        placeholder="Model, item code, IMEI or serial"
-        disabled={disabled}
-        className="w-full"
-        triggerLabel="Show devices in stock"
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
-      />
+      <div className="flex w-full items-center gap-2">
+        <ComboboxInput
+          id={id}
+          placeholder="Model, item code, IMEI or serial"
+          disabled={disabled}
+          className="w-full"
+          triggerLabel="Show devices in stock"
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+        />
+        <ScanCameraButton
+          onScan={chooseScanned}
+          disabled={disabled}
+          button={<Button type="button" variant="ghost" size="icon" />}
+        />
+      </div>
       <ComboboxContent>
         <ComboboxEmpty>
           {devices.length ? "No matching device" : "No device is in stock"}

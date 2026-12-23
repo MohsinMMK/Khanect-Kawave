@@ -359,8 +359,8 @@ Calibration:
 
 Settings → Printer and scanner holds the setup steps for this device. The app never pairs a device itself; it uses only what the browser offers on every platform:
 
-- **Scanners:** any scanner in keyboard (HID) mode, over USB, a USB receiver or Bluetooth paired in the phone's or computer's own settings. Phones usually need the scanner's "Bluetooth HID" setup barcode from its manual first.
-- **Camera:** the browser camera (https only), the same scanner Sell uses; Test camera checks permission and reading.
+- **Scanners:** any scanner in keyboard (HID) mode, over USB, a USB receiver or Bluetooth paired in the phone's or computer's own settings. Phones usually need the scanner's "Bluetooth HID" setup barcode from its manual first. Choose a 2D model: some phone boxes carry QR or Data Matrix codes that a 1D laser cannot read.
+- **Camera:** any camera the browser offers (phone, tablet, laptop or webcam; https only), the same scanner Sell uses; Test camera checks permission and reading. With several cameras, choose one in the scanner. The app's own reader is a WebAssembly file served from Kawave, so a web server content policy must keep `'wasm-unsafe-eval'` in `script-src`.
 - **Receipt and document printers:** the system print dialog. iPhone and iPad print to AirPrint printers only; a Bluetooth-only receipt printer cannot print from them. Android uses the printer maker's print service app or Mopria. Windows and macOS need the printer driver; for 80 mm receipts choose 80 mm paper, no margins, and turn off browser headers and footers. Print test page checks both edges, Arabic and Latin text.
 - The paper chosen there is a per-browser Print / PDF preference for that shop and person; it does not change the shop default.
 

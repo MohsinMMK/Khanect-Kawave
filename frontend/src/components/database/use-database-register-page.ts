@@ -358,6 +358,8 @@ export type DatabaseRegisterUrl<S> = {
 type DatabaseSearchWords = {
   label: string
   placeholder: string
+  /** Offers the camera beside the search, where it finds an IMEI or serial. */
+  scan?: boolean
   /** False keeps the search in the page, out of the URL. */
   inUrl?: boolean
 }

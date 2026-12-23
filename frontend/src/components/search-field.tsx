@@ -1,4 +1,9 @@
-import { useRef, type ComponentProps, type RefObject } from "react"
+import {
+  useRef,
+  type ComponentProps,
+  type ReactNode,
+  type RefObject,
+} from "react"
 import { Cancel01Icon, Search01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -22,6 +27,8 @@ type SearchFieldProps = Omit<
   inputRef?: RefObject<HTMLInputElement | null>
   /** Desktop keyboard hint shown while the field is empty, e.g. "/". */
   shortcut?: string
+  /** A button at the field's end, such as the camera for a scanned code. */
+  end?: ReactNode
 }
 
 /** Shared search anatomy; callers retain filtering, debounce and draft scope. */
@@ -34,6 +41,7 @@ export function SearchField({
   inputRef,
   disabled,
   shortcut,
+  end,
   ...props
 }: SearchFieldProps) {
   const internalRef = useRef<HTMLInputElement>(null)
@@ -74,6 +82,7 @@ export function SearchField({
           </InputGroupButton>
         </InputGroupAddon>
       ) : null}
+      {end ? <InputGroupAddon align="inline-end">{end}</InputGroupAddon> : null}
     </InputGroup>
   )
 }

@@ -248,6 +248,7 @@ export function PurchasesWorkspace({
         search: {
           label: "Search purchase, supplier, IMEI or serial",
           placeholder: "Search purchase, supplier, product or IMEI",
+          scan: true,
         },
         source: (columnsOf) => ({
           kind: "paged",

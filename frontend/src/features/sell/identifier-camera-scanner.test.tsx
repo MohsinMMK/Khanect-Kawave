@@ -1,67 +1,78 @@
 import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import type { IScannerControls } from "@zxing/browser"
-import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
+
+import type * as CameraBarcodes from "@/lib/camera-barcodes"
+import type { CameraCode } from "@/lib/camera-barcodes"
+import {
+  CAMERA_CHOICE_STORAGE_KEY,
+  readCameraChoice,
+} from "@/lib/camera-choice"
 
 import { IdentifierCameraScanner } from "./identifier-camera-scanner"
 
-// Counts the scanner's renders: it asks once per render.
-const layout = vi.hoisted(() => ({ asked: vi.fn(() => false) }))
-vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: layout.asked }))
+const readerMocks = vi.hoisted(() => ({ create: vi.fn(), read: vi.fn() }))
 
-type ScanCallback = (
-  result: { getText: () => string } | undefined,
-  error: unknown,
-  controls: IScannerControls
-) => void
-
-const scannerMocks = vi.hoisted(() => ({
-  decodeFromConstraints: vi.fn(),
+vi.mock("@/lib/camera-barcodes", async (importOriginal) => ({
+  ...(await importOriginal<typeof CameraBarcodes>()),
+  createCameraBarcodeReader: readerMocks.create,
 }))
 
-vi.mock("@zxing/browser", () => ({
-  BrowserMultiFormatReader: class {
-    decodeFromConstraints = scannerMocks.decodeFromConstraints
-  },
-}))
+const IMEI_1 = "490154203237518"
+const IMEI_2 = "356938035643809"
 
-const originalMediaDevices = Object.getOwnPropertyDescriptor(
-  navigator,
-  "mediaDevices"
-)
-const originalInnerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth")
-const originalPermissions = Object.getOwnPropertyDescriptor(
-  navigator,
-  "permissions"
-)
+/** A code in a 1000 × 1000 picture; the middle of it unless told otherwise. */
+function code(value: string, top = 480, left = 400): CameraCode {
+  return { value, left, top, width: 200, height: 40 }
+}
 
-afterEach(() => {
-  layout.asked.mockClear()
-  vi.unstubAllGlobals()
-  vi.restoreAllMocks()
-  scannerMocks.decodeFromConstraints.mockReset()
-  if (originalMediaDevices) {
-    Object.defineProperty(navigator, "mediaDevices", originalMediaDevices)
-  } else {
-    Reflect.deleteProperty(navigator, "mediaDevices")
-  }
-  if (originalPermissions) {
-    Object.defineProperty(navigator, "permissions", originalPermissions)
-  } else {
-    Reflect.deleteProperty(navigator, "permissions")
-  }
-  if (originalInnerWidth) {
-    Object.defineProperty(window, "innerWidth", originalInnerWidth)
-  } else {
-    Reflect.deleteProperty(window, "innerWidth")
-  }
-})
+/** What the next frames read, one list each; nothing after the last. */
+function showFrames(...frames: CameraCode[][]) {
+  for (const frame of frames) readerMocks.read.mockResolvedValueOnce(frame)
+}
 
-function enableCamera() {
+/** Waits until every queued frame has been read and handled. */
+async function framesRead(count: number) {
+  await waitFor(
+    () => expect(readerMocks.read.mock.calls.length).toBeGreaterThan(count),
+    { timeout: 4000 }
+  )
+}
+
+function fakeCamera({
+  deviceId = "back",
+  capabilities = {},
+}: { deviceId?: string; capabilities?: object } = {}) {
+  const track = Object.assign(new EventTarget(), {
+    stop: vi.fn(),
+    getSettings: () => ({ deviceId }),
+    getCapabilities: () => capabilities,
+    applyConstraints: vi.fn().mockResolvedValue(undefined),
+  })
+  const stream = {
+    getTracks: () => [track],
+    getVideoTracks: () => [track],
+  }
+  return { track, stream }
+}
+
+function enableCamera(
+  camera = fakeCamera(),
+  devices: { deviceId: string; label: string }[] = []
+) {
+  const getUserMedia = vi.fn().mockResolvedValue(camera.stream)
   Object.defineProperty(navigator, "mediaDevices", {
     configurable: true,
-    value: { getUserMedia: vi.fn() },
+    value: Object.assign(new EventTarget(), {
+      getUserMedia,
+      enumerateDevices: vi
+        .fn()
+        .mockResolvedValue(
+          devices.map((device) => ({ kind: "videoinput", ...device }))
+        ),
+    }),
   })
+  return { getUserMedia, track: camera.track }
 }
 
 function setCameraPermission(state: PermissionState) {
@@ -77,61 +88,87 @@ function setCameraPermission(state: PermissionState) {
   return status
 }
 
+function codesRead() {
+  const list = screen.getByLabelText("Codes read")
+  return [...list.querySelectorAll("dt")].map(
+    (term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`
+  )
+}
+
+const READY = "Hold the barcode steady inside the frame."
+
+beforeEach(() => {
+  readerMocks.read.mockResolvedValue([])
+  readerMocks.create.mockResolvedValue(readerMocks.read)
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined)
+  vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(4)
+  vi.spyOn(HTMLVideoElement.prototype, "videoWidth", "get").mockReturnValue(
+    1000
+  )
+  vi.spyOn(HTMLVideoElement.prototype, "videoHeight", "get").mockReturnValue(
+    1000
+  )
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  readerMocks.create.mockReset()
+  readerMocks.read.mockReset()
+  Reflect.deleteProperty(navigator, "mediaDevices")
+  Reflect.deleteProperty(navigator, "permissions")
+  window.localStorage.clear()
+})
+
 describe("identifier camera scanner", () => {
-  it("fills the captured identifier and stops scanning without adding a device", async () => {
-    enableCamera()
-    const stop = vi.fn()
-    const controls: IScannerControls = { stop }
-    let decode: ScanCallback | undefined
-    scannerMocks.decodeFromConstraints.mockImplementation(
-      async (
-        constraints: MediaStreamConstraints,
-        _preview: HTMLVideoElement,
-        callback: ScanCallback
-      ) => {
-        expect(constraints.video).toEqual({
-          facingMode: { ideal: "environment" },
-        })
-        decode = callback
-        return controls
-      }
-    )
+  it("takes a code two frames agree on, then closes and stops the camera", async () => {
+    const { getUserMedia, track } = enableCamera()
+    // The first is a misread: no second frame agrees with it.
+    showFrames([code("490154203237510")], [code(IMEI_1)], [], [code(IMEI_1)])
     const onOpenChange = vi.fn()
     const onScan = vi.fn()
 
     render(
       <IdentifierCameraScanner onOpenChange={onOpenChange} onScan={onScan} />
     )
-    await waitFor(() => expect(decode).toBeDefined())
 
-    act(() => {
-      decode?.({ getText: () => " 123456789012345 " }, undefined, controls)
-    })
-
-    expect(onScan).toHaveBeenCalledWith("123456789012345")
+    await waitFor(() => expect(onScan).toHaveBeenCalled(), { timeout: 4000 })
+    expect(onScan.mock.calls).toEqual([[IMEI_1]])
     expect(onOpenChange).toHaveBeenCalledWith(false)
-    expect(stop).toHaveBeenCalled()
+    expect(track.stop).toHaveBeenCalled()
+    expect(getUserMedia).toHaveBeenCalledWith({
+      audio: false,
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+      },
+    })
+  })
+
+  it("takes the code in the frame, not another on the same label", async () => {
+    enableCamera()
+    const label = [code(IMEI_2, 20), code(IMEI_1)]
+    showFrames(label, label)
+    const onScan = vi.fn()
+
+    render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={onScan} />)
+
+    await waitFor(() => expect(onScan).toHaveBeenCalledWith(IMEI_1), {
+      timeout: 4000,
+    })
   })
 
   it("reads a whole box label, lists codes read twice, swaps the IMEIs and hands them over", async () => {
-    enableCamera()
-    const stop = vi.fn()
-    const controls: IScannerControls = { stop }
-    let decode: ScanCallback | undefined
-    scannerMocks.decodeFromConstraints.mockImplementation(
-      async (
-        _constraints: MediaStreamConstraints,
-        _preview: HTMLVideoElement,
-        callback: ScanCallback
-      ) => {
-        decode = callback
-        return controls
-      }
+    const { track } = enableCamera()
+    const barcode = "8806095299525"
+    showFrames(
+      [code(IMEI_1, 100), code(IMEI_2, 300), code("111", 700)],
+      [code(IMEI_1, 100), code(IMEI_2, 300), code(barcode, 500)],
+      [code(barcode, 500)]
     )
     const onOpenChange = vi.fn()
     const onLabel = vi.fn()
-    const read = (text: string) =>
-      act(() => decode?.({ getText: () => text }, undefined, controls))
     const user = userEvent.setup()
 
     render(
@@ -140,59 +177,34 @@ describe("identifier camera scanner", () => {
     expect(
       screen.getByRole("heading", { name: "Scan box label" })
     ).toBeInTheDocument()
-    await waitFor(() => expect(decode).toBeDefined())
     expect(
       screen.getByRole("button", { name: "Use these codes" })
     ).toBeDisabled()
 
-    read("490154203237518")
-    read("8806095299525")
-    read("490154203237518")
-    // One read can be a misread: the barcode waits for a second frame.
-    expect(screen.queryByText("8806095299525")).not.toBeInTheDocument()
-    read("356938035643809")
-    read("356938035643809")
-    read("8806095299525")
-
-    const list = screen.getByLabelText("Codes read")
-    expect(
-      [...list.querySelectorAll("dt")].map(
-        (term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`
-      )
-    ).toEqual([
-      "IMEI 1: 490154203237518",
-      "IMEI 2: 356938035643809",
-      "Barcode: 8806095299525",
+    await screen.findByText(barcode, undefined, { timeout: 4000 })
+    // One read can be a misread, so a code read once is never listed.
+    expect(codesRead()).toEqual([
+      `IMEI 1: ${IMEI_1}`,
+      `IMEI 2: ${IMEI_2}`,
+      `Barcode: ${barcode}`,
     ])
-    expect(stop).not.toHaveBeenCalled()
+    expect(track.stop).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole("button", { name: "Swap IMEI 1 and 2" }))
     await user.click(screen.getByRole("button", { name: "Use these codes" }))
 
     expect(onLabel).toHaveBeenCalledWith([
-      { kind: "imei", value: "356938035643809" },
-      { kind: "imei", value: "490154203237518" },
-      { kind: "barcode", value: "8806095299525" },
+      { kind: "imei", value: IMEI_2 },
+      { kind: "imei", value: IMEI_1 },
+      { kind: "barcode", value: barcode },
     ])
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
   it("offers no IMEI swap where only one code from the label is used", async () => {
     enableCamera()
-    const controls: IScannerControls = { stop: vi.fn() }
-    let decode: ScanCallback | undefined
-    scannerMocks.decodeFromConstraints.mockImplementation(
-      async (
-        _constraints: MediaStreamConstraints,
-        _preview: HTMLVideoElement,
-        callback: ScanCallback
-      ) => {
-        decode = callback
-        return controls
-      }
-    )
-    const read = (text: string) =>
-      act(() => decode?.({ getText: () => text }, undefined, controls))
+    const label = [code(IMEI_1, 100), code(IMEI_2, 300)]
+    showFrames(label, label)
 
     render(
       <IdentifierCameraScanner
@@ -201,15 +213,8 @@ describe("identifier camera scanner", () => {
         swappable={false}
       />
     )
-    await waitFor(() => expect(decode).toBeDefined())
-    for (const code of ["490154203237518", "356938035643809"]) {
-      read(code)
-      read(code)
-    }
 
-    expect(screen.getByLabelText("Codes read")).toHaveTextContent(
-      "356938035643809"
-    )
+    await screen.findByText(IMEI_2, undefined, { timeout: 4000 })
     expect(
       screen.queryByRole("button", { name: "Swap IMEI 1 and 2" })
     ).not.toBeInTheDocument()
@@ -217,26 +222,13 @@ describe("identifier camera scanner", () => {
 
   it("announces the codes it reads politely, from a region that is there before the first code", async () => {
     enableCamera()
-    const controls: IScannerControls = { stop: vi.fn() }
-    let decode: ScanCallback | undefined
-    scannerMocks.decodeFromConstraints.mockImplementation(
-      async (
-        _constraints: MediaStreamConstraints,
-        _preview: HTMLVideoElement,
-        callback: ScanCallback
-      ) => {
-        decode = callback
-        return controls
-      }
-    )
     render(<IdentifierCameraScanner onOpenChange={vi.fn()} onLabel={vi.fn()} />)
-    await waitFor(() => expect(decode).toBeDefined())
     const region = document.querySelector('[aria-live="polite"]')
     expect(region).toBeInTheDocument()
     expect(region).toBeEmptyDOMElement()
 
-    for (const code of ["490154203237518", "490154203237518"])
-      act(() => decode?.({ getText: () => code }, undefined, controls))
+    showFrames([code(IMEI_1)], [code(IMEI_1)])
+    await screen.findByText(IMEI_1, undefined, { timeout: 4000 })
 
     // The same region now holds the list, so the code is announced.
     expect(document.querySelector('[aria-live="polite"]')).toBe(region)
@@ -245,50 +237,111 @@ describe("identifier camera scanner", () => {
 
   it("keeps IMEI 1 and IMEI 2 in label order while the camera pans across the label", async () => {
     enableCamera()
-    const controls: IScannerControls = { stop: vi.fn() }
-    scannerMocks.decodeFromConstraints.mockResolvedValue(controls)
-    // The browser's own reader gives every code of a frame with its place in
-    // the frame. IMEI 1 is above IMEI 2 on the label, but the camera moves
-    // between frames, so IMEI 2 alone later sits higher in the picture.
-    const imei1 = "490154203237518"
-    const imei2 = "356938035643809"
-    const code = (rawValue: string, top: number) => ({
-      rawValue,
-      boundingBox: { top },
-    })
-    const detect = vi
-      .fn()
-      .mockResolvedValueOnce([code(imei1, 200)])
-      .mockResolvedValueOnce([code(imei1, 300), code(imei2, 500)])
-      .mockResolvedValueOnce([code(imei2, 100)])
-      .mockResolvedValue([])
-    vi.stubGlobal(
-      "BarcodeDetector",
-      class {
-        detect = detect
-      }
-    )
-    vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(4)
-    vi.spyOn(HTMLVideoElement.prototype, "videoHeight", "get").mockReturnValue(
-      1000
+    // IMEI 1 is above IMEI 2 on the label, but the camera moves between
+    // frames, so IMEI 2 alone later sits higher in the picture.
+    showFrames(
+      [code(IMEI_1, 200)],
+      [code(IMEI_1, 300), code(IMEI_2, 500)],
+      [code(IMEI_2, 100)]
     )
 
     render(<IdentifierCameraScanner onOpenChange={vi.fn()} onLabel={vi.fn()} />)
 
-    await waitFor(
-      () => expect(detect.mock.calls.length).toBeGreaterThanOrEqual(4),
-      { timeout: 3000 }
+    await framesRead(3)
+    expect(codesRead()).toEqual([`IMEI 1: ${IMEI_1}`, `IMEI 2: ${IMEI_2}`])
+  })
+
+  it("offers the device's other cameras and remembers the one chosen", async () => {
+    const { getUserMedia, track } = enableCamera(fakeCamera(), [
+      { deviceId: "back", label: "Built-in camera" },
+      { deviceId: "usb", label: "Desk webcam" },
+    ])
+    const user = userEvent.setup()
+    render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />)
+
+    await user.click(await screen.findByRole("combobox", { name: "Camera" }))
+    await user.click(await screen.findByRole("option", { name: "Desk webcam" }))
+
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2))
+    expect(track.stop).toHaveBeenCalled()
+    expect(getUserMedia.mock.lastCall?.[0].video).toMatchObject({
+      deviceId: { exact: "usb" },
+    })
+    expect(readCameraChoice()).toBe("usb")
+  })
+
+  it("uses the usual camera when the remembered one is gone", async () => {
+    window.localStorage.setItem(CAMERA_CHOICE_STORAGE_KEY, "unplugged")
+    const { getUserMedia } = enableCamera()
+    getUserMedia.mockRejectedValueOnce(
+      new DOMException("No such camera", "OverconstrainedError")
     )
-    const list = screen.getByLabelText("Codes read")
+    render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />)
+
+    expect(await screen.findByText(READY)).toBeInTheDocument()
+    expect(getUserMedia.mock.lastCall?.[0].video).toMatchObject({
+      facingMode: { ideal: "environment" },
+    })
+    expect(readCameraChoice()).toBeNull()
+  })
+
+  it("offers no camera choice or light on a device with one plain camera", async () => {
+    enableCamera(fakeCamera(), [{ deviceId: "back", label: "Webcam" }])
+    render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />)
+
+    await screen.findByText(READY)
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
     expect(
-      [...list.querySelectorAll("dt")].map(
-        (term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`
-      )
-    ).toEqual([`IMEI 1: ${imei1}`, `IMEI 2: ${imei2}`])
+      screen.queryByRole("button", { name: "Light" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("turns on the light of a camera that has one", async () => {
+    const { track } = enableCamera(
+      fakeCamera({ capabilities: { torch: true } })
+    )
+    const user = userEvent.setup()
+    render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />)
+
+    const light = await screen.findByRole("button", { name: "Light" })
+    await user.click(light)
+
+    expect(track.applyConstraints).toHaveBeenCalledWith({
+      advanced: [{ torch: true }],
+    })
+    await waitFor(() => expect(light).toHaveAttribute("aria-pressed", "true"))
+  })
+
+  it("says when the camera is unplugged, and offers Try again", async () => {
+    const { track } = enableCamera()
+    render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />)
+    await screen.findByText(READY)
+
+    act(() => {
+      track.dispatchEvent(new Event("ended"))
+    })
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The camera stopped"
+    )
+    expect(
+      screen.getByRole("button", { name: "Try again" })
+    ).toBeInTheDocument()
+  })
+
+  it("stops the camera and says so when the reader cannot load", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const { track } = enableCamera()
+    readerMocks.create.mockRejectedValue(new Error("offline"))
+    render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Camera scanning could not start"
+    )
+    expect(track.stop).toHaveBeenCalled()
   })
 
   it("explains when camera scanning is unavailable without offering Try again", async () => {
-    Reflect.deleteProperty(navigator, "mediaDevices")
     render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />)
 
     const alert = await screen.findByRole("alert")
@@ -297,41 +350,31 @@ describe("identifier camera scanner", () => {
     expect(
       screen.queryByRole("button", { name: "Try again" })
     ).not.toBeInTheDocument()
-    expect(scannerMocks.decodeFromConstraints).not.toHaveBeenCalled()
+    expect(readerMocks.create).not.toHaveBeenCalled()
   })
 
   it("stops a camera that starts after the scanner closes", async () => {
-    enableCamera()
-    const stop = vi.fn()
-    let decode: ScanCallback | undefined
-    let resolveControls: ((controls: IScannerControls) => void) | undefined
-    scannerMocks.decodeFromConstraints.mockImplementation(
-      (
-        _constraints: MediaStreamConstraints,
-        _preview: HTMLVideoElement,
-        callback: ScanCallback
-      ) => {
-        decode = callback
-        return new Promise<IScannerControls>((resolve) => {
-          resolveControls = resolve
-        })
-      }
+    const camera = fakeCamera()
+    const { getUserMedia } = enableCamera(camera)
+    let start: ((stream: unknown) => void) | undefined
+    getUserMedia.mockReturnValue(
+      new Promise((resolve) => {
+        start = resolve
+      })
     )
     const { unmount } = render(
       <IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />
     )
-    await waitFor(() => expect(decode).toBeDefined())
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalled())
 
     unmount()
-    await act(async () => {
-      resolveControls?.({ stop })
-    })
+    await act(async () => start?.(camera.stream))
 
-    expect(stop).toHaveBeenCalled()
+    expect(camera.track.stop).toHaveBeenCalled()
   })
 
   it("explains a saved camera block, then offers Try again after a blocked request", async () => {
-    enableCamera()
+    const { getUserMedia } = enableCamera()
     const status = setCameraPermission("denied")
     const { unmount } = render(
       <IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />
@@ -344,7 +387,7 @@ describe("identifier camera scanner", () => {
       "System Settings → Privacy & Security → Camera"
     )
     expect(alert).toHaveTextContent("USB or Bluetooth barcode scanner")
-    expect(scannerMocks.decodeFromConstraints).not.toHaveBeenCalled()
+    expect(getUserMedia).not.toHaveBeenCalled()
     expect(status.addEventListener).toHaveBeenCalledWith(
       "change",
       expect.any(Function)
@@ -352,11 +395,9 @@ describe("identifier camera scanner", () => {
     unmount()
 
     setCameraPermission("prompt")
-    scannerMocks.decodeFromConstraints
-      .mockRejectedValueOnce(
-        new DOMException("Permission denied", "NotAllowedError")
-      )
-      .mockResolvedValueOnce({ stop: vi.fn() })
+    getUserMedia.mockRejectedValueOnce(
+      new DOMException("Permission denied", "NotAllowedError")
+    )
     const user = userEvent.setup()
     render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />)
 
@@ -365,57 +406,38 @@ describe("identifier camera scanner", () => {
     )
     await user.click(screen.getByRole("button", { name: "Try again" }))
 
-    expect(
-      await screen.findByText("Hold the barcode steady inside the frame.")
-    ).toBeInTheDocument()
-    expect(scannerMocks.decodeFromConstraints).toHaveBeenCalledTimes(2)
+    expect(await screen.findByText(READY)).toBeInTheDocument()
+    expect(getUserMedia).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
   it("keeps one camera session across parent re-renders and uses the latest handler", async () => {
-    enableCamera()
+    const { getUserMedia, track } = enableCamera()
     setCameraPermission("granted")
-    const stop = vi.fn()
-    const controls: IScannerControls = { stop }
-    let decode: ScanCallback | undefined
-    scannerMocks.decodeFromConstraints.mockImplementation(
-      async (
-        _constraints: MediaStreamConstraints,
-        _preview: HTMLVideoElement,
-        callback: ScanCallback
-      ) => {
-        decode = callback
-        return controls
-      }
-    )
     const firstScan = vi.fn()
     const { rerender } = render(
       <IdentifierCameraScanner onOpenChange={vi.fn()} onScan={firstScan} />
     )
-    await screen.findByText("Hold the barcode steady inside the frame.")
+    await screen.findByText(READY)
 
     const latestScan = vi.fn()
     const latestOpenChange = vi.fn()
-    rerender(
-      <IdentifierCameraScanner
-        onOpenChange={latestOpenChange}
-        onScan={latestScan}
-      />
-    )
-    rerender(
-      <IdentifierCameraScanner
-        onOpenChange={latestOpenChange}
-        onScan={latestScan}
-      />
-    )
+    for (let index = 0; index < 2; index++)
+      rerender(
+        <IdentifierCameraScanner
+          onOpenChange={latestOpenChange}
+          onScan={latestScan}
+        />
+      )
 
-    expect(scannerMocks.decodeFromConstraints).toHaveBeenCalledOnce()
-    expect(stop).not.toHaveBeenCalled()
-    act(() => {
-      decode?.({ getText: () => "0012345678001" }, undefined, controls)
-    })
+    expect(getUserMedia).toHaveBeenCalledOnce()
+    expect(track.stop).not.toHaveBeenCalled()
+    showFrames([code("012345678001")], [code("012345678001")])
+    await waitFor(
+      () => expect(latestScan).toHaveBeenCalledWith("012345678001"),
+      { timeout: 4000 }
+    )
     expect(firstScan).not.toHaveBeenCalled()
-    expect(latestScan).toHaveBeenCalledWith("0012345678001")
     expect(latestOpenChange).toHaveBeenCalledWith(false)
   })
 })

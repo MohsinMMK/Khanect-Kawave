@@ -145,6 +145,7 @@ export function DevicesListPage({
         search: {
           label: "Search by IMEI or serial number",
           placeholder: `Search full ${kind === "imei" ? "IMEI" : "serial"} number…`,
+          scan: true,
         },
         source: (columnsOf) => ({
           kind: "cursor",

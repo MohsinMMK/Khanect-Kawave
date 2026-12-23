@@ -133,7 +133,11 @@ export function DeviceIdentifierInput({
           disabled={disabled}
           readOnly={pasting}
           onKeyDown={(event) => {
-            if (event.key === "Enter") event.preventDefault()
+            if (event.key !== "Enter") return
+            // A scanner ends with Enter: the form stays open, and the next
+            // scan here replaces this number instead of adding to it.
+            event.preventDefault()
+            event.currentTarget.select()
           }}
         />
         <InputGroupAddon align={isMobile ? "block-end" : "inline-end"}>

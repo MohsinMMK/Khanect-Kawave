@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react"
-import type { IScannerControls } from "@zxing/browser"
+import { FlashlightIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 
+import { AppSelect } from "@/components/app-select"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
   Dialog,
@@ -19,13 +21,29 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
+import { Toggle } from "@/components/ui/toggle"
 import { useIsMobile } from "@/hooks/use-mobile"
+import {
+  aimedCode,
+  createCameraBarcodeReader,
+  type CameraBarcodeReader,
+  type CameraCode,
+} from "@/lib/camera-barcodes"
+import {
+  hasLight,
+  keepFocusing,
+  listCameras,
+  openCamera,
+  readCameraChoice,
+  setLight,
+  writeCameraChoice,
+  type CameraOption,
+} from "@/lib/camera-choice"
 import {
   addLabelFrame,
   labelCodeNames,
   trustedLabelCodes,
   type LabelCode,
-  type LabelRead,
   type LabelSighting,
 } from "@/lib/label-codes"
 
@@ -55,28 +73,15 @@ type IdentifierCameraScannerProps = {
     }
 )
 
-/** The browser's own barcode reader, which reads every code in a frame. */
-type NativeBarcodeDetector = {
-  detect: (
-    source: HTMLVideoElement
-  ) => Promise<{ rawValue: string; boundingBox: DOMRectReadOnly }[]>
-}
+/**
+ * Frames that must agree on a single code, with no other code read between
+ * them, before it is taken. The scanner closes on it and Sell adds the
+ * device, so one misread frame is not enough.
+ */
+const AGREEING_FRAMES = 2
 
-function nativeBarcodeDetector(): NativeBarcodeDetector | null {
-  const Detector = (
-    window as { BarcodeDetector?: new () => NativeBarcodeDetector }
-  ).BarcodeDetector
-  try {
-    return Detector ? new Detector() : null
-  } catch {
-    return null
-  }
-}
-
-/** How far down the video a code sits, 0 at the top, when it can tell. */
-function heightIn(video: HTMLVideoElement | null, y: number | undefined) {
-  return video?.videoHeight && y !== undefined ? y / video.videoHeight : null
-}
+/** The shortest rest between two frames, in milliseconds. */
+const FRAME_REST = 100
 
 /** The label's codes with IMEI 1 and IMEI 2 traded places. */
 function swapImeis(codes: readonly LabelCode[]): LabelCode[] {
@@ -93,6 +98,7 @@ type CameraProblem =
   | { kind: "insecure" }
   | { kind: "not_found" }
   | { kind: "busy" }
+  | { kind: "stopped" }
   | { kind: "failed" }
 
 const DEFAULT_TITLE = "Scan IMEI or serial"
@@ -184,6 +190,10 @@ function CameraProblemNotice({ problem }: { problem: CameraProblem }) {
       title: "The camera is busy",
       description: `Close other apps or tabs using the camera and try again. ${WITHOUT_CAMERA}`,
     },
+    stopped: {
+      title: "The camera stopped",
+      description: `Check that it is still connected and try again. ${WITHOUT_CAMERA}`,
+    },
     failed: {
       title: "Camera scanning could not start",
       description: `Try again. ${WITHOUT_CAMERA}`,
@@ -199,7 +209,8 @@ function CameraProblemNotice({ problem }: { problem: CameraProblem }) {
 }
 
 /**
- * Camera barcode capture in a desktop dialog or phone drawer. The camera
+ * Camera barcode capture in a desktop dialog or phone drawer, with any
+ * camera the device has: a phone's, a laptop's or a webcam. The camera
  * starts once per open (and again on Try again or a layout switch); parent
  * re-renders never restart it because the callbacks are read as effect
  * events. A saved "denied" camera permission shows the guidance without a
@@ -217,6 +228,11 @@ export function IdentifierCameraScanner({
   const [cameraReady, setCameraReady] = useState(false)
   const [problem, setProblem] = useState<CameraProblem | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [cameras, setCameras] = useState<CameraOption[]>([])
+  const [cameraId, setCameraId] = useState("")
+  /** The open camera's picture track while it has a light, for the toggle. */
+  const [lightTrack, setLightTrack] = useState<MediaStreamTrack | null>(null)
+  const [lightOn, setLightOn] = useState(false)
   /** Every code the label's frames have read, counted outside React state. */
   const sightings = useRef<LabelSighting[]>([])
   /** The codes read often enough to list; the state changes only with them. */
@@ -241,51 +257,106 @@ export function IdentifierCameraScanner({
   }
   const retryFromEffect = useEffectEvent(retry)
 
+  function chooseCamera(id: string) {
+    writeCameraChoice(id)
+    setCameraId(id)
+    retry()
+  }
+
+  async function switchLight(on: boolean) {
+    if (!lightTrack) return
+    try {
+      await setLight(lightTrack, on)
+      setLightOn(on)
+    } catch {
+      // The phone keeps its light to itself (low battery, another app).
+      setLightTrack(null)
+    }
+  }
+
   useEffect(() => {
     let cancelled = false
-    let scanComplete = false
-    let controls: IScannerControls | null = null
+    let stream: MediaStream | null = null
     let permission: PermissionStatus | null = null
-    let detectTimer: number | undefined
-    const detector = labelMode ? nativeBarcodeDetector() : null
+    let frameTimer: number | undefined
+    /** The single code the last frames agreed on, and how many did. */
+    let aimed = { value: "", frames: 0 }
+
     /**
      * Counts what one frame read. The state changes only when the listed
      * codes do (one reaches `LABEL_SIGHTINGS` or changes place), not at every
-     * frame, so the camera doesn't re-render the sheet 5 times a second.
+     * frame, so the camera doesn't re-render the sheet at every read.
      */
-    const seeFrame = (reads: LabelRead[]) => {
-      sightings.current = addLabelFrame(sightings.current, reads)
+    function seeLabel(video: HTMLVideoElement, found: CameraCode[]) {
+      sightings.current = addLabelFrame(
+        sightings.current,
+        // One frame, so the heights of its codes compare with each other.
+        found.map((code) => ({
+          text: code.value,
+          top: video.videoHeight ? code.top / video.videoHeight : null,
+        }))
+      )
       const trusted = trustedLabelCodes(sightings.current)
       if (sameCodes(listed.current, trusted)) return
       listed.current = trusted
       setRead(trusted)
     }
 
-    /** Reads every code in the frame with the browser's reader, if any. */
-    function detectFrames() {
-      const video = videoRef.current
-      if (cancelled || !detector || !video) return
-      const next = () => {
-        if (!cancelled) detectTimer = window.setTimeout(detectFrames, 200)
+    /** Takes the code in the frame once enough frames in a row agree. */
+    function seeAimedCode(video: HTMLVideoElement, found: CameraCode[]) {
+      const code = aimedCode(found, video.videoWidth, video.videoHeight)
+      // A blurred frame between two good ones does not start the count over.
+      if (!code) return
+      aimed = {
+        value: code.value,
+        frames: code.value === aimed.value ? aimed.frames + 1 : 1,
       }
-      if (video.readyState < 2) return next()
-      detector
-        .detect(video)
-        .then((found) => {
-          if (cancelled) return
-          // One frame, so the heights of its codes compare with each other.
-          seeFrame(
-            found.map((code) => ({
-              text: code.rawValue,
-              top: heightIn(video, code.boundingBox.top),
-            }))
-          )
-        })
-        .catch(() => undefined)
-        .finally(next)
+      if (aimed.frames < AGREEING_FRAMES) return
+      stopCamera()
+      // Staff look at the box, not the screen; phones that can, buzz.
+      navigator.vibrate?.(60)
+      completeScan(code.value)
     }
+
+    async function readFrames(reader: CameraBarcodeReader) {
+      const video = videoRef.current
+      if (cancelled || !video) return
+      const started = performance.now()
+      try {
+        if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+          const found = await reader(video)
+          if (cancelled) return
+          if (labelMode) seeLabel(video, found)
+          else seeAimedCode(video, found)
+        }
+      } catch (error) {
+        if (cancelled) return
+        stopCamera()
+        setProblem(cameraProblem(error))
+        return
+      }
+      if (cancelled) return
+      // Rests as long as the read took, so a slow phone stays usable.
+      frameTimer = window.setTimeout(
+        () => void readFrames(reader),
+        Math.max(FRAME_REST, performance.now() - started)
+      )
+    }
+
+    function stopCamera() {
+      cancelled = true
+      window.clearTimeout(frameTimer)
+      for (const track of stream?.getTracks() ?? []) track.stop()
+    }
+
     const onPermissionChange = () => {
       if (!cancelled && permission?.state !== "denied") retryFromEffect()
+    }
+    /** A webcam plugged in or out while the scanner is open. */
+    const onDeviceChange = () => {
+      void listCameras().then((found) => {
+        if (!cancelled) setCameras(found)
+      })
     }
 
     async function startCamera() {
@@ -304,61 +375,55 @@ export function IdentifierCameraScanner({
       }
 
       try {
-        const { BrowserMultiFormatReader } = await import("@zxing/browser")
-        if (cancelled || !videoRef.current) return
-
-        // A label is read code by code as the camera moves over it, so the
-        // reader looks again sooner than for a single code.
-        const reader = new BrowserMultiFormatReader(
-          undefined,
-          labelMode
-            ? { delayBetweenScanAttempts: 150, delayBetweenScanSuccess: 150 }
-            : undefined
-        )
-        const startedControls = await reader.decodeFromConstraints(
-          { audio: false, video: { facingMode: { ideal: "environment" } } },
-          videoRef.current,
-          (result, _error, activeControls) => {
-            if (cancelled || scanComplete || !result) return
-            const identifier = result.getText().trim()
-            if (!identifier) return
-            if (labelMode) {
-              // This reader gives one code per frame: nothing to compare with.
-              const [point] = result.getResultPoints?.() ?? []
-              seeFrame([
-                {
-                  text: identifier,
-                  top: heightIn(videoRef.current, point?.getY()),
-                },
-              ])
-              return
-            }
-
-            scanComplete = true
-            activeControls.stop()
-            completeScan(identifier)
-          }
-        )
-        controls = startedControls
-        if (cancelled || scanComplete) {
-          startedControls.stop()
-        } else {
-          setCameraReady(true)
-          detectFrames()
+        // The reader downloads while the camera starts.
+        const loading = createCameraBarcodeReader()
+        loading.catch(() => undefined)
+        stream = await openCamera(readCameraChoice())
+        const video = videoRef.current
+        if (cancelled || !video) {
+          for (const track of stream.getTracks()) track.stop()
+          return
         }
+        const track = stream.getVideoTracks()[0]
+        // Unplugged, or taken away by the phone.
+        track?.addEventListener("ended", () => {
+          if (cancelled) return
+          stopCamera()
+          setProblem({ kind: "stopped" })
+        })
+        video.srcObject = stream
+        await video.play()
+        const reader = await loading
+        if (cancelled) return
+        if (track) {
+          keepFocusing(track)
+          setCameraId(track.getSettings().deviceId ?? "")
+          setLightTrack(hasLight(track) ? track : null)
+        }
+        onDeviceChange()
+        navigator.mediaDevices.addEventListener?.(
+          "devicechange",
+          onDeviceChange
+        )
+        setCameraReady(true)
+        void readFrames(reader)
       } catch (error) {
-        if (!cancelled && !scanComplete) {
-          setProblem(cameraProblem(error))
-        }
+        if (cancelled) return
+        stopCamera()
+        setProblem(cameraProblem(error))
       }
     }
 
     void startCamera()
     return () => {
-      cancelled = true
-      controls?.stop()
-      window.clearTimeout(detectTimer)
+      stopCamera()
+      setLightTrack(null)
+      setLightOn(false)
       permission?.removeEventListener?.("change", onPermissionChange)
+      navigator.mediaDevices?.removeEventListener?.(
+        "devicechange",
+        onDeviceChange
+      )
     }
   }, [isMobile, attempt, labelMode])
 
@@ -385,6 +450,34 @@ export function IdentifierCameraScanner({
       )}
     </div>
   ) : null
+  const controls =
+    !problem && (cameras.length > 1 || lightTrack) ? (
+      <div className="flex items-center gap-2">
+        {cameras.length > 1 ? (
+          <AppSelect
+            id="scanner-camera"
+            aria-label="Camera"
+            value={cameraId}
+            onChange={chooseCamera}
+            placeholder="Choose camera"
+            options={cameras.map((camera) => ({
+              value: camera.id,
+              label: camera.label,
+            }))}
+          />
+        ) : null}
+        {lightTrack ? (
+          <Toggle
+            variant="outline"
+            pressed={lightOn}
+            onPressedChange={(on) => void switchLight(on)}
+          >
+            <HugeiconsIcon icon={FlashlightIcon} aria-hidden="true" />
+            Light
+          </Toggle>
+        ) : null}
+      </div>
+    ) : null
   const status = problem ? (
     <CameraProblemNotice problem={problem} />
   ) : (
@@ -465,6 +558,7 @@ export function IdentifierCameraScanner({
           </DrawerHeader>
           <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-4">
             {preview}
+            {controls}
             {status}
             {labelCodes}
           </div>
@@ -482,6 +576,7 @@ export function IdentifierCameraScanner({
           <DialogDescription>{explanation}</DialogDescription>
         </DialogHeader>
         {preview}
+        {controls}
         {status}
         {labelCodes}
         <DialogFooter>{actions}</DialogFooter>

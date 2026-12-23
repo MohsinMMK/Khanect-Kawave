@@ -59,6 +59,7 @@ import {
   type SheetLayoutChoice,
   useRecordAddMode,
 } from "@/components/record-sheet-model"
+import { ScanCameraButton } from "@/components/scan-camera-button"
 import { SearchField } from "@/components/search-field"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -282,6 +283,15 @@ function useClaimAdd({
             placeholder="Search IMEI, serial, brand or coverage…"
             clearLabel="Clear search active warranties"
             disabled={pending}
+            end={
+              <ScanCameraButton onScan={setSheetSearch} disabled={pending} />
+            }
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return
+              // A scanner ends with Enter: it searches, never saves the claim.
+              event.preventDefault()
+              event.currentTarget.select()
+            }}
           />
         </RecordFieldRow>
         <RecordFieldRow label="Device warranty" htmlFor="cl-warranty">

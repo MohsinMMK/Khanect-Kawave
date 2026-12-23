@@ -6,6 +6,7 @@ import { toast } from "@/lib/toast"
 import { PencilEdit02Icon } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
+import { BarcodeInput } from "@/components/barcode-input"
 import { errorMessage } from "@/components/form-utils"
 import { RecordAddSheet } from "@/components/record-add-sheet"
 import {
@@ -253,15 +254,12 @@ export function VariantEditSheet({
             </FieldDescription>
           </RecordFieldRow>
           <RecordFieldRow label="Barcode" htmlFor="variant-edit-barcode">
-            <Input
+            <BarcodeInput
               id="variant-edit-barcode"
               value={draft.barcode ?? ""}
-              dir="ltr"
-              autoComplete="off"
-              spellCheck={false}
               aria-describedby="variant-edit-barcode-hint"
-              onChange={(event) =>
-                setDraft({ ...draft, barcode: event.target.value })
+              onValueChange={(barcode) =>
+                setDraft((current) => ({ ...current, barcode }))
               }
             />
             <FieldDescription id="variant-edit-barcode-hint">

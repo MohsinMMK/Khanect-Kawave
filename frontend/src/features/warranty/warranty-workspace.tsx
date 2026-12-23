@@ -390,6 +390,7 @@ function ClaimRegister({ page }: { page: WarrantyPage }) {
           search: {
             label: "Search claim notes",
             placeholder: "Search IMEI, serial, brand, note or status…",
+            scan: true,
           },
           source: {
             kind: "paged",
@@ -461,6 +462,7 @@ function DeviceRegister({ page }: { page: WarrantyPage }) {
           search: {
             label: "Search device warranties",
             placeholder: "Search IMEI, serial, brand or coverage…",
+            scan: true,
           },
           source: {
             kind: "paged",

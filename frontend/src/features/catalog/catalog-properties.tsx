@@ -21,8 +21,11 @@ import { useCustomProperties } from "@/components/database/database-custom-prope
 import type { DatabaseColumn } from "@/components/database/database-model"
 import { DatabaseProperties } from "@/components/database/database-page"
 import { useDatabaseViews } from "@/components/database/use-database-views"
+import { errorMessage } from "@/components/form-utils"
 import { propertyIcon } from "@/components/property-icons"
 import { RecordStatusCell } from "@/components/record-status-field"
+import { ScanCameraButton } from "@/components/scan-camera-button"
+import { DatabaseBarButton } from "@/components/ui/database"
 import {
   fetchBrands,
   fetchCatalogBaseUnits,
@@ -32,6 +35,7 @@ import {
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
+import { toast } from "@/lib/toast"
 import type {
   Brand,
   Product,
@@ -409,6 +413,12 @@ export function ItemProperties({
       : []),
   ]
 
+  async function saveBarcode(next: string) {
+    const problem = barcodeProblem(next)
+    if (problem) throw new Error(problem)
+    return save({ barcode: next || null })
+  }
+
   const shop = useShop()
   const devices = shop.features.device_identity
   const [title, ...rest] = catalogItemColumns({ cost: true, devices })
@@ -468,20 +478,27 @@ export function ItemProperties({
         />
       ),
       barcode: (row, wrapped) => (
-        <DatabaseTextCell
-          value={row.barcode ?? ""}
-          label="Barcode"
-          wrapped={wrapped}
-          onSave={
-            canWrite
-              ? (next) => {
-                  const problem = barcodeProblem(next)
-                  if (problem) throw new Error(problem)
-                  return save({ barcode: next || null })
-                }
-              : undefined
-          }
-        />
+        <div className="flex min-w-0 flex-1 items-center">
+          <DatabaseTextCell
+            value={row.barcode ?? ""}
+            label="Barcode"
+            wrapped={wrapped}
+            onSave={canWrite ? saveBarcode : undefined}
+          />
+          {canWrite ? (
+            <ScanCameraButton
+              label="Scan barcode with camera"
+              title="Scan barcode"
+              description="Point the camera at the barcode on the box. It is saved to this item."
+              onScan={(code) => {
+                saveBarcode(code).catch((error: unknown) =>
+                  toast.error(errorMessage(error))
+                )
+              }}
+              button={<DatabaseBarButton />}
+            />
+          ) : null}
+        </div>
       ),
       // The owner's reference cost: every role sees it, only the owner
       // changes it, and the books keep the real purchase cost.

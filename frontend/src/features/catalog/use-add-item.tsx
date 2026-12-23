@@ -21,6 +21,7 @@ import { cn } from "cn"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
+import { BarcodeInput } from "@/components/barcode-input"
 import { errorMessage } from "@/components/form-utils"
 import {
   customDraftColumn,
@@ -2011,24 +2012,16 @@ export function useAddItem({
           label="Barcode on the box"
           htmlFor="new-item-box-barcode"
         >
-          <Input
+          <BarcodeInput
             id="new-item-box-barcode"
             value={boxBarcode}
-            autoComplete="off"
-            spellCheck={false}
-            dir="ltr"
-            enterKeyHint="done"
             placeholder="Scan it, or type the numbers"
             disabled={pending}
             aria-invalid={boxProblem ? true : undefined}
             aria-describedby={
               boxProblem ? "new-item-box-barcode-error" : undefined
             }
-            onChange={(event) => setBoxBarcode(event.target.value)}
-            onKeyDown={(event) => {
-              // Scanners end with Enter; keep the sheet open.
-              if (event.key === "Enter") event.preventDefault()
-            }}
+            onValueChange={setBoxBarcode}
           />
           {boxProblem ? (
             <FieldError id="new-item-box-barcode-error">
