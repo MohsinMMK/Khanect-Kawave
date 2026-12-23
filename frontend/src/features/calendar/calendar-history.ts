@@ -48,9 +48,18 @@ export type CalendarHistoryOptions = {
   now?: () => number
 }
 
-/** An event as its saved fields, so equal events compare equal. */
+/**
+ * An event as its saved fields, so equal events compare equal. The API trims
+ * the text fields; the title is trimmed by the mapping already.
+ */
 function stateOf(event: CalEvent): CalendarEventInput {
-  return calEventToInput(event, "")
+  const input = calEventToInput(event, "")
+  return {
+    ...input,
+    description: input.description?.trim() || null,
+    location: input.location?.trim() || null,
+    meeting_url: input.meeting_url?.trim() || null,
+  }
 }
 
 function sameValue(a: unknown, b: unknown): boolean {
@@ -130,12 +139,20 @@ export class CalendarHistory {
   private remember(change: KloqChange): Entry | null {
     const sides = new Map<string, Side>()
     collectSides(change, sides)
-    if (sides.size === 0) return null
+    // Nothing that is saved changed, such as a space at the end of a word.
+    if ([...sides.values()].every((side) => sameValue(side.before, side.after)))
+      return null
     this.future = []
     const typing = typingOf(change, (this.options.now ?? Date.now)())
     const last = this.past.at(-1)
+    // Typing goes on in the same step only from where it stopped: a change by
+    // someone else in between starts a new one, so undo never takes it back.
+    const continues = [...sides].every(([id, side]) =>
+      sameValue(last?.sides.get(id)?.after, side.before)
+    )
     if (
       typing &&
+      continues &&
       last?.typing?.id === typing.id &&
       last.typing.fields === typing.fields &&
       typing.at - last.typing.at <= TYPING_WINDOW_MS
@@ -168,7 +185,8 @@ export class CalendarHistory {
       this.options.onConflict()
       return
     }
-    if (changes.length === 0) return
+    // Typed and taken back within one step: go on to the next.
+    if (changes.length === 0) return this.step(from, to, side)
     to.push(entry)
     const change: KloqChange =
       changes.length === 1 && changes[0]

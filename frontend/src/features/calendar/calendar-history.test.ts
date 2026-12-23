@@ -7,12 +7,17 @@ import type { CalendarEventInput, CalendarEventView } from "./calendar-api"
 import { CalendarHistory } from "./calendar-history"
 import { CalendarSync, type CalendarTransport } from "./calendar-sync"
 
-/** The server's rules that matter here: versions, and ids used only once. */
+/** The server's rules that matter here: versions, trimmed text, ids used once. */
 function fakeServer() {
   const events = new Map<string, CalendarEventView>()
   const usedIds = new Set<string>()
   const view = (id: string, input: CalendarEventInput, version: number) =>
-    ({ ...input, id, version }) as CalendarEventView
+    ({
+      ...input,
+      description: input.description?.trim() || null,
+      id,
+      version,
+    }) as CalendarEventView
   const existing = (id: string, version: number) => {
     const event = events.get(id)
     if (!event) throw new ApiRequestError("Not found", 404, "not_found")
@@ -105,6 +110,59 @@ describe("undo and redo", () => {
     history.redo()
     await settled()
     expect(onServer()).toMatchObject([{ start: TEN, end: ELEVEN }])
+  })
+
+  it("undoes typing that stopped after a space", async () => {
+    await added()
+    await history.commit(update({ description: "Bring " }))
+    await settled()
+    clock += 5000
+    await history.commit(update({ description: "Bring list" }))
+    await settled()
+    history.undo()
+    await settled()
+    expect(onServer()).toMatchObject([{ description: "Bring" }])
+    history.undo()
+    await settled()
+    expect(onServer()).toMatchObject([{ description: null }])
+    expect(onConflict).not.toHaveBeenCalled()
+  })
+
+  it("keeps a colleague's move that arrived while typing", async () => {
+    await added()
+    await history.commit(update({ description: "B" }))
+    await settled()
+    const event = onServer()[0]
+    if (!event) throw new Error("The event is missing.")
+    const moved = {
+      ...event,
+      start: "2026-11-03T08:00:00+03:00",
+    } as CalendarEventInput
+    await server.transport.update(COUNT.id, moved, event.version)
+    sync.noteServerEvents(onServer())
+    await history.commit(update({ description: "Br" }))
+    await settled()
+    history.undo()
+    await settled()
+    expect(onServer()).toMatchObject([
+      { description: "B", start: "2026-11-03T08:00:00+03:00" },
+    ])
+    history.undo()
+    await settled()
+    expect(onServer()).toMatchObject([
+      { description: null, start: "2026-11-03T08:00:00+03:00" },
+    ])
+  })
+
+  it("skips a step that ended where it began", async () => {
+    await added()
+    await history.commit(update({ start: TEN, end: ELEVEN }))
+    await history.commit(update({ description: "B" }))
+    await history.commit(update({ description: "" }))
+    await settled()
+    history.undo()
+    await settled()
+    expect(onServer()).toMatchObject([{ start: NINE, end: TEN }])
   })
 
   it("clears a field that the change had filled", async () => {
