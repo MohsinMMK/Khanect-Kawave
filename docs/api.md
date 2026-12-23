@@ -177,7 +177,7 @@ In the action table below, a Y can be narrowed per person by the capability name
 | Invoice drafts: all open items | Y | Y | N (own only) |
 | POS held carts: all open items | Y | Y | Own only; all while table service is on |
 | Sales work (`/api/sales-work…` reads, create, update, issue, cancel, fulfill, quote revisions; a changed price on create/update needs `price_override`) | Y | Y | Y |
-| `POST /api/sales-work/{id}/accept`; reserve, release, extend, sweep reservations | Y | Y | N |
+| `POST /api/sales-work/{id}/accept`; reserve, release, extend reservations | Y | Y | N |
 | Document reads (types limited for cashiers), activity, sales summary, page totals, register counts, sales KPIs, quote KPIs, stage counts, invoice sources, artifacts, `GET /api/documents/{id}/balances` | Y | Y | Y |
 | Reminders, share links, deliveries and quote sends [`delivery_request`] | Y | Y | Y |
 | Credit notes (`/api/credit-notes…`, `GET /api/sales/{sale_id}/credit-notes`) [`correction_issue`] | Y | Y | N |
@@ -205,7 +205,7 @@ In the action table below, a Y can be narrowed per person by the capability name
 | `POST /api/inventory/transfers/{id}/loss` | Y | N | N |
 | `GET /api/inventory/locations` | Y | Y | Y |
 | Location create/edit, lot settings PUT, lot attribution [`stock_manage`] | Y | Y | N |
-| Lot reads, lot alerts, reorder planning and policies | Y | Y | N |
+| Lot reads, reorder planning and policies | Y | Y | N |
 | Reasoned credit-limit override (`credit_override_reason`) | Y | N | N |
 
 ## Endpoints
