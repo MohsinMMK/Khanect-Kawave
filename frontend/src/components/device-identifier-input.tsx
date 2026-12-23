@@ -140,7 +140,11 @@ export function DeviceIdentifierInput({
             event.currentTarget.select()
           }}
         />
-        <InputGroupAddon align={isMobile ? "block-end" : "inline-end"}>
+        <InputGroupAddon
+          align={isMobile ? "block-end" : "inline-end"}
+          // A record row on a phone is narrower than the three actions.
+          className="max-md:flex-wrap"
+        >
           <InputGroupButton
             size={isMobile ? "default" : "icon-xs"}
             aria-label={`Scan ${label} with camera`}
