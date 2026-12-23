@@ -28,7 +28,6 @@ function renderCalendar() {
       view="week"
       displayTimeZone="Asia/Qatar"
       storage={false}
-      designMode={false}
       commandPalette={false}
       makeId={() => "ev-000copy001"}
       events={[RECORD_DATE, STAFF_EVENT]}

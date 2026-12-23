@@ -12,7 +12,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
-import { DesignModeHint, DesignModeOverlay, DesignModeProvider } from "../design-mode";
 import { createSettings, type KloqConfig } from "../lib/calendar-config";
 import type { OnCommit, PersistenceAdapter } from "../lib/calendar-store";
 import {
@@ -161,8 +160,6 @@ export interface KloqProps extends KloqConfig {
   storage?: StorageSetting;
   /** Optimistic seam — called on every committed change; a rejected promise reverts it. */
   onCommit?: OnCommit;
-  /** Figma-style design mode (⌥D). Default on; `{ hint: false }` hides the pill. */
-  designMode?: boolean | { hint?: boolean };
   /**
    * ⌘K. `false` removes the binding and the menu — the key is left untouched for the host's
    * own palette. `{ commands }` narrows the built-ins to the listed ids: spread
@@ -258,7 +255,6 @@ export function CalendarApp({
   scheme: schemeProp,
   storage,
   persistence,
-  designMode = true,
   commandPalette = true,
   workingHours = { start: 9, end: 17 },
   onEventClick,
@@ -365,7 +361,6 @@ export function CalendarApp({
               weekStartsOn={weekStartsOn}
               theme={theme}
               scheme={scheme}
-              designMode={designMode}
               commandPalette={commandPalette}
               workingHours={workingHours}
               globalShortcuts={globalShortcuts}
@@ -412,7 +407,6 @@ interface InnerProps
     | "scheme"
   > {
   weekStartsOn: number;
-  designMode: boolean | { hint?: boolean };
   commandPalette: boolean | { commands?: readonly string[] };
   workingHours: WorkingHours | false;
   onEventClick?: KloqProps["onEventClick"];
@@ -543,7 +537,6 @@ function CalendarAppInner({
   defaultEvents,
   persistence,
   onCommit,
-  designMode,
   commandPalette,
   workingHours,
   onEventClick,
@@ -572,8 +565,6 @@ function CalendarAppInner({
   const g = useKloqSettings();
   // only stamp an authoring zone when the host asked for a display zone; else it's a machine-dependent claim
   const authoredZone = g.hasDisplayZone ? ({ timeZone: g.timeZone } as const) : undefined;
-  const dmEnabled = designMode !== false;
-  const dmHint = dmEnabled && (designMode === true || designMode.hint !== false);
   // the most recent drag-created event — the panel autofocuses its title only for this one
   const {
     store: calendarStore,
@@ -1184,295 +1175,291 @@ function CalendarAppInner({
   );
 
   return (
-    <DesignModeProvider scopeRef={rootRef} globalToggle={globalShortcuts}>
-      <AnnounceProvider value={announce}>
-        <StoreProvider value={calendarStore}>
-          <SelectionProvider value={speakingSelection}>
-            <ChromeProvider value={chrome}>
-              <ConstraintsProvider value={constraintScope}>
-                {/* `h-full`, never `h-dvh`: the component fills whatever box the host gives it */}
+    <AnnounceProvider value={announce}>
+      <StoreProvider value={calendarStore}>
+        <SelectionProvider value={speakingSelection}>
+          <ChromeProvider value={chrome}>
+            <ConstraintsProvider value={constraintScope}>
+              {/* `h-full`, never `h-dvh`: the component fills whatever box the host gives it */}
+              <div
+                ref={rootRef}
+                data-kloq-root
+                data-kloq-theme={theme && theme !== "coss" ? theme : undefined}
+                onDoubleClick={(e) => {
+                  if (!onEventDoubleClick) return;
+                  const el = (e.target as Element).closest<HTMLElement>("[data-cal-event]");
+                  const id = el?.dataset.calEvent;
+                  if (!id) return;
+                  const ev = calendarStore.get(masterIdOf(id));
+                  if (ev) onEventDoubleClick(ev, id);
+                }}
+                className={cn("flex h-full flex-col overflow-clip", scheme, className)}
+                style={
+                  {
+                    "--kloq-hour-height": `${g.hourHeight}px`,
+                    "--kloq-gutter-width": `${gutterWidth}px`,
+                  } as React.CSSProperties
+                }
+              >
+                {children}
+
+                <LiveRegions politeRef={politeRef} assertiveRef={assertiveRef} />
+
+                {/* the focus target of last resort; `tabIndex={-1}` so it is not an extra tab stop */}
                 <div
-                  ref={rootRef}
-                  data-kloq-root
-                  data-kloq-theme={theme && theme !== "coss" ? theme : undefined}
-                  onDoubleClick={(e) => {
-                    if (!onEventDoubleClick) return;
-                    const el = (e.target as Element).closest<HTMLElement>("[data-cal-event]");
-                    const id = el?.dataset.calEvent;
-                    if (!id) return;
-                    const ev = calendarStore.get(masterIdOf(id));
-                    if (ev) onEventDoubleClick(ev, id);
-                  }}
-                  className={cn("flex h-full flex-col overflow-clip", scheme, className)}
-                  style={
-                    {
-                      "--kloq-hour-height": `${g.hourHeight}px`,
-                      "--kloq-gutter-width": `${gutterWidth}px`,
-                    } as React.CSSProperties
+                  ref={surfaceRef}
+                  role="region"
+                  tabIndex={-1}
+                  aria-label={
+                    ready ? `${viewLabel(viewSetting)}, ${rangeLabel}` : viewLabel(viewSetting)
                   }
+                  /* no focus ring: a landing pad, never tabbed to */
+                  className="relative isolate flex min-h-0 flex-1 flex-col outline-none"
                 >
-                  {children}
-
-                  <LiveRegions politeRef={politeRef} assertiveRef={assertiveRef} />
-
-                  {/* the focus target of last resort; `tabIndex={-1}` so it is not an extra tab stop */}
-                  <div
-                    ref={surfaceRef}
-                    role="region"
-                    tabIndex={-1}
-                    aria-label={
-                      ready ? `${viewLabel(viewSetting)}, ${rangeLabel}` : viewLabel(viewSetting)
-                    }
-                    /* no focus ring: a landing pad, never tabbed to */
-                    className="relative isolate flex min-h-0 flex-1 flex-col outline-none"
-                  >
-                    {/* not ready = no date to print yet: the structure at its final size, nothing that names a day */}
-                    {!ready && !isTimeGrid ? null : view.kind === "year" ? (
-                      <YearView
-                        view={view}
-                        weekStartsOn={weekStartsOn}
-                        density={density}
-                        onOpenDay={jumpToDay}
-                        onOpenMonth={openMonth}
-                      />
-                    ) : view.kind === "month" ? (
-                      <MonthView
-                        view={view}
-                        compact={responsiveView.narrow}
-                        events={projected.all}
-                        selectedId={selectedId}
-                        registerNode={registerNode}
-                        onSelect={select}
-                        onOpenDay={jumpToDay}
-                        viewSetting={effectiveView}
-                        onSwitchView={switchView}
-                        rovingId={rovingId}
-                        onMoveByDays={onMoveByDays}
-                      />
-                    ) : view.kind === "agenda" ? (
-                      <AgendaView
-                        view={view}
-                        events={projected.all}
-                        selectedId={selectedId}
-                        registerNode={registerNode}
-                        onSelect={select}
-                        onOpenDay={jumpToDay}
-                        viewSetting={effectiveView}
-                        onSwitchView={switchView}
-                        rovingId={rovingId}
-                      />
-                    ) : view.kind === "timeline" ? (
-                      <TimelineApp
-                        lanes={lanes ?? EMPTY_LANES}
-                        adapter={laneAdapter ?? DEFAULT_LANE_ADAPTER}
-                        window={resolvedTimelineWindow}
-                        selectedId={selectedId}
-                        onSelect={select}
-                        registerNode={registerNode}
-                        workingHours={workingHours}
-                        rovingId={rovingId}
-                        onDefaultCalendar={onDefaultCalendar}
-                        authoredZone={authoredZone}
-                        announce={announce}
-                        events={timelinePlaced ?? undefined}
-                        keymap={keymap}
-                      />
-                    ) : (
-                      <GutterDateProvider value={gutterDate}>
-                        {!ready ? (
-                          <div aria-hidden className="h-9 shrink-0 border-b" />
-                        ) : (
-                          <div
-                            className="relative grid shrink-0 border-b pl-(--kloq-gutter-width)"
-                            style={{
-                              gridTemplateColumns: `repeat(${view.dayCount}, minmax(0, 1fr))`,
-                            }}
-                          >
-                            {/* gutter corner: the ISO week of the first visible day, and the sticky zone labels */}
-                            <div className="absolute inset-y-0 left-0 flex w-(--kloq-gutter-width) flex-col items-stretch justify-center gap-0.5">
-                              {showWeekNumbers && view.days.length > 0 ? (
-                                <abbr
-                                  title={`ISO week ${isoWeek(view.days[0])}`}
-                                  className={cn(ZONE_CAPTION, "self-center no-underline")}
-                                >
-                                  W{isoWeek(view.days[0])}
-                                </abbr>
-                              ) : null}
-                              <GutterZoneLabels day={gutterDate} onPress={onTimeZonesClick} />
-                            </div>
-                            {view.days.map((d, i) => (
-                              <C.DayHeader
-                                key={d.toDateString()}
-                                date={d}
-                                index={i}
-                                isToday={i === view.todayIndex}
-                                nameShort={view.namesShort[i]}
-                              />
-                            ))}
-                          </div>
-                        )}
-
-                        {!ready ? (
-                          <AllDayLaneFrame />
-                        ) : (
-                          <AllDayLane
-                            events={projected.allDay}
-                            dayCount={view.dayCount}
-                            dayNamesShort={view.namesShort}
-                            laneRef={laneRef}
-                            laneDraftRef={laneDraftRef}
-                            selectedId={selectedId}
-                            registerNode={registerNode}
-                            onLanePointerDown={onLanePointerDown}
-                            onEventPointerDown={onEventPointerDown}
-                            days={view.days}
-                            onSelect={select}
-                            rovingId={rovingId}
-                            cramped={cramped}
-                          />
-                        )}
-
-                        <div className="relative flex min-h-0 flex-1 flex-col">
-                          {/* before the grid in the DOM: its tab stop comes and goes with the time of day,
-                    and must never sit between the grid and the event panel */}
-                          {ready ? (
-                            <JumpToNow
-                              scrollRef={scrollRef}
-                              todayIndex={view.todayIndex}
-                              narrow={responsiveView.narrow}
-                            />
-                          ) : null}
-                          <div
-                            ref={scrollRef}
-                            data-cal-scroll
-                            data-craft="edge-scroll"
-                            className="min-h-0 flex-1 overflow-y-auto overscroll-none"
-                          >
-                            {!ready ? (
-                              <WeekGridFrame />
-                            ) : (
-                              <WeekGrid
-                                events={projected.timed}
-                                dayCount={view.dayCount}
-                                dayNamesShort={view.namesShort}
-                                todayIndex={view.todayIndex}
-                                canvasRef={canvasRef}
-                                scrollRef={scrollRef}
-                                draftRef={draftRef}
-                                registerNode={registerNode}
-                                registry={registry}
-                                onCanvasPointerDown={onCanvasPointerDown}
-                                onCanvasDoubleClick={onCanvasDoubleClick}
-                                onEventPointerDown={onEventPointerDown}
-                                selectedId={selectedId}
-                                workingHours={workingHours}
-                                days={view.days}
-                                viewSetting={effectiveView}
-                                onSwitchView={switchView}
-                                onSelect={select}
-                                rovingId={rovingId}
-                                cramped={cramped}
-                              />
-                            )}
-                          </div>
-                          {ssr || !ready ? (
-                            /* pre-paint scroll: the layout effect runs at hydration, after SSR HTML painted at midnight */
-                            <script
-                              dangerouslySetInnerHTML={{
-                                __html: `(function(){var s=document.currentScript;if(!s)return;var el=s.previousElementSibling;if(el&&!el.scrollTop)el.scrollTop=${initialScrollTop};})()`,
-                              }}
-                            />
-                          ) : null}
-                        </div>
-                      </GutterDateProvider>
-                    )}
-                  </div>
-
-                  <ExitPresence>
-                    {selectedEvent && panelOpen ? (
-                      <C.EventPanel
-                        event={timelinePanel?.event ?? selectedEvent}
-                        onSelectOccurrence={(id, date) => {
-                          const day = startOfLocalDay(date).getTime();
-                          if (!view.days.some((d) => startOfLocalDay(d).getTime() === day))
-                            applyDate(date);
-                          selection.setLead(id);
-                          setPanelId(id);
-                        }}
-                        currentUserEmail={currentUserEmail}
-                        dayNamesLong={timelinePanel?.namesLong ?? view.namesLong}
-                        dayNamesShort={timelinePanel?.namesShort ?? view.namesShort}
-                        /* `eventKeyOf`: a new event can already be split, with lead placement `${id}@0` */
-                        isNew={newId !== null && eventKeyOf(selectedEvent) === newId}
-                        getAnchor={(id) => nodeFor(registry, id) ?? null}
-                        onToggleAllDay={(allDay) => toggleAllDay(selectedEvent, allDay)}
-                        onEditTime={(startMin, endMin) => {
-                          // minutes are in the event's OWN day (endMin past 1440 = next day), anchored off its real start
-                          const was = minutesOfDate(
-                            displayDate(parseInstant(selectedEvent.start), g.displayZone),
-                          );
-                          const start = instantPlus(
-                            selectedEvent.start,
-                            startMin - was,
-                            g.displayZone,
-                          );
-                          void commitPlacement(
-                            selectedEvent.id,
-                            {
-                              start,
-                              end: instantPlus(start, endMin - startMin, g.displayZone),
-                            },
-                            announceResized(selectedEvent.source, {
-                              time: g.formatRange(startMin, endMin),
-                            }),
-                          );
-                        }}
-                        onClose={closePanel}
-                        onCancel={discardPanel}
-                      />
-                    ) : null}
-                  </ExitPresence>
-
-                  {paletteOn ? (
-                    <KloqCommandMenu
-                      keymap={keymap}
-                      commands={paletteCommands}
-                      open={commandOpen}
-                      onOpenChange={setCommandOpen}
-                      selectedEvent={selectedEvent?.source ?? null}
-                      selectedOccurrence={selectedEvent?.occurrence ?? null}
-                      days={view.days}
-                      namesLong={view.namesLong}
+                  {/* not ready = no date to print yet: the structure at its final size, nothing that names a day */}
+                  {!ready && !isTimeGrid ? null : view.kind === "year" ? (
+                    <YearView
+                      view={view}
+                      weekStartsOn={weekStartsOn}
+                      density={density}
+                      onOpenDay={jumpToDay}
+                      onOpenMonth={openMonth}
+                    />
+                  ) : view.kind === "month" ? (
+                    <MonthView
+                      view={view}
+                      compact={responsiveView.narrow}
+                      events={projected.all}
+                      selectedId={selectedId}
+                      registerNode={registerNode}
+                      onSelect={select}
+                      onOpenDay={jumpToDay}
                       viewSetting={effectiveView}
                       onSwitchView={switchView}
-                      onJumpToDay={jumpToDay}
-                      onToday={goToday}
-                      onQuickCreate={paletteQuickCreate}
-                      onReset={resetAll}
-                      onShortcuts={openShortcuts}
-                      /* search reads the whole store, not the visible projection */
-                      events={events}
-                      onStepRange={step}
-                      defaultDurationMin={DEFAULT_QUICK_ADD_MIN}
-                      onSelectEvent={paletteSelectEvent}
+                      rovingId={rovingId}
+                      onMoveByDays={onMoveByDays}
+                    />
+                  ) : view.kind === "agenda" ? (
+                    <AgendaView
+                      view={view}
+                      events={projected.all}
+                      selectedId={selectedId}
+                      registerNode={registerNode}
+                      onSelect={select}
+                      onOpenDay={jumpToDay}
+                      viewSetting={effectiveView}
+                      onSwitchView={switchView}
+                      rovingId={rovingId}
+                    />
+                  ) : view.kind === "timeline" ? (
+                    <TimelineApp
+                      lanes={lanes ?? EMPTY_LANES}
+                      adapter={laneAdapter ?? DEFAULT_LANE_ADAPTER}
+                      window={resolvedTimelineWindow}
+                      selectedId={selectedId}
+                      onSelect={select}
+                      registerNode={registerNode}
+                      workingHours={workingHours}
+                      rovingId={rovingId}
+                      onDefaultCalendar={onDefaultCalendar}
+                      authoredZone={authoredZone}
+                      announce={announce}
+                      events={timelinePlaced ?? undefined}
+                      keymap={keymap}
+                    />
+                  ) : (
+                    <GutterDateProvider value={gutterDate}>
+                      {!ready ? (
+                        <div aria-hidden className="h-9 shrink-0 border-b" />
+                      ) : (
+                        <div
+                          className="relative grid shrink-0 border-b pl-(--kloq-gutter-width)"
+                          style={{
+                            gridTemplateColumns: `repeat(${view.dayCount}, minmax(0, 1fr))`,
+                          }}
+                        >
+                          {/* gutter corner: the ISO week of the first visible day, and the sticky zone labels */}
+                          <div className="absolute inset-y-0 left-0 flex w-(--kloq-gutter-width) flex-col items-stretch justify-center gap-0.5">
+                            {showWeekNumbers && view.days.length > 0 ? (
+                              <abbr
+                                title={`ISO week ${isoWeek(view.days[0])}`}
+                                className={cn(ZONE_CAPTION, "self-center no-underline")}
+                              >
+                                W{isoWeek(view.days[0])}
+                              </abbr>
+                            ) : null}
+                            <GutterZoneLabels day={gutterDate} onPress={onTimeZonesClick} />
+                          </div>
+                          {view.days.map((d, i) => (
+                            <C.DayHeader
+                              key={d.toDateString()}
+                              date={d}
+                              index={i}
+                              isToday={i === view.todayIndex}
+                              nameShort={view.namesShort[i]}
+                            />
+                          ))}
+                        </div>
+                      )}
+
+                      {!ready ? (
+                        <AllDayLaneFrame />
+                      ) : (
+                        <AllDayLane
+                          events={projected.allDay}
+                          dayCount={view.dayCount}
+                          dayNamesShort={view.namesShort}
+                          laneRef={laneRef}
+                          laneDraftRef={laneDraftRef}
+                          selectedId={selectedId}
+                          registerNode={registerNode}
+                          onLanePointerDown={onLanePointerDown}
+                          onEventPointerDown={onEventPointerDown}
+                          days={view.days}
+                          onSelect={select}
+                          rovingId={rovingId}
+                          cramped={cramped}
+                        />
+                      )}
+
+                      <div className="relative flex min-h-0 flex-1 flex-col">
+                        {/* before the grid in the DOM: its tab stop comes and goes with the time of day,
+                  and must never sit between the grid and the event panel */}
+                        {ready ? (
+                          <JumpToNow
+                            scrollRef={scrollRef}
+                            todayIndex={view.todayIndex}
+                            narrow={responsiveView.narrow}
+                          />
+                        ) : null}
+                        <div
+                          ref={scrollRef}
+                          data-cal-scroll
+                          data-craft="edge-scroll"
+                          className="min-h-0 flex-1 overflow-y-auto overscroll-none"
+                        >
+                          {!ready ? (
+                            <WeekGridFrame />
+                          ) : (
+                            <WeekGrid
+                              events={projected.timed}
+                              dayCount={view.dayCount}
+                              dayNamesShort={view.namesShort}
+                              todayIndex={view.todayIndex}
+                              canvasRef={canvasRef}
+                              scrollRef={scrollRef}
+                              draftRef={draftRef}
+                              registerNode={registerNode}
+                              registry={registry}
+                              onCanvasPointerDown={onCanvasPointerDown}
+                              onCanvasDoubleClick={onCanvasDoubleClick}
+                              onEventPointerDown={onEventPointerDown}
+                              selectedId={selectedId}
+                              workingHours={workingHours}
+                              days={view.days}
+                              viewSetting={effectiveView}
+                              onSwitchView={switchView}
+                              onSelect={select}
+                              rovingId={rovingId}
+                              cramped={cramped}
+                            />
+                          )}
+                        </div>
+                        {ssr || !ready ? (
+                          /* pre-paint scroll: the layout effect runs at hydration, after SSR HTML painted at midnight */
+                          <script
+                            dangerouslySetInnerHTML={{
+                              __html: `(function(){var s=document.currentScript;if(!s)return;var el=s.previousElementSibling;if(el&&!el.scrollTop)el.scrollTop=${initialScrollTop};})()`,
+                            }}
+                          />
+                        ) : null}
+                      </div>
+                    </GutterDateProvider>
+                  )}
+                </div>
+
+                <ExitPresence>
+                  {selectedEvent && panelOpen ? (
+                    <C.EventPanel
+                      event={timelinePanel?.event ?? selectedEvent}
+                      onSelectOccurrence={(id, date) => {
+                        const day = startOfLocalDay(date).getTime();
+                        if (!view.days.some((d) => startOfLocalDay(d).getTime() === day))
+                          applyDate(date);
+                        selection.setLead(id);
+                        setPanelId(id);
+                      }}
+                      currentUserEmail={currentUserEmail}
+                      dayNamesLong={timelinePanel?.namesLong ?? view.namesLong}
+                      dayNamesShort={timelinePanel?.namesShort ?? view.namesShort}
+                      /* `eventKeyOf`: a new event can already be split, with lead placement `${id}@0` */
+                      isNew={newId !== null && eventKeyOf(selectedEvent) === newId}
+                      getAnchor={(id) => nodeFor(registry, id) ?? null}
+                      onToggleAllDay={(allDay) => toggleAllDay(selectedEvent, allDay)}
+                      onEditTime={(startMin, endMin) => {
+                        // minutes are in the event's OWN day (endMin past 1440 = next day), anchored off its real start
+                        const was = minutesOfDate(
+                          displayDate(parseInstant(selectedEvent.start), g.displayZone),
+                        );
+                        const start = instantPlus(
+                          selectedEvent.start,
+                          startMin - was,
+                          g.displayZone,
+                        );
+                        void commitPlacement(
+                          selectedEvent.id,
+                          {
+                            start,
+                            end: instantPlus(start, endMin - startMin, g.displayZone),
+                          },
+                          announceResized(selectedEvent.source, {
+                            time: g.formatRange(startMin, endMin),
+                          }),
+                        );
+                      }}
+                      onClose={closePanel}
+                      onCancel={discardPanel}
                     />
                   ) : null}
-                  <ShortcutsOverlay
-                    open={shortcutsOpen}
-                    onOpenChange={setShortcutsOpen}
-                    keymap={keymap}
-                    commandPalette={paletteOn}
-                    onCustomize={onCustomizeKeybinds}
-                  />
+                </ExitPresence>
 
-                  {dmEnabled ? <DesignModeOverlay /> : null}
-                  {dmHint ? <DesignModeHint /> : null}
-                </div>
-              </ConstraintsProvider>
-            </ChromeProvider>
-          </SelectionProvider>
-        </StoreProvider>
-      </AnnounceProvider>
-    </DesignModeProvider>
+                {paletteOn ? (
+                  <KloqCommandMenu
+                    keymap={keymap}
+                    commands={paletteCommands}
+                    open={commandOpen}
+                    onOpenChange={setCommandOpen}
+                    selectedEvent={selectedEvent?.source ?? null}
+                    selectedOccurrence={selectedEvent?.occurrence ?? null}
+                    days={view.days}
+                    namesLong={view.namesLong}
+                    viewSetting={effectiveView}
+                    onSwitchView={switchView}
+                    onJumpToDay={jumpToDay}
+                    onToday={goToday}
+                    onQuickCreate={paletteQuickCreate}
+                    onReset={resetAll}
+                    onShortcuts={openShortcuts}
+                    /* search reads the whole store, not the visible projection */
+                    events={events}
+                    onStepRange={step}
+                    defaultDurationMin={DEFAULT_QUICK_ADD_MIN}
+                    onSelectEvent={paletteSelectEvent}
+                  />
+                ) : null}
+                <ShortcutsOverlay
+                  open={shortcutsOpen}
+                  onOpenChange={setShortcutsOpen}
+                  keymap={keymap}
+                  commandPalette={paletteOn}
+                  onCustomize={onCustomizeKeybinds}
+                />
+
+              </div>
+            </ConstraintsProvider>
+          </ChromeProvider>
+        </SelectionProvider>
+      </StoreProvider>
+    </AnnounceProvider>
   );
 }

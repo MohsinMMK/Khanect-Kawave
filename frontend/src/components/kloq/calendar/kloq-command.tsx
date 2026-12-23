@@ -18,14 +18,12 @@ import {
   MonitorSmartphone,
   Moon,
   Palette,
-  PenTool,
   RotateCcw,
   Search,
   Sun,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
-import { useDesignMode } from "../design-mode";
 import { newEventCalendarId } from "../lib/calendar-sources";
 import {
   addDays,
@@ -191,7 +189,6 @@ function CommandMenuBody({
   keymap,
   commands,
 }: KloqCommandMenuProps) {
-  const { toggle: toggleDesignMode } = useDesignMode();
   const store = useKloqStore();
   const g = useKloqSettings();
   const askScope = useRecurrenceScope();
@@ -218,7 +215,6 @@ function CommandMenuBody({
     onReset,
     onShortcuts,
     onSelectEvent,
-    toggleDesignMode,
   });
   const close = () => cb.current.onOpenChange(false);
   // first render, before the input autofocuses: the calendar this menu was opened from
@@ -446,16 +442,6 @@ function CommandMenuBody({
           setQuery("");
           setMode("theme");
         },
-      },
-      {
-        id: "design-mode",
-        search: "design mode inspect annotate",
-        label: "Toggle design mode",
-        hint: ["⌥", "D"],
-        icon: <PenTool />,
-        group: "App",
-        order: 0,
-        run: () => cb.current.toggleDesignMode(),
       },
       {
         id: "shortcuts",

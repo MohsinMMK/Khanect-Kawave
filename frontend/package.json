@@ -28,7 +28,6 @@
     "@tanstack/react-virtual": "3.15.4",
     "@zxing/browser": "^0.2.1",
     "class-variance-authority": "^0.7.1",
-    "clsx": "^2.1.1",
     "cn": "^0.5.2",
     "jsbarcode": "^3.12.3",
     "lucide-react": "^1.94.0",
@@ -37,8 +36,7 @@
     "react-dom": "^19.3.1",
     "react-qr-code": "^2.2.0",
     "react-resizable-panels": "^4.27.7",
-    "read-excel-file": "^9.3.31",
-    "tailwind-merge": "^3.7.3"
+    "read-excel-file": "^9.3.31"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

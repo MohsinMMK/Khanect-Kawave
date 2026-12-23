@@ -347,7 +347,6 @@ export function CalendarWorkspace({
             weekStartsOn={weekStartsOn}
             currentUserEmail={user?.identity?.email ?? undefined}
             storage={false}
-            designMode={false}
             commandPalette={false}
             makeId={() => newIdempotencyKey("ev")}
             lanes={lanes}

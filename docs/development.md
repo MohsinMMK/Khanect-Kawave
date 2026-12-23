@@ -459,7 +459,7 @@ Any full-fallback path overrides narrow selection; combined narrow changes selec
 
 ### Vendored kloq calendar
 
-`frontend/src/components/kloq/` (193 files, MIT, `LICENSE` beside them) is the kloq calendar from the official `@kloq` registry (`components.json` › `registries`), used only by the Calendar page (`src/features/calendar`) through `@/components/kloq`. It is kept close to upstream ([DESIGN.md › Vendored calendar](../DESIGN.md#components)). The shadcn CLI drops the leading file comment of many `.ts` files when it installs them; that is the install, not a local edit. Its npm dependencies are `@base-ui/react` and `class-variance-authority` (already app dependencies) plus `clsx`, `lucide-react` and `tailwind-merge`, which only kloq uses.
+`frontend/src/components/kloq/` (173 files, MIT, `LICENSE` beside them) is the kloq calendar from the official `@kloq` registry (`components.json` › `registries`), used only by the Calendar page (`src/features/calendar`) through `@/components/kloq`. It is kept close to upstream ([DESIGN.md › Vendored calendar](../DESIGN.md#components)). The shadcn CLI drops the leading file comment of many `.ts` files when it installs them; that is the install, not a local edit. Its npm dependencies are `@base-ui/react` and `class-variance-authority` and `cn` (already app dependencies) plus `lucide-react`, which only kloq uses. Its licence notice ships with the app as `public/licenses/kloq.txt`.
 
 Local edits, the only differences from the registry source (each needed by the app's strict TypeScript settings or the Calendar page):
 
@@ -472,7 +472,10 @@ Local edits, the only differences from the registry source (each needed by the a
 | `calendar/use-drag-engine.ts`, `timeline/use-timeline-drag.ts` | The lane and canvas pointer-down ignores `[data-cal-overflow]` | The list is portalled but its presses still bubble to the lane, which captured the pointer and took the row's click |
 | `calendar/use-selection.ts`, `calendar/context-menu-shared.tsx`, `calendar/calendar-app.tsx` | Copy, ⌘C, Duplicate and ⌘D skip read-only events, and their menu items are disabled when nothing else is selected | Upstream copies them, and a copy loses `readOnly` once pasted, so a record date or activity chip became a staff event |
 | `calendar/nav.tsx`, `calendar/month-year-picker.tsx` | The range title is a `Button size="sm"` at 14px on every screen, and `TITLE_METRICS` measures that box | The app's one header title size (owner direction, 4 Nov 2026); upstream's is an `xs` button, 12px on desktop |
-| `calendar/settings-dialog.tsx` | Section tabs use the default variant, not `underline` | No underlined tabs anywhere in the app (owner decision, 4 Nov 2026); the Calendar page does not show this dialog today |
+| `lib/utils.ts` | Re-exports `cn` from the `cn` package | One class merger for the whole app; upstream's is `twMerge(clsx())`, which would need two more packages |
+| `design-mode/` removed; `calendar/calendar-app.tsx`, `calendar/kloq-command.tsx` | No design-mode provider, overlay, `designMode` prop or command | A theme-editing tool for kloq's own demo; its ⌥D shortcut stayed live on the Calendar page even with the overlay off |
+| `calendar/settings-dialog.tsx`, `ui/{slider,switch,tabs}.tsx`, `lib/color.ts`, `styles/tokens.css` removed | Files nothing imports once design mode is gone | No unused code ships or is kept |
+| `styles/kloq.css` | The named colour themes and the design-mode rules are removed | The page follows the app's theme and offers no kloq theme picker |
 | `ui/*`, `lib/segmented-control.ts` | Controls that are not typed into use 14px text and 16px icons on phones, with coss's desktop checkbox and radio sizes | Same phone sizes as the rest of the app (owner direction, 5 Nov 2026); upstream's are 16px and 18px |
 | `calendar/event-panel.tsx` | The event description field is 16px on phones and 12px from `sm` | A typed field stays 16px on phones so iOS does not zoom into it (owner direction, 5 Nov 2026); upstream's is 14px on phones |
 | `ui/input.tsx`, `ui/textarea.tsx`, `ui/input-group.tsx`, `calendar/event-panel.tsx`, `calendar/move-to-input.tsx`, `calendar/quick-add-input.tsx` | Typed fields add `pointer-coarse:text-base` | They stay 16px on every touch screen, as in `components/ui`, because iOS zooms into smaller fields at any width; upstream drops to 14px from `sm` |
@@ -487,13 +490,13 @@ Checks: the normal frontend lane type-checks and builds kloq like any source, wi
 
 - `vite.config.ts` lint override for `src/components/kloq/**`: turns off only the rules its upstream source trips: four shadcn rules (arbitrary values, inline styles, unknown classes, raw colours), six React hooks and refresh rules, `typescript/unbound-method`, `typescript/no-floating-promises`, two unicorn rules, `no-empty`, `no-useless-assignment` and `no-undef`. Feature code keeps every rule.
 - `vite.config.ts` format `ignorePatterns` lists `src/components/kloq/**`, so `vp fmt` keeps upstream's formatting and a re-sync diffs cleanly.
-- `src/qa/design-rules.test.ts` skips `components/kloq/` (its own UI kit and LTR by owner decision), and `src/qa/plain-copy.test.ts` skips `components/kloq/design-mode/`, which the app never renders (`designMode={false}`).
+- `src/qa/design-rules.test.ts` skips `components/kloq/` (its own UI kit and LTR by owner decision).
 
 Re-sync with upstream (on demand, after reviewing current advisories, as for any generator run):
 
 1. In `frontend/components.json` set `"rtl": false`, so the CLI keeps upstream's physical classes instead of rewriting them for RTL (the calendar is always LTR).
 2. Run `pnpm dlx shadcn@latest add @kloq/kloq @kloq/calendar @kloq/timeline --overwrite` in `frontend/`. The `--overwrite` rule in DESIGN.md is about `components/ui`; here it is the point.
-3. Delete the starter blocks it also writes to `src/components/kloq-blocks/` (`calendar.tsx`, `timeline.tsx`), and in `src/components/kloq/` `settings.ts` and `ui/number-field.tsx`; the app uses none of them.
+3. Delete the starter blocks it also writes to `src/components/kloq-blocks/` (`calendar.tsx`, `timeline.tsx`), and in `src/components/kloq/` `settings.ts`, `ui/number-field.tsx` and every file the table marks as removed; the app uses none of them. Remove `clsx` and `tailwind-merge` from `package.json` again.
 4. Set `"rtl": true` again and reapply the local edits in the table above (drop any upstream has made unneeded, and update the table).
 5. Review the diff of `src/components/kloq/` and `package.json`, then run the frontend lane and check the Calendar page in a browser at desktop and phone sizes, in English and Arabic.
 
