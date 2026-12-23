@@ -20,15 +20,15 @@ fn bundled_roots() -> rustls::RootCertStore {
     }
 }
 
-/// TLS for every outbound client: rustls on ring with the bundled Mozilla
+/// TLS for every outbound client: rustls on aws-lc-rs with the bundled Mozilla
 /// roots, so calls never depend on the host's certificate store. reqwest is
 /// built without a crypto provider, so each client must be given this.
 pub(crate) fn tls_config() -> rustls::ClientConfig {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let roots = bundled_roots();
     let mut config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
-        .expect("ring supports the default TLS versions")
+        .expect("aws-lc-rs supports the default TLS versions")
         .with_root_certificates(roots)
         .with_no_client_auth();
     // reqwest is built without HTTP/2.
@@ -80,6 +80,18 @@ mod tests {
         assert!(!bundled_roots().is_empty());
         let config = tls_config();
         assert_eq!(config.alpn_protocols, vec![b"http/1.1".to_vec()]);
+    }
+
+    #[test]
+    fn offers_post_quantum_key_exchange_first() {
+        let config = tls_config();
+        let groups = &config.crypto_provider().kx_groups;
+        assert_eq!(groups[0].name(), rustls::NamedGroup::X25519MLKEM768);
+        assert!(
+            groups
+                .iter()
+                .any(|group| group.name() == rustls::NamedGroup::X25519)
+        );
     }
 
     /// One loopback request answered with a redirect elsewhere.
