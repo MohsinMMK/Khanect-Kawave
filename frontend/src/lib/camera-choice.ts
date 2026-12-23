@@ -27,10 +27,16 @@ export function writeCameraChoice(id: string | null): void {
 /** Sharp enough for a small label; a camera without it gives its best. */
 const RESOLUTION = { width: { ideal: 1920 }, height: { ideal: 1080 } }
 
+function failedAs(error: unknown, ...names: string[]): boolean {
+  return error instanceof DOMException && names.includes(error.name)
+}
+
 /**
  * Opens the chosen camera, else the one facing away from the person. A
  * choice that is gone (a webcam unplugged, or its id renewed by the browser)
- * is forgotten rather than reported as "no camera".
+ * is forgotten rather than reported as "no camera". A camera another app
+ * holds gives way to any that is free, so one busy camera never stops
+ * scanning; the choice is kept for when it is free again.
  */
 export async function openCamera(chosen: string | null): Promise<MediaStream> {
   const open = (camera: MediaTrackConstraints) =>
@@ -38,19 +44,31 @@ export async function openCamera(chosen: string | null): Promise<MediaStream> {
       audio: false,
       video: { ...camera, ...RESOLUTION },
     })
+  const busy = (error: unknown) =>
+    failedAs(error, "NotReadableError", "AbortError")
   if (chosen) {
     try {
       return await open({ deviceId: { exact: chosen } })
     } catch (error) {
-      const gone =
-        error instanceof DOMException &&
-        (error.name === "OverconstrainedError" ||
-          error.name === "NotFoundError")
-      if (!gone) throw error
-      writeCameraChoice(null)
+      if (failedAs(error, "OverconstrainedError", "NotFoundError"))
+        writeCameraChoice(null)
+      else if (!busy(error)) throw error
     }
   }
-  return open({ facingMode: { ideal: "environment" } })
+  try {
+    return await open({ facingMode: { ideal: "environment" } })
+  } catch (error) {
+    if (!busy(error)) throw error
+    for (const { id } of await listCameras()) {
+      if (id === chosen) continue
+      try {
+        return await open({ deviceId: { exact: id } })
+      } catch {
+        // Busy too, or gone: the next one may be free.
+      }
+    }
+    throw error
+  }
 }
 
 /** This device's cameras, named; browsers name them only once one is open. */

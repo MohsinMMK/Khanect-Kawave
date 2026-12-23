@@ -3,6 +3,7 @@ import {
   useId,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
@@ -43,6 +44,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip"
 import { formatDateOnly, parseDateOnly } from "@/lib/date-only"
 import { displayQuantity, formatMoney } from "@/lib/money"
 import { formatPhone } from "@/lib/phone-number"
+import { selectForScan } from "@/lib/select-for-scan"
 import type { StatusTone } from "@/lib/status-tones"
 import { enterKeptFromPosting } from "@/lib/keep-enter-from-posting"
 import { toast } from "@/lib/toast"
@@ -134,6 +136,7 @@ export function DatabaseTextCell({
   type = "text",
   placeholder,
   check,
+  scanned = false,
 }: {
   value: string
   /** The column's name, for screen readers. */
@@ -143,6 +146,8 @@ export function DatabaseTextCell({
   wrapped?: boolean
   title?: boolean
   type?: "text" | "email" | "tel"
+  /** Holds a scanned code, so the next scan replaces it, never adds to it. */
+  scanned?: boolean
   placeholder?: string
   /** What is wrong with the typed (trimmed) text, or null when it fits. */
   check?: (next: string) => string | null
@@ -212,6 +217,7 @@ export function DatabaseTextCell({
       // Saves and keeps the focus here, so the keyboard carries on.
       event.preventDefault()
       save()
+      if (scanned) event.currentTarget.select()
     }
   }
 
@@ -225,8 +231,9 @@ export function DatabaseTextCell({
     placeholder: placeholder ?? (title ? "Untitled" : locked ? "" : "Empty"),
     onChange: (event: { target: { value: string } }) =>
       setDraft(event.target.value),
-    onFocus: () => {
+    onFocus: (event: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       setFocused(true)
+      if (scanned && !locked) selectForScan(event)
       if (!locked && draft === null && phone !== value) setDraft(value)
     },
     onBlur: () => {

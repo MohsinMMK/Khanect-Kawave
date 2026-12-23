@@ -1,8 +1,9 @@
+import { useState } from "react"
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it } from "vite-plus/test"
 
-import { DatabaseSelectCell } from "./database-cells"
+import { DatabaseSelectCell, DatabaseTextCell } from "./database-cells"
 
 afterEach(cleanup)
 
@@ -94,5 +95,37 @@ describe("DatabaseSelectCell", () => {
     expect(
       screen.getByRole("button", { name: "Tier: Alpha", hidden: true })
     ).toBeTruthy()
+  })
+})
+
+describe("a cell that holds a scanned code", () => {
+  it("saves each scan in place of the last, never joined to it", async () => {
+    const user = userEvent.setup()
+    const saved: string[] = []
+    function Cell() {
+      const [value, setValue] = useState("8806095299525")
+      return (
+        <DatabaseTextCell
+          value={value}
+          label="Barcode"
+          scanned
+          onSave={(next) => {
+            saved.push(next)
+            setValue(next)
+          }}
+        />
+      )
+    }
+    render(<Cell />)
+    const field = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "Barcode",
+    })
+    await user.click(field)
+    await waitFor(() => expect(field.selectionStart).toBe(0))
+
+    await user.keyboard("036000291452{Enter}")
+    await user.keyboard("01234565{Enter}")
+
+    expect(saved).toEqual(["036000291452", "01234565"])
   })
 })

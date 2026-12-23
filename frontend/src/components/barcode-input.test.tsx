@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, it, vi } from "vite-plus/test"
 
@@ -56,6 +56,22 @@ it("replaces the code at the next scan and never saves the form on a scanner's E
 
   expect(field).toHaveValue("036000291452")
   expect(onSubmit).not.toHaveBeenCalled()
+})
+
+it("replaces the saved code when a scan follows a click into the field", async () => {
+  const user = userEvent.setup()
+  render(<Form onSubmit={vi.fn()} />)
+  const field = screen.getByRole<HTMLInputElement>("textbox", {
+    name: "Barcode",
+  })
+  await user.type(field, "8806095299525")
+  await user.click(screen.getByRole("button", { name: "Save" }))
+
+  await user.click(field)
+  await waitFor(() => expect(field.selectionStart).toBe(0))
+  await user.keyboard("036000291452{Enter}")
+
+  expect(field).toHaveValue("036000291452")
 })
 
 it("takes the code the camera reads", async () => {

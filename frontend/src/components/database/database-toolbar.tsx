@@ -117,6 +117,7 @@ type DatabaseSearch = {
   placeholder?: string
   /** Offers the camera beside the search, where it finds an IMEI or serial. */
   scan?: boolean
+  onScan?: (code: string) => void
 }
 
 type DatabaseToolbarProps<R> = {
@@ -423,7 +424,10 @@ export function DatabaseToolbar<R>({
         {hideSearch ? null : <SearchField search={search} />}
         {!hideSearch && search.scan ? (
           <ScanCameraButton
-            onScan={search.onChange}
+            onScan={(code) => {
+              search.onScan?.(code)
+              search.onChange(code)
+            }}
             button={<DatabaseBarButton />}
           />
         ) : null}

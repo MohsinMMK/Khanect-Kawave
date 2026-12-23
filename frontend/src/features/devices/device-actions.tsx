@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
+import { DeviceIdentifierInput } from "@/components/device-identifier-input"
 import { errorMessage } from "@/components/form-utils"
 import { MoneyText } from "@/components/money-text"
 import { PeriodField } from "@/components/period-field"
@@ -144,10 +145,12 @@ export function CorrectIdentifierSheet({
             />
           </RecordFieldRow>
           <RecordFieldRow label="New value" htmlFor="ident-new">
-            <Input
+            <DeviceIdentifierInput
               id="ident-new"
+              label="new value"
+              kind={chosen?.identifier_type === "imei" ? "imei" : "serial"}
               value={newValue}
-              onChange={(event) => setNewValue(event.target.value)}
+              onChange={setNewValue}
             />
           </RecordFieldRow>
           <RecordFieldRow label="Brand" htmlFor="ident-scope">

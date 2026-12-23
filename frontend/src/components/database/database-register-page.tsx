@@ -337,6 +337,7 @@ function DatabaseRegisterPageBody<
               label: definition.search.label,
               placeholder: definition.search.placeholder,
               scan: definition.search.scan,
+              onScan: definition.search.onScan,
             }}
             onNew={page.onNew}
             newLabel="New"

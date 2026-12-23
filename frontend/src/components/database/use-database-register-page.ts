@@ -360,6 +360,8 @@ type DatabaseSearchWords = {
   placeholder: string
   /** Offers the camera beside the search, where it finds an IMEI or serial. */
   scan?: boolean
+  /** Told the scanned code before it is searched, to set what it is looked up as. */
+  onScan?: (code: string) => void
   /** False keeps the search in the page, out of the URL. */
   inUrl?: boolean
 }

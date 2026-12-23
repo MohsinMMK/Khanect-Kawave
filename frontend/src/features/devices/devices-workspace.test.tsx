@@ -20,7 +20,28 @@ import { openToolbarSearch } from "@/test/toolbar-search"
 
 const auth = { role: "cashier" }
 const router = vi.hoisted(() => ({ navigate: vi.fn() }))
+const camera = vi.hoisted(() => ({ code: "" }))
 const originalViewportWidth = window.innerWidth
+
+vi.mock("@/features/sell/identifier-camera-scanner", () => ({
+  IdentifierCameraScanner: ({
+    onScan,
+    onOpenChange,
+  }: {
+    onScan: (code: string) => void
+    onOpenChange: (open: boolean) => void
+  }) => (
+    <button
+      type="button"
+      onClick={() => {
+        onScan(camera.code)
+        onOpenChange(false)
+      }}
+    >
+      Camera reads
+    </button>
+  ),
+}))
 
 vi.mock("@/lib/auth", () => ({
   useOptionalAuthUser: () => null,
@@ -565,6 +586,46 @@ describe("DevicesWorkspace", () => {
     expect(fetchCalls.some((url) => url.includes("imei=SERIAL-ONE"))).toBe(
       false
     )
+  })
+
+  it("looks a scanned number up as what it is, a serial or an IMEI", async () => {
+    const fetchCalls: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        fetchCalls.push(url)
+        const catalog = catalogResponse(url)
+        if (catalog) return catalog
+        if (url.includes("/api/devices/page")) return devicePage([device])
+        return json({ error: { code: "not_found", message: url } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderPage(<DevicesHarness />)
+    await screen.findByRole("button", { name: rowName })
+    const scan = async (code: string) => {
+      camera.code = code
+      await user.click(
+        screen.getByRole("button", { name: "Scan IMEI or serial with camera" })
+      )
+      await user.click(screen.getByRole("button", { name: "Camera reads" }))
+    }
+
+    await scan("C39ZX1ABCD12")
+    await waitFor(() =>
+      expect(
+        fetchCalls.some((url) => url.includes("serial=C39ZX1ABCD12"))
+      ).toBe(true)
+    )
+    expect(fetchCalls.some((url) => url.includes("imei=C39"))).toBe(false)
+    await scan("490154203237518")
+    await waitFor(() =>
+      expect(
+        fetchCalls.some((url) => url.includes("imei=490154203237518"))
+      ).toBe(true)
+    )
+    expect(fetchCalls.some((url) => url.includes("serial=4901"))).toBe(false)
   })
 
   it("keeps one item's devices from the item link", async () => {

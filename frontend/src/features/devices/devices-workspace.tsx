@@ -18,6 +18,7 @@ import type {
 import { DatabaseRegisterPage } from "@/components/database/database-register-page"
 import { NewPurchaseSheet } from "@/features/purchases/purchase-new-sheet"
 import { useAuth } from "@/lib/auth"
+import { isValidImei } from "@/lib/label-codes"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import type { DeviceView } from "@/lib/types"
@@ -146,6 +147,8 @@ export function DevicesListPage({
           label: "Search by IMEI or serial number",
           placeholder: `Search full ${kind === "imei" ? "IMEI" : "serial"} number…`,
           scan: true,
+          // The search takes one kind of number, the camera reads either.
+          onScan: (code) => setKind(isValidImei(code) ? "imei" : "serial"),
         },
         source: (columnsOf) => ({
           kind: "cursor",

@@ -6,6 +6,7 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group"
+import { selectForScan } from "@/lib/select-for-scan"
 
 /**
  * A field that keeps an item's barcode: scanned with a handheld scanner or
@@ -20,7 +21,7 @@ export function BarcodeInput({
   ...props
 }: Omit<
   ComponentProps<typeof InputGroupInput>,
-  "value" | "onChange" | "onKeyDown"
+  "value" | "onChange" | "onFocus" | "onKeyDown"
 > & {
   value: string
   onValueChange: (value: string) => void
@@ -36,6 +37,7 @@ export function BarcodeInput({
         value={value}
         disabled={disabled}
         onChange={(event) => onValueChange(event.target.value)}
+        onFocus={selectForScan}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.nativeEvent.isComposing) return
           event.preventDefault()

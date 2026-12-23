@@ -285,6 +285,37 @@ describe("identifier camera scanner", () => {
     expect(readCameraChoice()).toBeNull()
   })
 
+  it("scans with a free camera while another app holds the chosen one", async () => {
+    window.localStorage.setItem(CAMERA_CHOICE_STORAGE_KEY, "built-in")
+    const { getUserMedia } = enableCamera(fakeCamera({ deviceId: "usb" }), [
+      { deviceId: "built-in", label: "Built-in camera" },
+      { deviceId: "usb", label: "Desk webcam" },
+    ])
+    const busy = new DOMException("In use", "NotReadableError")
+    getUserMedia.mockRejectedValueOnce(busy).mockRejectedValueOnce(busy)
+    render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />)
+
+    expect(await screen.findByText(READY)).toBeInTheDocument()
+    expect(getUserMedia).toHaveBeenCalledTimes(3)
+    expect(getUserMedia.mock.lastCall?.[0].video).toMatchObject({
+      deviceId: { exact: "usb" },
+    })
+    // Kept for when it is free again.
+    expect(readCameraChoice()).toBe("built-in")
+  })
+
+  it("says the camera is busy when every one of them is", async () => {
+    const { getUserMedia } = enableCamera(fakeCamera(), [
+      { deviceId: "back", label: "Built-in camera" },
+    ])
+    getUserMedia.mockRejectedValue(
+      new DOMException("In use", "NotReadableError")
+    )
+    render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />)
+
+    expect(await screen.findByText("The camera is busy")).toBeInTheDocument()
+  })
+
   it("offers no camera choice or light on a device with one plain camera", async () => {
     enableCamera(fakeCamera(), [{ deviceId: "back", label: "Webcam" }])
     render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />)

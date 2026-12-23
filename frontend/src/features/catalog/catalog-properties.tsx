@@ -32,6 +32,7 @@ import {
   fetchCatalogCategories,
   updateVariant,
 } from "@/lib/api"
+import { isValidImei } from "@/lib/label-codes"
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
@@ -419,6 +420,26 @@ export function ItemProperties({
     return save({ barcode: next || null })
   }
 
+  /** The camera saves at once, so it says so and offers the old one back. */
+  async function scanBarcode(code: string, before: string | null) {
+    if (isValidImei(code)) {
+      toast.error("That is one device’s IMEI, not the item’s barcode.")
+      return
+    }
+    const failed = (error: unknown) => toast.error(errorMessage(error))
+    try {
+      await saveBarcode(code)
+      toast.success(`Barcode ${code} saved.`, {
+        action: {
+          label: "Undo",
+          onClick: () => void saveBarcode(before ?? "").catch(failed),
+        },
+      })
+    } catch (error) {
+      failed(error)
+    }
+  }
+
   const shop = useShop()
   const devices = shop.features.device_identity
   const [title, ...rest] = catalogItemColumns({ cost: true, devices })
@@ -482,6 +503,7 @@ export function ItemProperties({
           <DatabaseTextCell
             value={row.barcode ?? ""}
             label="Barcode"
+            scanned
             wrapped={wrapped}
             onSave={canWrite ? saveBarcode : undefined}
           />
@@ -490,11 +512,7 @@ export function ItemProperties({
               label="Scan barcode with camera"
               title="Scan barcode"
               description="Point the camera at the barcode on the box. It is saved to this item."
-              onScan={(code) => {
-                saveBarcode(code).catch((error: unknown) =>
-                  toast.error(errorMessage(error))
-                )
-              }}
+              onScan={(code) => void scanBarcode(code, row.barcode)}
               button={<DatabaseBarButton />}
             />
           ) : null}

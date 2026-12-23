@@ -593,6 +593,7 @@ export function catalogProductColumns(
           <DatabaseTextCell
             value={row.item.barcode ?? ""}
             label="Barcode"
+            scanned
             wrapped={wrapped}
             check={barcodeProblem}
             onSave={(value) =>
