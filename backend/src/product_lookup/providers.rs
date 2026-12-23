@@ -436,7 +436,7 @@ pub(super) fn upcitemdb_facts(body: &Value) -> Option<ProductFacts> {
 }
 
 async fn open_products_facts(client: &reqwest::Client, base: &Url, code: &str) -> Fetched {
-    let mut url = joined(base, &format!("api/v2/product/{code}.json"))?;
+    let mut url = joined(base, &format!("api/v3/product/{code}"))?;
     url.query_pairs_mut()
         .append_pair("fields", "product_name,brands,categories_tags");
     let reply = send(client.get(url)).await?;
@@ -453,10 +453,10 @@ async fn open_products_facts(client: &reqwest::Client, base: &Url, code: &str) -
     Ok(open_products_facts_facts(&body))
 }
 
-/// Open Products Facts' product, when `status` is 1; 0 is not found or a
-/// food product.
+/// Open Products Facts' product, when `result` says it was found; a code it
+/// does not know and a food product have results of their own.
 pub(super) fn open_products_facts_facts(body: &Value) -> Option<ProductFacts> {
-    if body.get("status").and_then(Value::as_i64) != Some(1) {
+    if text(body, "/result/id") != Some("product_found") {
         return None;
     }
     let product = body.get("product")?;

@@ -177,7 +177,7 @@ fn upcitemdb_missed() -> Reply {
 fn open_products_found() -> Reply {
     Reply::json(
         "200 OK",
-        json!({"code": "190199220508", "status": 1, "product": {
+        json!({"code": "190199220508", "result": {"id": "product_found"}, "product": {
             "product_name": "Iphone 11",
             "brands": "Apple Inc.",
             "categories_tags": ["en:electronics", "en:telephony", "en:smartphones"]
@@ -188,7 +188,7 @@ fn open_products_found() -> Reply {
 fn open_products_missed() -> Reply {
     Reply::json(
         "404 Not Found",
-        json!({"code": "4006381333931", "status": 0, "status_verbose": "product not found"}),
+        json!({"code": "4006381333931", "result": {"id": "product_not_found"}}),
     )
 }
 
@@ -217,7 +217,7 @@ async fn merges_every_source_that_found_the_code() {
     let upcitemdb = Source::start(vec![upcitemdb_found()]).await;
     let open = Source::start(vec![Reply::json(
         "200 OK",
-        json!({"code": "8806095299525", "status": 1, "product": {
+        json!({"code": "8806095299525", "result": {"id": "product_found"}, "product": {
             "product_name": "Galaxy S24 Ultra",
             "brands": "Samsung",
             "categories_tags": ["en:electronics", "en:smartphones"]
@@ -471,7 +471,7 @@ async fn does_not_remember_a_miss_while_a_source_failed() {
 async fn keeps_a_brand_only_answer_when_no_source_names_the_product() {
     let open = Source::start(vec![Reply::json(
         "200 OK",
-        json!({"status": 1, "product": {"brands": "Samsung", "categories_tags": []}}),
+        json!({"result": {"id": "product_found"}, "product": {"brands": "Samsung", "categories_tags": []}}),
     )])
     .await;
     let lookup = ProductLookup::for_tests(vec![open.provider("openproductsfacts")], QUICK);
@@ -1056,7 +1056,7 @@ fn reads_upcitemdb_title_brand_and_category() {
 
 #[test]
 fn reads_open_products_facts_only_when_found() {
-    let facts = open_products_facts_facts(&json!({"status": 1, "product": {
+    let facts = open_products_facts_facts(&json!({"result": {"id": "product_found"}, "product": {
         "product_name": "Iphone 11",
         "brands": "Apple Inc.",
         "categories_tags": ["en:electronics", "en:smartphones"]
@@ -1068,12 +1068,15 @@ fn reads_open_products_facts_only_when_found() {
     assert_eq!(facts.category.as_deref(), Some("Smartphones"));
     assert!(
         open_products_facts_facts(&json!({
-            "status": 0,
+            "result": {"id": "product_found_with_a_different_product_type"},
             "status_verbose": "product found with a different product type: food"
         }))
         .is_none()
     );
-    assert!(open_products_facts_facts(&json!({"status": 1, "product": {}})).is_none());
+    assert!(
+        open_products_facts_facts(&json!({"result": {"id": "product_found"}, "product": {}}))
+            .is_none()
+    );
 }
 
 #[test]
