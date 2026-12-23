@@ -6,7 +6,7 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | release built from `41d06f7` (18 December 2026), built by GitHub Actions "Verify and package main" on GitHub-hosted runners (run 50331306254). Installed by automatic deploy in `20261218-main-41d06f7` |
+| Source | release built from `340ae5f` (23 December 2026), built by GitHub Actions "Verify and package main" on GitHub-hosted runners (run 51292116990). Installed by automatic deploy in `20261223-main-340ae5f` |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within a few minutes of CI finishing |
 | URL | <https://kawave.khanect.com> |
 | Latest business migration | `0137_agents_job_defaults_notifications` (control plane at `0027_plan_ai_questions`) |
@@ -221,6 +221,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
+| 2026-12-23 | `340ae5f` | none | Every library is up to date, and one cryptography library now does the work of two. Undo and redo work in the calendar, and its shortcuts no longer change the theme or open the wrong page. A product's editions can be renamed and removed. The calendar loads less code, and four API addresses that newer ones replaced are gone. Installed by automatic deploy. |
 | 2026-12-18 | `41d06f7` | none | Code nothing used is removed, with nothing changed on screen; the design rules that disagreed are settled and the product notes brought up to date. Installed by automatic deploy. |
 | 2026-12-17 | `4800c83` | none (control 0026–0027) | The agent opens as a card beside every page. AI answers from read-only look-ups, with AI plans, extra packs, gifts and payments in the Console, questions included in each shop plan (0 to start) and a shop's own key; all off until the server has an AI key. Manual release after the two migrations were tried on a restored copy; artifact SHA-256 `f7ef1398…bd7ae34b`; pre- and post-release backups both restored, differing only by the two migrations. |
 | 2026-12-13 | `66824ee` | 0136–0137 | Home gets a Dashboard of cards and an Agents page (screens only), Settings is rebuilt with Roles, Notifications, Custom fields, Tags, Activity log, Trash and Sidebar pages, and the invoice and quote registers, New invoice and the paper are redrawn. Job permission defaults need the owner's password. Sell loads in two steps, refreshes only stock counts after a sale, and leaves pricing, fulfilment and stock-count reads off the write locks; the API no longer compresses (Caddy already does), and Caddy keeps built assets cached for a year. Manual release: both shops upgraded with `khanect-migrate-business`; artifact SHA-256 `4a930df1…03858a62`; pre- and post-release backups both restored, differing only by the two migrations. |
