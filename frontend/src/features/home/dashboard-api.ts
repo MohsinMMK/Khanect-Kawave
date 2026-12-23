@@ -22,13 +22,11 @@ export const DASHBOARDS_REGISTER = "kawave.dashboards.v1"
 export {
   fetchSalesKpis,
   invoiceKpiKeys,
-  type SalesKpis,
 } from "@/features/invoices/invoices-kpi-api"
 export {
   fetchQuoteKpis,
   QUOTE_KPI_DAYS,
   quoteKpiKeys,
-  type QuoteKpis,
 } from "@/features/quotes/quotes-kpi-api"
 
 /** One month of `sales_vs_collected_monthly`, oldest first. */

@@ -29,7 +29,6 @@ const INVOICE_URL_VIEWS = [
   "returns",
 ] as const
 type InvoiceUrlView = (typeof INVOICE_URL_VIEWS)[number]
-export type InvoiceView = "table" | InvoiceUrlView
 
 /**
  * Server payment filter (`payment_state` on `/api/documents/page`), chosen in
@@ -110,10 +109,6 @@ export function validateInvoicesSearch(
     exchange:
       search.exchange === true || search.exchange === "true" ? true : undefined,
   }
-}
-
-export function invoiceView(search: InvoicesSearch): InvoiceView {
-  return search.view ?? "table"
 }
 
 /** The chosen payment states, in display order; empty means all. */

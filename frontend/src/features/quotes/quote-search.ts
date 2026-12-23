@@ -28,7 +28,6 @@ const SALES_WORK_KINDS = [
  */
 const QUOTE_URL_VIEWS = ["list", "board", "cards", "overview"] as const
 type QuoteUrlView = (typeof QUOTE_URL_VIEWS)[number]
-export type QuoteView = "table" | QuoteUrlView
 
 const QUOTE_SORT_KEYS: readonly SalesWorkSortKey[] = [
   "date",
@@ -93,10 +92,6 @@ export function validateQuotesSearch(
     page: optionalSearchPage(search.page),
     quote: optionalSearchText(search.quote),
   }
-}
-
-export function quoteView(search: QuotesSearch): QuoteView {
-  return search.view ?? "table"
 }
 
 export type NewQuoteSearch = {

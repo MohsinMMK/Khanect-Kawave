@@ -1512,7 +1512,3 @@ export function useDatabaseRegisterView(
     views.firstGroup ?? null
   ).active
 }
-
-export type DatabaseRegisterPageState<R, Q> = ReturnType<
-  typeof useDatabaseRegisterPage<R, Q, { q?: string; create?: boolean }>
->

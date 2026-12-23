@@ -15,11 +15,9 @@ import type { ConsoleSearch, ConsoleView } from "./console-route-search"
 
 export {
   CONSOLE_ACTIVITIES,
-  DEFAULT_CONSOLE_SORT,
   validateConsoleSearch,
   type ConsoleActivity,
   type ConsoleSearch,
-  type ConsoleSort,
   type ConsoleSortKey,
   type ConsoleView,
 } from "./console-route-search"

@@ -168,7 +168,6 @@ import type {
   ZReportView,
 } from "@/lib/types"
 
-export type { HealthResponse, ReadyResponse } from "./api-probes"
 export { fetchHealth, fetchReady } from "./api-probes"
 export { ApiRequestError }
 

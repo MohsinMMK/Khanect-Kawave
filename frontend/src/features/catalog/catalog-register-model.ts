@@ -13,7 +13,6 @@ import type {
  */
 
 /** A sort direction for the catalog's sort helpers. */
-export type SortDirection = "asc" | "desc"
 
 export const catalogCollator = new Intl.Collator(undefined, {
   numeric: true,
@@ -118,16 +117,6 @@ export function summarizeCategories(
 
 // ---------------------------------------------------------------------------
 // Sorting: each database's sort keys and order.
-
-/** Sorts a copy of `rows` by the register's chosen key and order. */
-export function sortRows<T, K extends string>(
-  rows: readonly T[],
-  sort: { key: K; direction: SortDirection },
-  compare: Record<K, (left: T, right: T) => number>
-): T[] {
-  const sign = sort.direction === "asc" ? 1 : -1
-  return [...rows].sort((left, right) => sign * compare[sort.key](left, right))
-}
 
 function byNumber(left: number | null, right: number | null) {
   return (left ?? -1) - (right ?? -1)
