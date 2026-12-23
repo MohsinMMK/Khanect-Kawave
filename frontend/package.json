@@ -11,6 +11,7 @@
     "design:lint": "designmd lint ../DESIGN.md && node qa/check-design-tokens.ts",
     "size:check": "node qa/check-startup-size.ts",
     "format": "vp fmt \"**/*.{ts,tsx}\"",
+    "unused": "pnpm dlx knip@6.57.0 --no-progress",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "preview": "vp preview"
   },

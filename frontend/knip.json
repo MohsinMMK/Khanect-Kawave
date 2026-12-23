@@ -1,0 +1,21 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/main.tsx",
+    "src/routes/**/*.tsx",
+    "qa/*.ts",
+    "e2e/**/*.ts",
+    "src/**/*.test.{ts,tsx}",
+    "src/test/**/*.{ts,tsx}",
+    "src/qa/**/*.{ts,tsx}"
+  ],
+  "project": ["src/**/*.{ts,tsx,css}", "qa/**/*.ts", "e2e/**/*.ts"],
+  "ignoreExportsUsedInFile": true,
+  "ignoreIssues": {
+    "src/components/kloq/**": ["exports", "types", "duplicates"],
+    "src/components/ui/**": ["exports", "types", "duplicates"],
+    "src/hooks/use-composer-editor.ts": ["exports", "types"],
+    "src/lib/composer-editor.ts": ["exports", "types"],
+    "src/features/home/dashboard-layout.ts": ["duplicates"]
+  }
+}
