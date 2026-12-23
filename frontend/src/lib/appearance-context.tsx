@@ -149,6 +149,8 @@ export function AppearanceProvider({
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
+        // The calendar's own D (Day view) already used this press.
+        event.defaultPrevented ||
         event.repeat ||
         event.metaKey ||
         event.ctrlKey ||

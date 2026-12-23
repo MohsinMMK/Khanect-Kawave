@@ -654,6 +654,9 @@ export function EventPanel({
                       })
                     }
                   />
+                  <span className="px-2 text-2xs text-muted-foreground">
+                    Saved here only. No alert is sent.
+                  </span>
                 </PropertyRow>
               )
             ) : null}
@@ -864,6 +867,11 @@ export function EventPanel({
                   ))}
                 </ul>
               ) : null}
+              {readOnly ? null : (
+                <span className="px-2.5 text-2xs text-muted-foreground">
+                  Saved here only. No invitation is sent.
+                </span>
+              )}
               {readOnly ? null : (
                 <InputGroup className={cn(GHOST_FIELD, ROW_H, "mt-0.5 flex rounded-md")}>
                   <InputGroupAddon>

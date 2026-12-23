@@ -45,7 +45,6 @@ export const BUILT_IN_COMMANDS = [
   "view:*",
   "scheme:*",
   "theme:picker",
-  "design-mode",
   "shortcuts",
 ] as const;
 

@@ -109,7 +109,6 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
     title: "App",
     rows: [
       { keys: ["⌘", "K"], label: "Command menu — every action, grouped" },
-      { keys: ["⌥", "D"], label: "Design mode" },
       { keys: ["⇧", "⌘", ",", "/", "."], label: "Zoom hours out / in" },
       { keys: ["⇧", "⌘", "0"], label: "Default hour size" },
       { action: "shortcuts", label: "This sheet" },

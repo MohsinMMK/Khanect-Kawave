@@ -270,8 +270,8 @@ export function watchSystemScheme(): () => void {
 
 /** Pre-paint restore of both theme and scheme for a storage prefix, to inline in `<head>`. */
 export function themeRestoreScript(prefix = "kloq"): string {
-  const theme = JSON.stringify(`${prefix}-theme`);
-  const scheme = JSON.stringify(`${prefix}-scheme`);
+  const theme = JSON.stringify(`${prefix}-theme`).replaceAll("<", "\\u003c");
+  const scheme = JSON.stringify(`${prefix}-scheme`).replaceAll("<", "\\u003c");
   return `try{var d=document.documentElement;var t=localStorage.getItem(${theme});if(t)d.setAttribute("data-kloq-theme",t);var s=localStorage.getItem(${scheme});var m=window.matchMedia("(prefers-color-scheme: dark)").matches;if(s==="dark"||(s!=="light"&&m))d.classList.add("dark")}catch(e){}`;
 }
 

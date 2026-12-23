@@ -12,6 +12,7 @@ import {
   CalendarPlanError,
   planChange,
   type PlannedRequest,
+  serverEventToCalEvent,
 } from "./calendar-mapping"
 
 /** One saved-or-saving kloq change, shown on top of the server's events. */
@@ -86,6 +87,8 @@ export class CalendarSync {
   private readonly options: CalendarSyncOptions
   /** The version each staff event was last seen at, for `expected_version`. */
   private readonly versions = new Map<string, number>()
+  /** Each staff event as last seen or saved, including ones off this range. */
+  private readonly saved = new Map<string, CalendarEventView>()
   private queue: Job[] = []
   private running = false
   /** Bumped by every change, so a reload started earlier never clears a newer one. */
@@ -111,7 +114,18 @@ export class CalendarSync {
     for (const event of events) {
       const known = this.versions.get(event.id) ?? 0
       if (event.version > known) this.versions.set(event.id, event.version)
+      if (event.version >= known) this.saved.set(event.id, event)
     }
+  }
+
+  /** The event as it stands now, changes still saving included. */
+  current = (id: string): CalEvent | undefined => {
+    for (const change of [...this.pending].reverse()) {
+      const request = change.requests.findLast((entry) => entry.id === id)
+      if (request) return request.kind === "remove" ? undefined : request.event
+    }
+    const saved = this.saved.get(id)
+    return saved && serverEventToCalEvent(saved)
   }
 
   /**
@@ -146,8 +160,10 @@ export class CalendarSync {
     request: PlannedRequest
   ): Promise<CalendarEventView | undefined> {
     const { transport, untitled, newIdempotencyKey } = this.options
-    const remember = (view: CalendarEventView) =>
+    const remember = (view: CalendarEventView) => {
       this.versions.set(view.id, view.version)
+      this.saved.set(view.id, view)
+    }
     if (request.kind === "create") {
       const created = await transport.create(
         request.id,
@@ -175,6 +191,7 @@ export class CalendarSync {
     }
     await transport.remove(request.id, expectedVersion)
     this.versions.delete(request.id)
+    this.saved.delete(request.id)
     return undefined
   }
 
@@ -193,6 +210,7 @@ export class CalendarSync {
       try {
         await this.options.transport.remove(view.id, view.version)
         this.versions.delete(view.id)
+        this.saved.delete(view.id)
       } catch {
         // The reload shows whatever stayed.
       }

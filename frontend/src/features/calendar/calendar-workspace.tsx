@@ -33,7 +33,6 @@ import {
 import { useAuth } from "@/lib/auth"
 import { formatDateOnly, parseDateOnly } from "@/lib/date-only"
 import { useT, type MessageKey, type Translate } from "@/lib/i18n/i18n"
-import { newIdempotencyKey } from "@/lib/idempotency"
 import { keys } from "@/lib/query-keys"
 import { shopTimeZone } from "@/lib/shop-location"
 
@@ -65,7 +64,7 @@ import {
   showsWithDates,
   type CalendarSearch,
 } from "./calendar-search"
-import { useCalendarSync } from "./use-calendar-sync"
+import { newCalendarEventId, useCalendarSync } from "./use-calendar-sync"
 import "./calendar.css"
 
 /** kloq's controls stay English and LTR whatever the app language (owner decision, 3 Nov 2026). */
@@ -218,7 +217,7 @@ export function CalendarWorkspace({
     [people]
   )
 
-  const { events, onCommit } = useCalendarSync({
+  const { events, onCommit, onUndo, onRedo } = useCalendarSync({
     serverEvents,
     serverViews: data?.events,
     t,
@@ -348,12 +347,14 @@ export function CalendarWorkspace({
             currentUserEmail={user?.identity?.email ?? undefined}
             storage={false}
             commandPalette={false}
-            makeId={() => newIdempotencyKey("ev")}
+            makeId={newCalendarEventId}
             lanes={lanes}
             laneAdapter={laneAdapter}
             events={events}
             onEventsChange={IGNORE_EVENTS_CHANGE}
             onCommit={onCommit}
+            onUndo={onUndo}
+            onRedo={onRedo}
             onRangeChange={onRangeChange}
             rangePadding={RANGE_PADDING}
             onEventClick={onEventClick}

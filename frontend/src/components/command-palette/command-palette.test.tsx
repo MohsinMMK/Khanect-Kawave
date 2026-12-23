@@ -517,6 +517,33 @@ describe("key sequences", () => {
     )
   })
 
+  it("keeps the letter after g from a page's own shortcut", async () => {
+    const { router } = await renderPalette({ role: "owner", path: "/reports" })
+    // The calendar listens on the document, which hears a press before the
+    // window does, and skips one that is already used.
+    const used: string[] = []
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key === "g") return
+      used.push(event.key)
+      event.preventDefault()
+    }
+    document.addEventListener("keydown", onKeyDown)
+    try {
+      pressKey({ key: "g", code: "KeyG" })
+      pressKey({ key: "i", code: "KeyI" })
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe("/invoices")
+      )
+      expect(used).toEqual([])
+      // On its own, D is the page's: it does not change the theme as well.
+      pressKey({ key: "d", code: "KeyD" })
+      expect(used).toEqual(["d"])
+      expect(screen.getByTestId("theme")).toHaveTextContent("light")
+    } finally {
+      document.removeEventListener("keydown", onKeyDown)
+    }
+  })
+
   it("stays out of editable fields and open dialogs", async () => {
     const { router } = await renderPalette({ role: "owner", path: "/reports" })
     const field = document.createElement("input")

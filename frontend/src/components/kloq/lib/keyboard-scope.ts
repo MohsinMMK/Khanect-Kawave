@@ -93,7 +93,10 @@ export function watchKeyboardScope(getRoot: () => Element | null): {
   let pointerInside = false;
   const onPointerDown = (e: Event) => {
     const root = getRoot();
-    pointerInside = !!root && root.contains(e.target as Node | null);
+    const target = e.target as Element | null;
+    // our own popups live under <body>: a scope dialog that closes onto nothing leaves the keys ours
+    pointerInside =
+      !!root && (root.contains(target) || !!target?.closest?.("[data-kloq-portal]"));
   };
   document.addEventListener("pointerdown", onPointerDown, true);
   return {

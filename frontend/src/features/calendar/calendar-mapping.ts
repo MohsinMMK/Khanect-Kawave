@@ -17,7 +17,6 @@ import {
   type CalendarAppDate,
   type CalendarColor,
   type CalendarEventInput,
-  type CalendarEventView,
 } from "./calendar-api"
 import { APP_DATE_ID_PREFIX } from "./calendar-search"
 
@@ -75,7 +74,9 @@ function withoutUndefined<T extends object>(value: T): T {
 const UNTITLED_TITLES: ReadonlySet<string> = new Set(["Untitled", "بدون عنوان"])
 
 /** A server event as a kloq event. Server bookkeeping (version, authors) stays out. */
-export function serverEventToCalEvent(view: CalendarEventView): ShopCalEvent {
+export function serverEventToCalEvent(
+  view: Omit<CalendarEventInput, "color"> & { id: string; color: string | null }
+): ShopCalEvent {
   const core = withoutUndefined({
     id: view.id,
     title: UNTITLED_TITLES.has(view.title) ? "" : view.title,

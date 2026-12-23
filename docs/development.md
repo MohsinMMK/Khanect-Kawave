@@ -475,6 +475,13 @@ Local edits, the only differences from the registry source (each needed by the a
 | `calendar/nav.tsx`, `calendar/month-year-picker.tsx` | The range title is a `Button size="sm"` at 14px on every screen, and `TITLE_METRICS` measures that box | The app's one header title size (owner direction, 4 Nov 2026); upstream's is an `xs` button, 12px on desktop |
 | `lib/utils.ts` | Re-exports `cn` from the `cn` package | One class merger for the whole app; upstream's is `twMerge(clsx())`, which would need two more packages |
 | `design-mode/` removed; `calendar/calendar-app.tsx`, `calendar/kloq-command.tsx` | No design-mode provider, overlay, `designMode` prop or command | A theme-editing tool for kloq's own demo; its ⌥D shortcut stayed live on the Calendar page even with the overlay off |
+| `calendar/shortcuts-overlay.tsx`, `lib/command-model.ts` | The ⌥D "Design mode" row and the `design-mode` command id are removed | Both named a tool the page no longer has |
+| `lib/keyboard-scope.ts` | A press in the calendar's own portal (`[data-kloq-portal]`) counts as a press in the calendar | After "This event" in the repeating-event dialog nothing has focus, and ⌘Z and the letter keys stopped working until the next click; `calendar-keyboard-scope.test.ts` holds it |
+| `calendar/event-panel.tsx` | One line under Remind and under the guests says they are saved here only | The shop calendar sends no alerts or invitations |
+| `calendar/use-view-navigation.ts`, `lib/navigation.ts` | A host that clears `date` keeps the last place, and Today and the visible range use the display zone's clock | The address drops `date`, and the browser's date can be a day off the shop's |
+| `calendar/event-block.tsx`, `calendar/all-day-chip.tsx` | Titles set `dir="auto"` | Arabic titles read correctly in the left-to-right calendar |
+| `lib/date-format.ts` | The formatter cache key is joined with `\0` | A space can appear in the values themselves |
+| `calendar/calendar-app.tsx`, `calendar/event-panel.tsx` | `watchSystemScheme` runs only when the host gives no `scheme`; two memo dependency lists are complete | The page follows the app's theme; React hooks rules |
 | `calendar/settings-dialog.tsx`, `ui/{slider,switch,tabs}.tsx`, `lib/color.ts`, `styles/tokens.css` removed | Files nothing imports once design mode is gone | No unused code ships or is kept |
 | `styles/kloq.css` | The named colour themes and the design-mode rules are removed | The page follows the app's theme and offers no kloq theme picker |
 | `ui/*`, `lib/segmented-control.ts` | Controls that are not typed into use 14px text and 16px icons on phones, with coss's desktop checkbox and radio sizes | Same phone sizes as the rest of the app (owner direction, 5 Nov 2026); upstream's are 16px and 18px |

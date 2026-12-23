@@ -20,8 +20,12 @@ import {
   updateCalendarEvent,
   type CalendarEventView,
 } from "./calendar-api"
+import { CalendarHistory } from "./calendar-history"
 import { CalendarPlanError, type PlannedRequest } from "./calendar-mapping"
 import { applyPending, CalendarSync } from "./calendar-sync"
+
+/** kloq's `makeId`, in the shape the API accepts. */
+export const newCalendarEventId = () => newIdempotencyKey("ev")
 
 /** The one sentence a failed save shows. */
 export function failureMessage(
@@ -56,7 +60,11 @@ const NO_VIEWS: readonly CalendarEventView[] = []
 function createShopCalendarSync(
   queryClient: QueryClient,
   initialTranslate: Translate
-): { sync: CalendarSync; setTranslate: (translate: Translate) => void } {
+): {
+  sync: CalendarSync
+  history: CalendarHistory
+  setTranslate: (translate: Translate) => void
+} {
   let translate = initialTranslate
   const sync = new CalendarSync({
     transport: {
@@ -72,8 +80,18 @@ function createShopCalendarSync(
       }),
     reload: () => queryClient.invalidateQueries({ queryKey: keys.calendar }),
   })
+  const history = new CalendarHistory({
+    commit: sync.commit,
+    current: sync.current,
+    newEventId: newCalendarEventId,
+    onConflict: () =>
+      toast.error(translate("calendar.error.changedElsewhere"), {
+        id: "calendar-save",
+      }),
+  })
   return {
     sync,
+    history,
     setTranslate: (next) => {
       translate = next
     },
@@ -84,7 +102,8 @@ function createShopCalendarSync(
  * The calendar's saving: `events` is the server's list with every change
  * still saving (or saved but not yet reloaded) applied per id, and
  * `onCommit` is kloq's commit seam. A failed save toasts, and kloq reverts
- * it and every change queued after it.
+ * it and every change queued after it. `onUndo` and `onRedo` are kloq's ⌘Z
+ * and ⇧⌘Z, which do nothing on their own while the server owns the events.
  */
 export function useCalendarSync({
   serverEvents,
@@ -96,9 +115,14 @@ export function useCalendarSync({
   /** The current range's staff events as the API sent them (for versions). */
   serverViews?: readonly CalendarEventView[]
   t: Translate
-}): { events: CalEvent[]; onCommit: (change: KloqChange) => Promise<void> } {
+}): {
+  events: CalEvent[]
+  onCommit: (change: KloqChange) => Promise<void>
+  onUndo: () => void
+  onRedo: () => void
+} {
   const queryClient = useQueryClient()
-  const [{ sync, setTranslate }] = useState(() =>
+  const [{ sync, history, setTranslate }] = useState(() =>
     createShopCalendarSync(queryClient, t)
   )
   useLayoutEffect(() => setTranslate(t), [setTranslate, t])
@@ -116,5 +140,10 @@ export function useCalendarSync({
     () => applyPending(serverEvents, pending),
     [serverEvents, pending]
   )
-  return { events, onCommit: sync.commit }
+  return {
+    events,
+    onCommit: history.commit,
+    onUndo: history.undo,
+    onRedo: history.redo,
+  }
 }

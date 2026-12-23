@@ -71,6 +71,7 @@ import {
 import {
   beginKeySequence,
   consumeKeySequence,
+  isKeySequencePending,
   endKeySequence,
 } from "./sequence-guard"
 
@@ -279,10 +280,12 @@ export function CommandPalette({
         if (!consumeKeySequence()) return
         if (open || overlayOpen()) return
         if (inEditableField(event.target)) return
+        // The press belongs to the sequence: a page's own letter shortcuts
+        // (the calendar's D, M and C) must not run as well.
+        event.preventDefault()
         if (letter === "d") return
         const target = GO_TARGETS.find((entry) => entry.letter === letter)
         if (!target || !canGoTo(target.to, role)) return
-        event.preventDefault()
         if (blockRetainedPosting()) return
         void navigate({ to: target.to })
         return
@@ -341,8 +344,17 @@ export function CommandPalette({
         handleShortcutKey({ ...press, preventDefault: () => undefined })
       }
     }
+    // The key after `g` is read before the page sees it; everything else
+    // waits its turn, so a page's own shortcut still wins.
+    function onPendingKeyDown(event: KeyboardEvent) {
+      if (isKeySequencePending() && codeToLetter(event.code)) onKeyDown(event)
+    }
+    window.addEventListener("keydown", onPendingKeyDown, true)
     window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
+    return () => {
+      window.removeEventListener("keydown", onPendingKeyDown, true)
+      window.removeEventListener("keydown", onKeyDown)
+    }
   }, [navigate, open, pathname, role])
 
   const shortcuts = useMemo(

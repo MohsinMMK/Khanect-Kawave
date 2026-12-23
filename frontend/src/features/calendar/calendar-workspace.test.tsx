@@ -462,6 +462,27 @@ describe("CalendarWorkspace saving", () => {
     )
   })
 
+  it("undoes and redoes through kloq's own shortcuts", async () => {
+    await renderCalendar()
+    let version = 3
+    api.updateCalendarEvent.mockImplementation(
+      async (id: string, input: Partial<CalendarEventView>) => {
+        version += 1
+        const saved = staffEvent(id, "", { ...input, version })
+        ranges["2026-11-01"] = rangeOf([saved])
+        return saved
+      }
+    )
+    await rename(STOCK_COUNT.id, "Full count")
+    act(() => props().onUndo?.())
+    await waitFor(() => expect(titles()).toEqual(["Stock count"]))
+    act(() => props().onRedo?.())
+    await waitFor(() => expect(titles()).toEqual(["Full count"]))
+    await waitFor(() =>
+      expect(api.updateCalendarEvent).toHaveBeenCalledTimes(3)
+    )
+  })
+
   it("keeps an edit that is still saving when the range changes", async () => {
     await renderCalendar()
     const saving = deferred<CalendarEventView>()
