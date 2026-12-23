@@ -12,8 +12,6 @@ import type {
  * each one's sort order. Columns live in `catalog-*-database.tsx`.
  */
 
-/** A sort direction for the catalog's sort helpers. */
-
 export const catalogCollator = new Intl.Collator(undefined, {
   numeric: true,
   sensitivity: "base",
