@@ -6,9 +6,9 @@ Local setup, runtime, configuration, scripts and the verification/CI contract. P
 
 | Tool | Version source | Notes |
 | --- | --- | --- |
-| Rust stable + `rustfmt`, `clippy` | `backend/Cargo.toml` (`edition = "2024"`); CI pins Rust 1.99.1 (`dtolnay/rust-toolchain`, by the commit of its `1.99.1` branch) | `backend/rustfmt.toml` uses the 2024 style. |
-| Node.js | `frontend/.node-version` (26.13.0) | CI reads the same file through `pnpm/setup`. |
-| pnpm | `packageManager` in `frontend/package.json` (`pnpm@12.16.1`) | Install with `pnpm install --frozen-lockfile` from `frontend/`. CI's `pnpm/setup` reads the same field. |
+| Rust stable + `rustfmt`, `clippy` | `backend/Cargo.toml` (`edition = "2024"`); CI pins Rust 1.100.1 (`dtolnay/rust-toolchain`, by the commit of its `1.100.1` branch) | `backend/rustfmt.toml` uses the 2024 style. |
+| Node.js | `frontend/.node-version` (26.15.1) | CI reads the same file through `pnpm/setup`. |
+| pnpm | `packageManager` in `frontend/package.json` (`pnpm@12.30.1`) | Install with `pnpm install --frozen-lockfile` from `frontend/`. CI's `pnpm/setup` reads the same field. |
 | Docker + `postgres:18.6` | `backend/src/test_support.rs`, `backend/docker-compose.yml` | Integration tests and the isolated runtime. |
 | PostgreSQL client tools (`psql`, `pg_dump`) | — | Backup/restore rehearsal only. |
 | `cargo-audit` | `cargo install cargo-audit --locked` | Required by `verify-local.sh full` and the security lane. |
@@ -397,7 +397,7 @@ Jobs: `plan` → `backend`, `frontend`, `frontend-tests` (three parts), `integra
 
 Every job runs on its own fresh GitHub-hosted `ubuntu-24.04` runner, so jobs run side by side and share only the run's artifacts and GitHub's caches (see [operations](operations.md#ci-runners)). `scripts/tests/test_ci_workflow.py` pins the job names, the runner, time limits, permissions, cache rules, the memory guards below and the release artifacts.
 
-- Every `uses:` is a full 40-character commit SHA with a `# vX.Y.Z` comment, and every `actions/checkout` sets `persist-credentials: false` (no job pushes, and the plan job passes its token explicitly). `dtolnay/rust-toolchain` publishes each Rust version as a branch, not a tag; its `1.99.1` branch commit fixes the toolchain, so the SHA is that branch's commit and the comment names the Rust version. `.github/dependabot.yml` opens one weekly pull request for all action updates (SHA and comment together) and ignores `dtolnay/rust-toolchain`: toolchain bumps stay with [DEP-1](status.md#open-backlog). Review that pull request like any workflow change.
+- Every `uses:` is a full 40-character commit SHA with a `# vX.Y.Z` comment, and every `actions/checkout` sets `persist-credentials: false` (no job pushes, and the plan job passes its token explicitly). `dtolnay/rust-toolchain` publishes each Rust version as a branch, not a tag; its `1.100.1` branch commit fixes the toolchain, so the SHA is that branch's commit and the comment names the Rust version. `.github/dependabot.yml` opens one weekly pull request for all action updates (SHA and comment together) and ignores `dtolnay/rust-toolchain`: toolchain bumps stay with [DEP-1](status.md#open-backlog). Review that pull request like any workflow change.
 
 - `backend`, `integration` and `release-build` restore the Rust build cache (`Swatinem/rust-cache`, `workspaces: backend`), so unchanged dependencies are not recompiled. Only `main` saves it: a pull request builds on `main`'s cache and adds none of its own. `backend/build.rs` makes cargo rebuild when a migration file is added or removed, because `sqlx::migrate!` embeds both folders.
 - `backend` builds the backend library first, then compiles the tests: compiling the library (about 2.3 GB) and its test harness (about 4.7 GB) at once needs more memory than a 7 GB runner (private repositories, no swap) has, and stalls or kills the job. An `integration` shard compiles only the library's test harness, never the library beside it. Both guard the test compile: it sets `CARGO_BUILD_JOBS=1` when `MemAvailable` is under 12 GiB (or unreadable) and otherwise leaves cargo's default, which on the 16 GB public runners uses every CPU. The log prints the value and the memory it saw.
