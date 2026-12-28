@@ -329,7 +329,7 @@ describe("global sale workspace", () => {
       vi.fn(async (input: string, init?: RequestInit) => {
         if (input.endsWith("/api/pos/sell-bootstrap"))
           return json({ ...bootstrap, customers: [maya] })
-        if (input.endsWith("/api/parties")) return json([maya])
+        if (input.endsWith("/api/pos/sell-customers")) return json([maya])
         return baseFetch(input, init)
       })
     )
@@ -366,6 +366,51 @@ describe("global sale workspace", () => {
     )
   })
 
+  it("applies Sell to once the item being added has finished", async () => {
+    const baseFetch = fetch
+    const maya = {
+      id: "maya",
+      display_name: "Maya Stores",
+      is_customer: true,
+      is_active: true,
+    }
+    let adding = false
+    let finishAdd: (() => void) | undefined
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/pos/sell-bootstrap"))
+          return json({ ...bootstrap, customers: [maya] })
+        if (input.endsWith("/api/pos/sell-customers")) return json([maya])
+        if (adding && input.includes("/api/pricing/resolve")) {
+          adding = false
+          await new Promise<void>((resolve) => {
+            finishAdd = resolve
+          })
+        }
+        return baseFetch(input, init)
+      })
+    )
+    renderWorkspace()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Launch sale" }))
+    await chooseService(user, "Setup")
+    adding = true
+    await user.click(screen.getByRole("button", { name: "Add service" }))
+    await waitFor(() => expect(finishAdd).toBeDefined())
+    await user.click(screen.getByRole("button", { name: "Sell to Maya" }))
+    expect(
+      screen.queryByRole("button", { name: "Change Maya Stores" })
+    ).toBeNull()
+    finishAdd?.()
+    expect(
+      await screen.findByRole("button", { name: "Change Maya Stores" })
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole("button", { name: "Cart 1 item" })
+    ).toBeInTheDocument()
+  })
+
   it("uses a customer link once and takes it out of the address", async () => {
     const baseFetch = fetch
     const maya = {
@@ -380,7 +425,7 @@ describe("global sale workspace", () => {
       vi.fn(async (input: string, init?: RequestInit) => {
         if (input.endsWith("/api/pos/sell-bootstrap"))
           return json({ ...bootstrap, customers: [maya] })
-        if (input.endsWith("/api/parties")) return json([maya])
+        if (input.endsWith("/api/pos/sell-customers")) return json([maya])
         return baseFetch(input, init)
       })
     )

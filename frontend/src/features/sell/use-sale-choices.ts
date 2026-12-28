@@ -2,7 +2,6 @@ import { useMemo } from "react"
 import type {
   CashSessionView,
   OpenPeriod,
-  Party,
   SellCustomer,
   SellService,
   SellVariant,
@@ -27,7 +26,7 @@ export function useSaleChoices({
 }: {
   periods: UseQueryResult<OpenPeriod[]>
   periodId: string
-  parties: UseQueryResult<(SellCustomer | Party)[]>
+  parties: UseQueryResult<SellCustomer[]>
   variants: UseQueryResult<SellVariant[]>
   itemTitles: ReadonlyMap<string, string>
   unitProfiles: UseQueryResult<VariantUnitProfile[]>

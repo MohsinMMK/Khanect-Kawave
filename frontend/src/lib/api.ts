@@ -112,6 +112,7 @@ import type {
   PartyNoteList,
   PosBootstrap,
   SellBootstrap,
+  SellCustomer,
   SellStock,
   SellVariant,
   PartyBalance,
@@ -208,6 +209,11 @@ export function fetchSellBootstrap() {
 /** The till's items alone: active items of active products, with product facts. */
 export function fetchSellVariants() {
   return apiRequest<SellVariant[]>("GET", "/api/pos/sell-variants")
+}
+
+/** The till's customers alone: active, with what the till finds them by. */
+export function fetchSellCustomers() {
+  return apiRequest<SellCustomer[]>("GET", "/api/pos/sell-customers")
 }
 
 /** The till's units now for every item one posted document moved stock for. */

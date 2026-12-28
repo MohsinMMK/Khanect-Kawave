@@ -195,6 +195,10 @@ async fn reference_cost_is_owner_set_and_shown_to_sellers() {
     assert_eq!(customer["phone"], "+974 5555 0100");
     assert_eq!(customer["email"], "till@example.com");
     assert!(customer["avatar_version"].is_null());
+    // The till's customers alone are the same list.
+    let customers = get_authed(router.clone(), "/api/pos/sell-customers", &cashier).await;
+    assert_eq!(customers.status(), StatusCode::OK);
+    assert_eq!(json_body(customers).await, sell["customers"]);
 
     let (status, cleared) = call(
         router.clone(),

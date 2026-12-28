@@ -356,6 +356,17 @@ export function periodRefreshKeys(): QueryKey[] {
 }
 
 /**
+ * The lists only the Sell page shows. Its open sale stays mounted while staff
+ * work on other pages, so a posting there only marks these as out of date;
+ * opening Sell reads them again in one request (`prefetchSell`).
+ */
+function listsWaitingForSell(): QueryKey[] {
+  return window.location.pathname === "/sell"
+    ? []
+    : [keys.sellVariants, keys.sellCustomers, keys.sellCash]
+}
+
+/**
  * Invalidates every `postingRefreshKeys()` entry. Settles all of them even if
  * some fail, and resolves true only when every refresh succeeded so the
  * caller can say that some displayed data could not refresh.
@@ -363,11 +374,19 @@ export function periodRefreshKeys(): QueryKey[] {
 export async function refreshAfterPosting(
   queryClient: QueryClient
 ): Promise<boolean> {
-  const results = await Promise.allSettled(
-    postingRefreshKeys().map((queryKey) =>
-      queryClient.invalidateQueries({ queryKey })
-    )
-  )
+  const waiting = listsWaitingForSell()
+  const waits = new Set(waiting.map((queryKey) => JSON.stringify(queryKey)))
+  const results = await Promise.allSettled([
+    ...waiting.map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey, refetchType: "none" })
+    ),
+    ...postingRefreshKeys().map((queryKey) =>
+      queryClient.invalidateQueries({
+        queryKey,
+        predicate: (query) => !waits.has(JSON.stringify(query.queryKey)),
+      })
+    ),
+  ])
   return results.every((result) => result.status === "fulfilled")
 }
 

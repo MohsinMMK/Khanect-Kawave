@@ -1460,7 +1460,9 @@ pub async fn operational_alerts(
         "WITH current_shop AS (SELECT current_location_id FROM shop_settings WHERE id=1),
          on_hand AS (SELECT variant_id,COALESCE(SUM(quantity),0) quantity
            FROM stock_cost_events,current_shop
-           WHERE device_id IS NULL AND location_id=current_location_id GROUP BY variant_id),
+           WHERE device_id IS NULL AND location_id=current_location_id
+             AND variant_id IN (SELECT variant_id FROM variant_reorder_policies)
+           GROUP BY variant_id),
          received AS (SELECT purchase_order_line_id,COALESCE(SUM(quantity),0) quantity
            FROM purchase_order_receipt_lines GROUP BY purchase_order_line_id),
          outstanding AS (SELECT pol.variant_id,

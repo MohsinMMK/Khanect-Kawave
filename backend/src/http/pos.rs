@@ -135,6 +135,17 @@ pub async fn sell_variants(
     Ok(Json(list_sell_variants(&pool).await?))
 }
 
+/// The till's customers alone (the `customers` of the sell bootstrap), so a
+/// posting refreshes them without reading every customer and supplier in full.
+pub async fn sell_customers(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<Vec<SellCustomer>>, AppError> {
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    let pool = user.tenant_pool(&state)?;
+    Ok(Json(list_sell_customers(&pool).await?))
+}
+
 #[derive(Debug, Deserialize)]
 pub struct SellStockQuery {
     pub document_id: String,

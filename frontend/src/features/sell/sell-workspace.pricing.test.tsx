@@ -594,7 +594,7 @@ describe("sequential sale", () => {
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/services"))
           return json([{ id: "service", name: "Setup", is_active: true }])
-        if (input.endsWith("/api/parties"))
+        if (input.endsWith("/api/pos/sell-customers"))
           return json([
             {
               id: "failed-customer",
@@ -681,7 +681,7 @@ describe("sequential sale", () => {
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/services"))
           return json([{ id: "service", name: "Setup", is_active: true }])
-        if (input.endsWith("/api/parties"))
+        if (input.endsWith("/api/pos/sell-customers"))
           return json([
             {
               id: "slow-customer",
@@ -748,7 +748,7 @@ describe("sequential sale", () => {
           return json({ id: "owner", username: "owner", role: "owner" })
         if (input.endsWith("/api/services"))
           return json([{ id: "service", name: "Setup", is_active: true }])
-        if (input.endsWith("/api/parties"))
+        if (input.endsWith("/api/pos/sell-customers"))
           return json([
             {
               id: "slow-customer",

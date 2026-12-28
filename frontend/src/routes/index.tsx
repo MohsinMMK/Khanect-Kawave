@@ -48,11 +48,13 @@ export const Route = createFileRoute("/")({
     return { user }
   },
   // Home's text loads with the page, in the saved language only, and for a
-  // signed-out visit too, so Home never paints without it.
+  // signed-out visit too, so Home never paints without it. The landing page's
+  // pictures bring their own.
   loader: async ({ context }) => {
     await Promise.all([
       context.user ? prefetchHome(context.queryClient) : undefined,
       loadMessages("home"),
+      context.user ? undefined : loadMessages("art"),
     ])
   },
   component: StartPage,

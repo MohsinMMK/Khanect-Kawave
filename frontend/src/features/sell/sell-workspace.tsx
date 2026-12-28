@@ -30,7 +30,7 @@ import { Button } from "@/components/ui/button"
 import { Toggle } from "@/components/ui/toggle"
 import {
   fetchCashSessions,
-  fetchParties,
+  fetchSellCustomers,
   fetchSalesChannels,
   fetchOpenPeriods,
   fetchServices,
@@ -60,13 +60,7 @@ import {
   settlementsDraftTotal,
   type SettlementDraft,
 } from "@/lib/settlement"
-import type {
-  DocumentView,
-  Party,
-  SalesChannel,
-  SellCustomer,
-  SellService,
-} from "@/lib/types"
+import type { DocumentView, SalesChannel, SellService } from "@/lib/types"
 import { type CartLine } from "./sell-cart"
 import {
   itemLeftSell,
@@ -291,9 +285,9 @@ export function SellWorkspace({
     queryKey: keys.openPeriods,
     queryFn: fetchOpenPeriods,
   })
-  const parties = useQuery<(SellCustomer | Party)[]>({
+  const parties = useQuery({
     queryKey: keys.sellCustomers,
-    queryFn: fetchParties,
+    queryFn: fetchSellCustomers,
   })
   const canEditCatalog = can(user, "catalog_write")
   const browse = useSellBrowse({
@@ -530,16 +524,17 @@ export function SellWorkspace({
     showAddons(null)
   }
 
+  // An item being added is priced for the customer the sale has now.
+  const customerMustWait =
+    cartEditPending ||
+    deviceAddPending ||
+    barcodeScanPending ||
+    accessoryAddPending ||
+    serviceAddPending
+
   /** Resolves to whether the sale now has this customer. */
   async function changeCustomer(nextPartyId: string): Promise<boolean> {
-    // An item being added is priced for the customer the sale has now.
-    if (
-      cartEditPending ||
-      deviceAddPending ||
-      barcodeScanPending ||
-      accessoryAddPending ||
-      serviceAddPending
-    ) {
+    if (customerMustWait) {
       toast.error("Wait for the cart change to save before changing customer")
       return false
     }
@@ -594,11 +589,12 @@ export function SellWorkspace({
     if (nextPartyId !== partyId) void changeCustomer(nextPartyId)
   })
   useEffect(() => {
-    if (!customerRequest) return
+    // Sell to waits its turn, then applies by itself.
+    if (!customerRequest || customerMustWait) return
     if (appliedCustomerRequest.current === customerRequest.id) return
     appliedCustomerRequest.current = customerRequest.id
     applyCustomerRequest(customerRequest.partyId)
-  }, [customerRequest])
+  }, [customerRequest, customerMustWait])
 
   const amounts = useSaleAmounts({
     lines,

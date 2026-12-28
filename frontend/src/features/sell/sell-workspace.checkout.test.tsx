@@ -73,7 +73,7 @@ function a3Fixture(
       customers.push(created)
       return json(created, 201)
     }
-    if (input.endsWith("/api/parties")) return json(customers)
+    if (input.endsWith("/api/pos/sell-customers")) return json(customers)
     if (input.includes("/open-documents?entry_kind=receivable"))
       return openDocuments
         ? openDocuments(input.includes("/created/") ? "created" : "customer")

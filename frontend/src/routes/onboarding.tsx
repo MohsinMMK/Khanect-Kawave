@@ -50,7 +50,8 @@ export const Route = createFileRoute("/onboarding")({
     if (destination) throw redirect({ to: destination })
   },
   // The shop types and features use the Settings words.
-  loader: () => loadMessages("settings"),
+  loader: () =>
+    Promise.all([loadMessages("settings"), loadMessages("onboarding")]),
   component: OnboardingPage,
 })
 

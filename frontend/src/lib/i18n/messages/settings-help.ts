@@ -24,4 +24,17 @@ export const settingsHelpEn = {
   "settings.data.preparing": "Preparing…",
   "settings.data.downloaded": "Records downloaded",
   "settings.data.notDownloaded": "Records not downloaded",
+
+  // Learn Kawave
+  "onboarding.help.title": "Learn Kawave",
+  "onboarding.help.guide": "Getting started guide",
+  "onboarding.help.openGuide": "Open",
+  "onboarding.help.tour": "Screen tour",
+  "onboarding.help.startTour": "Start",
+  "onboarding.help.welcome": "Welcome",
+  "onboarding.help.showWelcome": "Show",
+  "onboarding.help.tips": "Tips",
+  "onboarding.help.showTips": "Show tips again",
+  "onboarding.help.tipsShown": "Tips will show again",
+  "onboarding.help.tipsFailed": "Tips could not be reset",
 } satisfies Record<string, string>

@@ -57,7 +57,7 @@ function stepsFixture(postResponse?: () => Promise<Response> | undefined): {
           },
         ])
       if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
-      if (input.endsWith("/api/parties")) return json(customers)
+      if (input.endsWith("/api/pos/sell-customers")) return json(customers)
       if (input.includes("/api/devices?"))
         return json([
           {

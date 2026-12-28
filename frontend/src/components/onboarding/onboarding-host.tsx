@@ -26,6 +26,7 @@ const WelcomeDialog = lazy<ComponentType<ComponentProps<typeof LoadedWelcome>>>(
     Promise.all([
       import("@/components/onboarding/welcome-dialog"),
       loadMessages("onboarding"),
+      loadMessages("art"),
     ]).then(
       ([module]) => ({ default: module.WelcomeDialog }),
       (error: unknown) => {

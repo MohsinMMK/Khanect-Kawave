@@ -260,7 +260,7 @@ describe("sell photo cards", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
-        if (input.endsWith("/api/parties"))
+        if (input.endsWith("/api/pos/sell-customers"))
           return json([
             {
               id: "trade",

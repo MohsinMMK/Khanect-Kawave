@@ -17,4 +17,6 @@ await Promise.all([
   loadMessages("agents", "ar"),
   loadMessages("onboarding", "en"),
   loadMessages("onboarding", "ar"),
+  loadMessages("art", "en"),
+  loadMessages("art", "ar"),
 ])

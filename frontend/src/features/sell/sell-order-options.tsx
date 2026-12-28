@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
-import type { Party, SalesChannel, SellCustomer } from "@/lib/types"
+import type { SalesChannel, SellCustomer } from "@/lib/types"
 
 import { SellTableService } from "./sell-table-service"
 import type { SaleOrder } from "./use-sale-order"
@@ -36,7 +36,7 @@ export function SellOrderOptions({
   pendingPartyId: string | null
   /** Chooses a customer; "" leaves the sale without one. */
   onChangeCustomer: (partyId: string) => void
-  parties: readonly (SellCustomer | Party)[]
+  parties: readonly SellCustomer[]
   /** Whether this person may add a customer from the picker. */
   canAddCustomer: boolean
   checkoutPending: boolean

@@ -13,7 +13,7 @@ import {
 } from "@/features/parties/customer-search"
 import { PartyAvatar } from "@/features/parties/party-avatar"
 import { PartyCreateSheet } from "@/features/parties/party-create-sheet"
-import type { Party, SellCustomer } from "@/lib/types"
+import type { SellCustomer } from "@/lib/types"
 
 import { CheckoutQuestion } from "./checkout-question"
 
@@ -34,7 +34,7 @@ export function CheckoutCustomerStep({
   refreshing: boolean
   /** The sale goes on account, so it needs a customer. */
   onAccount: boolean
-  parties: readonly (Party | SellCustomer)[]
+  parties: readonly SellCustomer[]
   canAddCustomer: boolean
   /** Chooses a customer; "" for a walk-in. */
   onChoose: (partyId: string) => void

@@ -53,6 +53,7 @@ import {
   TabletIllustration,
 } from "@/components/marketing-showcase"
 import { Button } from "@/components/ui/button"
+import { loadMessages } from "@/lib/i18n/i18n"
 import {
   Collapsible,
   CollapsibleContent,
@@ -109,6 +110,11 @@ const COPYRIGHT_YEAR = new Date().getFullYear()
 export function LandingPage() {
   const heroRef = useRef<HTMLElement>(null)
   const overHero = useHeaderOverHero(heroRef)
+  // The route loads the pictures' words for a signed-out visit; a session
+  // that ends while Home is open lands here without it.
+  useEffect(() => {
+    loadMessages("art").catch(() => undefined)
+  }, [])
   return (
     <div className="flex min-h-svh flex-col">
       <LandingHeader overHero={overHero} />

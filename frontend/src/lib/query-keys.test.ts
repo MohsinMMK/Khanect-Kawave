@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query"
+import { QueryClient, QueryObserver } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vite-plus/test"
 import {
   keys,
@@ -106,10 +106,63 @@ describe("posting refresh keys", () => {
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValue(undefined)
     await expect(refreshAfterPosting(client)).resolves.toBe(false)
-    // A failed refresh does not stop the rest.
-    expect(invalidate).toHaveBeenCalledTimes(postingRefreshKeys().length)
+    // A failed refresh does not stop the rest: Sell's three lists are marked,
+    // then every key is refreshed.
+    expect(invalidate).toHaveBeenCalledTimes(postingRefreshKeys().length + 3)
     invalidate.mockReset().mockResolvedValue(undefined)
     await expect(refreshAfterPosting(client)).resolves.toBe(true)
+  })
+})
+
+describe("Sell's lists after a posting", () => {
+  async function readsAfterPosting(path: string) {
+    window.history.pushState(null, "", path)
+    const client = new QueryClient()
+    const reads: string[] = []
+    const lists = {
+      variants: keys.sellVariants,
+      customers: keys.sellCustomers,
+      tills: keys.sellCash,
+      cash: keys.cash,
+    }
+    const stops = Object.entries(lists).map(([name, queryKey]) =>
+      new QueryObserver(client, {
+        queryKey,
+        queryFn: async () => {
+          reads.push(name)
+          return []
+        },
+        initialData: [],
+        staleTime: Infinity,
+      }).subscribe(() => {})
+    )
+    await refreshAfterPosting(client)
+    for (const queryKey of [
+      keys.sellVariants,
+      keys.sellCustomers,
+      keys.sellCash,
+    ])
+      expect(client.getQueryState(queryKey)?.isInvalidated).toBe(
+        path !== "/sell"
+      )
+    for (const stop of stops) stop()
+    client.clear()
+    window.history.pushState(null, "", "/")
+    return reads.sort()
+  }
+
+  it("wait for Sell to open when the posting is on another page", async () => {
+    // Money's own till list still reads at once.
+    expect(await readsAfterPosting("/money")).toEqual(["cash"])
+  })
+
+  it("read at once on the Sell page", async () => {
+    expect(await readsAfterPosting("/sell")).toEqual([
+      "cash",
+      "customers",
+      "tills",
+      "variants",
+    ])
   })
 })
 

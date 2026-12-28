@@ -2,6 +2,7 @@ use axum::http::{Method, StatusCode};
 
 use crate::bootstrap_owner;
 use crate::domain::commerce::SettlementInput;
+use crate::domain::operational_reports::operational_alerts;
 use crate::domain::purchase_orders::{
     PurchaseOrderCreate, PurchaseOrderLineWrite, PurchaseOrderReceiptLineInput,
     PurchaseOrderReceiptRequest, PurchaseOrderTransition, cancel_purchase_order,
@@ -102,6 +103,22 @@ async fn receive(
     .await
     .expect("receive order")
     .order
+}
+
+/// The reorder alert counts what the reorder list says needs ordering.
+async fn assert_alert_matches_list(pool: &sqlx::PgPool, actor_id: &str, expected: i64) {
+    let needed = list_suggestions(pool)
+        .await
+        .unwrap()
+        .iter()
+        .filter(|row| row.needs_reorder)
+        .count() as i64;
+    let alerts = operational_alerts(pool, actor_id, true).await.unwrap();
+    let counted = alerts
+        .iter()
+        .find(|alert| alert.id == "reorder")
+        .map_or(0, |alert| alert.count);
+    assert_eq!((needed, counted), (expected, expected));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -280,6 +297,8 @@ async fn reorder_planning_is_explicit_authoritative_audited_and_non_posting() {
     assert_eq!(after_full.on_hand, "8.0000");
     assert_eq!(after_full.outstanding_quantity, "0.0000");
     assert_eq!(after_full.inventory_position, "8.0000");
+    // 8 in stock against a reorder point of 10.
+    assert_alert_matches_list(&pool, &actor_id, 1).await;
 
     let cancelled_draft = order(&pool, &actor_id, "reorder-cancelled", "5").await;
     let cancelled_confirmed = confirm_purchase_order(
@@ -355,6 +374,7 @@ async fn reorder_planning_is_explicit_authoritative_audited_and_non_posting() {
     let unavailable_item = &list_suggestions(&pool).await.unwrap()[0];
     assert!(!unavailable_item.item_eligible);
     assert!(!unavailable_item.needs_reorder);
+    assert_alert_matches_list(&pool, &actor_id, 0).await;
     assert_eq!(
         unavailable_item.item_unavailable_reason.as_deref(),
         Some("Product is inactive")

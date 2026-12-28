@@ -458,7 +458,7 @@ describe("sale cart", () => {
   it("keeps an edited override unconfirmed across customer repricing and matching-price hops", async () => {
     stubFetch((input) => {
       if (input.endsWith("/api/periods/open")) return json([september])
-      if (input.endsWith("/api/parties"))
+      if (input.endsWith("/api/pos/sell-customers"))
         return json(
           ["Trade customer", "Customer A", "Customer B"].map((name) => ({
             id: name.toLowerCase().replace(" ", "-"),

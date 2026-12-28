@@ -20,12 +20,7 @@ import {
 } from "@/lib/money"
 import type { SettlementDraft } from "@/lib/settlement"
 import { shopCurrency } from "@/lib/shop-location"
-import type {
-  CashSessionView,
-  DocumentView,
-  Party,
-  SellCustomer,
-} from "@/lib/types"
+import type { CashSessionView, DocumentView, SellCustomer } from "@/lib/types"
 
 import { CheckoutAmountStep, CheckoutSettledStep } from "./checkout-amount-step"
 import { CheckoutCustomerStep } from "./checkout-customer-step"
@@ -128,7 +123,7 @@ export function SellCheckout({
   /** Chooses a customer; resolves to whether the sale now has it. */
   onCustomer: (partyId: string) => Promise<boolean>
   pendingPartyId: string | null
-  parties: readonly (Party | SellCustomer)[]
+  parties: readonly SellCustomer[]
   canAddCustomer: boolean
   creditReason: { value: string; onChange: (reason: string) => void } | null
   postedSale: DocumentView | null

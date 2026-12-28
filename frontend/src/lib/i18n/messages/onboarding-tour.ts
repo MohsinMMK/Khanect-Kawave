@@ -64,6 +64,23 @@ export const onboardingTourEn = {
   "onboarding.tour.account.title": "You and Help",
   "onboarding.tour.account.text":
     "Your profile, picture and colours. Settings › Help has the guide, this tour and support.",
+
+  // Shop setup › done (a shop started by signup)
+  "onboarding.done.access": "How your shop opens",
+  "onboarding.done.next": "Next steps",
+  "onboarding.done.now": "Now",
+  "onboarding.done.check.title": "Khanect checks your shop",
+  "onboarding.done.check.text": "Every new shop is checked before it opens.",
+  "onboarding.done.open.title": "Your shop opens",
+  "onboarding.done.open.text":
+    "Enter the access code you were given, or wait. The page opens Home by itself once your shop is approved.",
+  "onboarding.done.products.title": "Add your products",
+  "onboarding.done.products.text": "Names, prices and stock for what you sell.",
+  "onboarding.done.staff.title": "Invite your staff",
+  "onboarding.done.staff.text": "Each person gets their own sign-in.",
+  "onboarding.done.sale.title": "Make your first sale",
+  "onboarding.done.sale.text":
+    "Home opens with a short welcome and a Setup checklist that walks you through it.",
 } satisfies Record<string, string>
 
 export const onboardingTourAr: Record<keyof typeof onboardingTourEn, string> = {
@@ -126,4 +143,19 @@ export const onboardingTourAr: Record<keyof typeof onboardingTourEn, string> = {
   "onboarding.tour.account.title": "أنت والمساعدة",
   "onboarding.tour.account.text":
     "ملفك الشخصي وصورتك وألوانك. في الإعدادات › المساعدة تجد الدليل وهذه الجولة والدعم.",
+  "onboarding.done.access": "كيف يُفتح متجرك",
+  "onboarding.done.next": "الخطوات التالية",
+  "onboarding.done.now": "الآن",
+  "onboarding.done.check.title": "تراجع Khanect متجرك",
+  "onboarding.done.check.text": "يُراجَع كل متجر جديد قبل فتحه.",
+  "onboarding.done.open.title": "يُفتح متجرك",
+  "onboarding.done.open.text":
+    "أدخل رمز الوصول الذي حصلت عليه، أو انتظر. تفتح الصفحة الرئيسية تلقائيًا بعد الموافقة على متجرك.",
+  "onboarding.done.products.title": "أضف منتجاتك",
+  "onboarding.done.products.text": "أسماء وأسعار ومخزون ما تبيعه.",
+  "onboarding.done.staff.title": "ادعُ موظفيك",
+  "onboarding.done.staff.text": "لكل شخص تسجيل دخول خاص به.",
+  "onboarding.done.sale.title": "أتمم أول عملية بيع",
+  "onboarding.done.sale.text":
+    "تفتح الصفحة الرئيسية بترحيب قصير وقائمة إعداد ترشدك خطوة بخطوة.",
 }
