@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use crate::error::AppError;
 use crate::ids::new_id;
@@ -9,7 +9,9 @@ use super::credit::parse_limit;
 
 /// Explicit profile classification, independent of customer/supplier roles.
 /// NULL legacy storage maps to Unknown; it is never inferred from other facts.
-#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(
+    Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum PartyEntityType {
     Person,
@@ -79,6 +81,100 @@ pub struct Party {
     /// When the profile last changed. Send it back as `expected_updated_at`
     /// on an edit to refuse saving over someone else's change.
     pub updated_at: String,
+}
+
+/// Who adds or edits a profile: a person of the shop, or an outside app
+/// the owner let in (`docs/specs/integrations.md`), which has no user.
+#[derive(Debug, Clone, Copy)]
+pub enum Author<'a> {
+    Person(&'a str),
+    App {
+        app_id: &'a str,
+        name: &'a str,
+        /// The app's own key for this request and the hash of its body.
+        repeat: Option<(&'a str, &'a str)>,
+    },
+}
+
+impl<'a> From<&'a str> for Author<'a> {
+    fn from(user_id: &'a str) -> Self {
+        Self::Person(user_id)
+    }
+}
+
+impl<'a> From<&'a String> for Author<'a> {
+    fn from(user_id: &'a String) -> Self {
+        Self::Person(user_id)
+    }
+}
+
+impl Author<'_> {
+    fn user_id(&self) -> Option<&str> {
+        match self {
+            Self::Person(user_id) => Some(user_id),
+            Self::App { .. } => None,
+        }
+    }
+
+    /// Name an app for this transaction, so the change log keeps its name
+    /// (`capture_audit_actor`, 0138).
+    async fn sign_tx(&self, tx: &mut Transaction<'_, Postgres>) -> Result<(), AppError> {
+        if let Self::App { app_id, name, .. } = self {
+            sqlx::query(
+                "SELECT set_config('kawave.app_id', $1, true),
+                        set_config('kawave.app_name', $2, true)",
+            )
+            .bind(app_id)
+            .bind(name)
+            .execute(&mut **tx)
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Keep this request's key with the profile it is adding, or answer the
+    /// profile an earlier copy of the request added. Two copies at once
+    /// queue on the key, so only one adds.
+    async fn earlier_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        new_id: &str,
+    ) -> Result<Option<String>, AppError> {
+        let Self::App {
+            app_id,
+            repeat: Some((key, hash)),
+            ..
+        } = self
+        else {
+            return Ok(None);
+        };
+        let kept = sqlx::query(
+            "INSERT INTO kawave_control.integration_requests
+                 (app_id, idempotency_key, request_hash, record_id)
+             VALUES ($1, $2, $3, $4) ON CONFLICT (app_id, idempotency_key) DO NOTHING",
+        )
+        .bind(app_id)
+        .bind(key)
+        .bind(hash)
+        .bind(new_id)
+        .execute(&mut **tx)
+        .await?;
+        if kept.rows_affected() == 1 {
+            return Ok(None);
+        }
+        let (earlier_hash, record_id): (String, String) = sqlx::query_as(
+            "SELECT request_hash, record_id FROM kawave_control.integration_requests
+              WHERE app_id = $1 AND idempotency_key = $2",
+        )
+        .bind(app_id)
+        .bind(key)
+        .fetch_one(&mut **tx)
+        .await?;
+        if earlier_hash != *hash {
+            return Err(AppError::idempotency_mismatch());
+        }
+        Ok(Some(record_id))
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -691,7 +787,7 @@ pub async fn get_party(pool: &PgPool, id: &str) -> Result<Party, AppError> {
 
 pub async fn create_party(
     pool: &PgPool,
-    actor_id: &str,
+    author: impl Into<Author<'_>>,
     write: PartyWrite,
     controls_allowed: bool,
 ) -> Result<Party, AppError> {
@@ -715,7 +811,13 @@ pub async fn create_party(
     .await?;
     let id = new_id();
     let lists = stored_lists(&write);
+    let author = author.into();
     let mut tx = pool.begin().await?;
+    if let Some(earlier) = author.earlier_tx(&mut tx, &id).await? {
+        tx.rollback().await?;
+        return get_party(pool, &earlier).await;
+    }
+    author.sign_tx(&mut tx).await?;
     sqlx::query(
         "INSERT INTO parties (
             id, display_name, is_customer, is_supplier, notes, created_by_user_id,
@@ -732,7 +834,7 @@ pub async fn create_party(
     .bind(write.is_customer)
     .bind(write.is_supplier)
     .bind(write.notes.as_deref().unwrap_or(""))
-    .bind(actor_id)
+    .bind(author.user_id())
     .bind(
         write
             .customer_group_id
@@ -794,7 +896,7 @@ pub async fn create_party(
             ))",
     )
     .bind(new_id())
-    .bind(actor_id)
+    .bind(author.user_id())
     .bind(&id)
     .bind(
         write
@@ -846,7 +948,7 @@ pub async fn create_party(
 
 pub async fn update_party(
     pool: &PgPool,
-    actor_id: &str,
+    author: impl Into<Author<'_>>,
     id: &str,
     write: PartyWrite,
     controls_allowed: bool,
@@ -870,7 +972,9 @@ pub async fn update_party(
             .and_then(|value| value.as_deref()),
     )
     .await?;
+    let author = author.into();
     let mut tx = pool.begin().await?;
+    author.sign_tx(&mut tx).await?;
     super::credit::lock_credit_truth(&mut tx).await?;
     super::pricing::lock_pricing_truth(&mut tx).await?;
     if let Some(expected) = expected_updated_at {
@@ -1050,7 +1154,7 @@ pub async fn update_party(
             jsonb_build_object('before', $4::jsonb, 'after', $5::jsonb))",
     )
     .bind(new_id())
-    .bind(actor_id)
+    .bind(author.user_id())
     .bind(id)
     .bind(before)
     .bind(after)

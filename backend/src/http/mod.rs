@@ -36,6 +36,7 @@ mod fulfillment;
 mod google_auth;
 mod health;
 mod hotel;
+mod integrations;
 mod inventory;
 mod invoice_drafts;
 mod invoice_followup;
@@ -1106,6 +1107,7 @@ pub(crate) fn router_with_document_dependencies(
         .merge(agents::routes())
         .merge(ai::routes())
         .merge(console_ai::routes())
+        .merge(integrations::routes())
         .merge(quote_approval::staff_routes())
         .merge(invoice_followup::staff_routes())
         // ---- Lane BE-A: register, quote and dashboard figures ----
@@ -1120,6 +1122,7 @@ pub(crate) fn router_with_document_dependencies(
         // no-store/no-referrer/nosniff headers. Staff AuthUser still enforces CSRF.
         .merge(quote_approval::public_routes())
         .merge(invoice_followup::public_routes())
+        .merge(crate::integrations::api::routes())
         .layer(axum::Extension(dependencies))
         .layer(middleware::map_response(safe_response_headers))
         // Each request keeps its shop's currency and minor units; sign-in fills them.

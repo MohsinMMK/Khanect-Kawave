@@ -105,6 +105,10 @@ export DATABASE_URL="postgres://khanect:sandbox-only@127.0.0.1:$database_port/kh
 export BIND_ADDR="127.0.0.1:$api_port"
 export ALLOWED_ORIGINS="http://127.0.0.1:$frontend_port"
 export COOKIE_SECURE=false
+# Webhooks: a sealing key of this run alone, and the address answers name.
+KHANECT_INTEGRATIONS_SEAL_KEY="$(openssl rand -base64 32)"
+export KHANECT_INTEGRATIONS_SEAL_KEY
+export KHANECT_PUBLIC_APP_URL="http://127.0.0.1:$frontend_port"
 export RUST_LOG=warn
 export KHANECT_BOOTSTRAP_USERNAME=sandbox_owner
 # Creates the owner in the database DATABASE_URL names, then starts the API on it.

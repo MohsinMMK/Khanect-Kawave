@@ -469,6 +469,7 @@ pub async fn suspend_shop(
         .await?;
     }
     tx.commit().await?;
+    state.integrations.known.forget_shop(&business_id);
     Ok(response)
 }
 
@@ -602,6 +603,7 @@ pub async fn close_shop(
         .await?
         .rows_affected();
         crate::ai::keys::forget_closed_shop(&mut tx, &business_id).await?;
+        crate::integrations::apps::forget_closed_shop(&mut tx, &business_id).await?;
     }
     let closed = !shop.closed;
     let response = json!({ "closed": closed, "sessions_ended": ended });
@@ -628,6 +630,7 @@ pub async fn close_shop(
         .await?;
     }
     tx.commit().await?;
+    state.integrations.known.forget_shop(&business_id);
     Ok(response)
 }
 

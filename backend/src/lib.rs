@@ -11,6 +11,7 @@ pub mod email;
 mod error;
 mod http;
 mod ids;
+mod integrations;
 mod live;
 pub mod local_business_upgrade;
 mod locale;
@@ -78,6 +79,8 @@ mod live_tests_document_settings;
 mod live_tests_fulfillment;
 #[cfg(test)]
 mod live_tests_google;
+#[cfg(test)]
+mod live_tests_integrations;
 #[cfg(test)]
 mod live_tests_invoice_corrections;
 #[cfg(test)]
@@ -228,6 +231,8 @@ pub struct AppState {
     pub(crate) ai: std::sync::Arc<ai::AiConfig>,
     /// The AI answers being written now.
     pub(crate) answers: std::sync::Arc<ai::run::Answers>,
+    /// Connected apps: their keys seen lately, limits and the sealing key.
+    pub(crate) integrations: std::sync::Arc<integrations::Integrations>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -272,6 +277,7 @@ impl AppState {
             live: live::LiveHub::new(),
             ai: std::sync::Arc::new(ai::AiConfig::disabled()),
             answers: std::sync::Arc::default(),
+            integrations: integrations::Integrations::disabled(),
         }
     }
 
@@ -299,6 +305,7 @@ impl AppState {
             live: live::LiveHub::new(),
             ai: std::sync::Arc::new(ai::AiConfig::disabled()),
             answers: std::sync::Arc::default(),
+            integrations: integrations::Integrations::disabled(),
         }
     }
 
@@ -346,6 +353,7 @@ impl AppState {
             live: live::LiveHub::new(),
             ai: std::sync::Arc::new(ai::AiConfig::from_env()),
             answers: std::sync::Arc::default(),
+            integrations: integrations::Integrations::from_env(),
         }
     }
 
@@ -383,6 +391,7 @@ impl AppState {
     /// back the questions an earlier run left unanswered.
     pub async fn start_ai(&self) {
         self.ai.log();
+        self.integrations.log();
         let DatabaseState::Configured(control) = &self.control else {
             return;
         };

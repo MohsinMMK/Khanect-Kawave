@@ -57,7 +57,7 @@ fn owner(user: &AuthUser) -> Result<(), AppError> {
     user.require_role(&[Role::Owner])
 }
 
-fn json_body<T>(
+pub(super) fn json_body<T>(
     request: Result<Json<T>, axum::extract::rejection::JsonRejection>,
 ) -> Result<T, AppError> {
     request.map(|Json(value)| value).map_err(|_| unreadable())
@@ -76,7 +76,7 @@ pub async fn job_permissions_read(
 /// The owner's password step-up for a job-default or AI change, proved before
 /// any transaction opens: the current password, or in a managed business a
 /// Google confirmation (platform spec, staff permissions).
-pub(super) async fn job_authority(
+async fn job_authority(
     user: &AuthUser,
     pool: &sqlx::PgPool,
     password: &str,
@@ -101,6 +101,32 @@ pub(super) async fn job_authority(
             actor_id: user.id.clone(),
             stored_hash: prove_legacy_owner(pool, &user.id, password.to_string()).await?,
         }),
+    }
+}
+
+/// The owner's proof. Its fields print nothing, like the key's.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Proof {
+    #[serde(default)]
+    pub(super) current_password: Option<String>,
+    #[serde(default)]
+    pub(super) google_confirmation: Option<String>,
+}
+
+impl Proof {
+    pub(super) async fn prove(
+        &self,
+        user: &AuthUser,
+        pool: &sqlx::PgPool,
+    ) -> Result<Authority, AppError> {
+        job_authority(
+            user,
+            pool,
+            self.current_password.as_deref().unwrap_or_default(),
+            self.google_confirmation.as_deref(),
+        )
+        .await
     }
 }
 

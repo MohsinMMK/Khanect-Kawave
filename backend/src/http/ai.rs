@@ -9,14 +9,13 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::settings_data::job_authority;
+use super::settings_data::Proof;
 use crate::AppState;
 use crate::ai::models::{KeyTry, try_key};
 use crate::ai::settings::{self, Choices, Page};
 use crate::ai::{Payer, Provider, SecretKey, keys, plans};
 use crate::auth::extract::{AuthUser, Role};
 use crate::auth::rate_limit::reserve_ai_key_try;
-use crate::domain::job_permissions::Authority;
 use crate::error::AppError;
 
 pub fn routes() -> Router<AppState> {
@@ -45,28 +44,6 @@ fn owner_pool(state: &AppState, user: &AuthUser) -> Result<sqlx::PgPool, AppErro
 
 async fn page(state: &AppState, pool: &sqlx::PgPool) -> Result<Json<Page>, AppError> {
     Ok(Json(settings::page(pool, &state.ai).await?))
-}
-
-/// The owner's proof. Its fields print nothing, like the key's.
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Proof {
-    #[serde(default)]
-    current_password: Option<String>,
-    #[serde(default)]
-    google_confirmation: Option<String>,
-}
-
-impl Proof {
-    async fn prove(&self, user: &AuthUser, pool: &sqlx::PgPool) -> Result<Authority, AppError> {
-        job_authority(
-            user,
-            pool,
-            self.current_password.as_deref().unwrap_or_default(),
-            self.google_confirmation.as_deref(),
-        )
-        .await
-    }
 }
 
 async fn read(State(state): State<AppState>, user: AuthUser) -> Result<Json<Page>, AppError> {
