@@ -610,6 +610,9 @@ pub async fn move_stay(
             ));
         }
         StayMove::Cancel if stay.status == "in_house" => {
+            // The bill first: a sale taking its payment holds it, and the
+            // nights it bills count only once it is done.
+            open_bill_tx(&mut tx, id).await?;
             if nights_billed_tx(&mut tx, id).await? > 0 {
                 return Err(AppError::conflict(
                     "Nights of this stay are already paid. Check the guest out instead.",
@@ -743,6 +746,9 @@ async fn sync_bill_tx(
     until: NaiveDate,
     guest_was: Option<&str>,
 ) -> Result<Option<String>, AppError> {
+    // Locks the bill before counting its nights: a sale taking its payment
+    // holds it, and the nights that sale bills count only once it is done.
+    let open_bill = open_bill_tx(tx, &stay.id).await?;
     let nights = (until - stay.arrives_on).num_days() - nights_billed_tx(tx, &stay.id).await?;
     let (variant_id, room): (String, String) =
         sqlx::query_as("SELECT variant_id, label FROM rooms WHERE id = $1")
@@ -753,7 +759,7 @@ async fn sync_bill_tx(
         user_id: actor_id,
         sees_all: true,
     };
-    let Some((cart_id, version, mut content, sold_as)) = open_bill_tx(tx, &stay.id).await? else {
+    let Some((cart_id, version, mut content, sold_as)) = open_bill else {
         if nights <= 0 {
             return Ok(None);
         }

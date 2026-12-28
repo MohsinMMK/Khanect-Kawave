@@ -841,6 +841,7 @@ async fn kitchen_tickets_follow_a_held_order_to_its_sale() {
     .await;
 
     a_guest_stays_from_booking_to_check_out(&router, &pool, &owner, &cashier, &cook).await;
+    leaving_waits_for_the_bill_being_paid(&router, &pool, &owner, &cashier).await;
 
     // Tickets keep what they say and are never removed.
     for statement in [
@@ -1084,6 +1085,134 @@ async fn a_guest_stays_from_booking_to_check_out(
     .await;
     assert_eq!(status, StatusCode::OK, "{clean}");
     assert_eq!(clean[0]["housekeeping"], "clean");
+}
+
+/// A sale taking the payment for a stay's bill finishes before the guest is
+/// checked out or the stay cancelled, so paid nights are never billed again
+/// nor their stay cancelled.
+async fn leaving_waits_for_the_bill_being_paid(
+    router: &axum::Router,
+    pool: &PgPool,
+    owner: &SessionCookies,
+    cashier: &SessionCookies,
+) {
+    let (_, listed) = call(router, Method::GET, "/api/rooms", Value::Null, owner).await;
+    let nights = listed["rooms"][0]["variant_id"].clone();
+    let today: chrono::NaiveDate =
+        sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    for (label, leave, expected) in [
+        (
+            "201",
+            json!({"to": "check_out", "charge": "stayed"}),
+            StatusCode::OK,
+        ),
+        ("202", json!({"to": "cancel"}), StatusCode::CONFLICT),
+    ] {
+        let (status, rooms) = call(
+            router,
+            Method::POST,
+            "/api/rooms",
+            json!({"label": label, "variant_id": nights}),
+            owner,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{rooms}");
+        let room_id = rooms["rooms"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|room| room["label"] == label)
+            .unwrap()["id"]
+            .clone();
+        let stay = format!("stay-{label}");
+        let response = send(
+            router.clone(),
+            json_request(
+                Method::POST,
+                "/api/stays",
+                json!({"id": stay, "room_id": room_id, "party_id": "kitchen-customer",
+                       "arrives_on": today.to_string(),
+                       "departs_on": (today + chrono::Days::new(2)).to_string(),
+                       "nightly_rate": "100.00", "guests": 1}),
+                Some(cashier),
+                true,
+            ),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let move_path = format!("/api/stays/{stay}/move");
+        let (status, bill) = call(
+            router,
+            Method::POST,
+            &move_path,
+            json!({"expected_version": 1, "to": "check_in"}),
+            cashier,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{bill}");
+
+        // The sale holds the bill and waits for the period; the guest leaves
+        // meanwhile and waits for the bill.
+        let mut period = pool.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM accounting_periods WHERE id = 'kitchen-period' FOR UPDATE")
+            .execute(&mut *period)
+            .await
+            .unwrap();
+        let sale = json!({"idempotency_key": format!("{stay}-sale"),
+            "period_id": "kitchen-period", "party_id": "kitchen-customer",
+            "held_cart_id": bill["held_cart_id"], "held_cart_version": 1,
+            "lines": [{"kind": "accessory", "variant_id": nights,
+                       "quantity": "2", "unit_price": "100.00"}],
+            "settlements": [{"method": "bank_transfer", "amount": "200.00"}]});
+        let mut leave = leave;
+        leave["expected_version"] = json!(2);
+        let ((status, sold), (left_status, left), ()) = tokio::join!(
+            call(router, Method::POST, "/api/sales", sale, owner),
+            async {
+                wait_for_lock_waiters(pool, 1).await;
+                call(router, Method::POST, &move_path, leave, cashier).await
+            },
+            async {
+                wait_for_lock_waiters(pool, 2).await;
+                period.rollback().await.unwrap();
+            }
+        );
+        assert_eq!(status, StatusCode::CREATED, "{sold}");
+        assert_eq!(left_status, expected, "{left}");
+        let open_bills: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM stay_bills sb JOIN pos_held_carts h ON h.id = sb.held_cart_id
+              WHERE sb.stay_id = $1 AND h.status = 'open'",
+        )
+        .bind(&stay)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(open_bills, 0, "every night of {stay} is paid");
+    }
+}
+
+async fn wait_for_lock_waiters(pool: &PgPool, expected: i64) {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiting >= expected {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "expected {expected} lock waiters, observed {waiting}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 }
 
 /// Splitting an order and joining it again never makes the kitchen cook an
