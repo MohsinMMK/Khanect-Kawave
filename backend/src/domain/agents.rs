@@ -5,6 +5,7 @@
 //! by `crate::ai::run` and saved here together with the count. Nothing here
 //! reads or changes money or stock. Agents are archived and chats are
 //! cleared, never deleted.
+use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -33,6 +34,9 @@ const CHAT_PAGE: i64 = 30;
 /// Earlier messages sent with a question.
 const EARLIER: i64 = 10;
 const QUERY_MAX: usize = 100;
+/// Messages in one chat, questions and answers together, so a chat is always
+/// read whole. A new chat starts for free: the AI reads only `EARLIER` of them.
+pub(crate) const CHAT_MESSAGES_MAX: i32 = 200;
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Agent {
@@ -828,6 +832,13 @@ pub struct ChatFilter {
     pub cursor: Option<String>,
 }
 
+impl ChatFilter {
+    /// Whether it looks through messages, not only the list.
+    pub fn searches(&self) -> bool {
+        self.q.as_deref().is_some_and(|q| !q.trim().is_empty())
+    }
+}
+
 fn message_text(text: &str) -> Result<String, AppError> {
     let text = text.trim();
     if text.is_empty() {
@@ -883,6 +894,11 @@ pub async fn list_chats(
         )
     });
     let after = super::settings_data::parse_cursor(filter.cursor.as_deref())?;
+    let mut tx = pool.begin().await?;
+    // A search reads the words of every message this person has.
+    sqlx::query("SET LOCAL statement_timeout = '3s'")
+        .execute(&mut *tx)
+        .await?;
     let mut chats: Vec<Chat> = sqlx::query_as(concat!(
         "SELECT ",
         chat_columns!(),
@@ -902,8 +918,9 @@ pub async fn list_chats(
     .bind(after.as_ref().map(|(at, _)| *at))
     .bind(after.as_ref().map(|(_, id)| id.clone()).unwrap_or_default())
     .bind(CHAT_PAGE + 1)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
+    tx.commit().await?;
     let next_cursor = if chats.len() as i64 > CHAT_PAGE {
         chats.truncate(CHAT_PAGE as usize);
         chats
@@ -1045,7 +1062,9 @@ pub(crate) async fn open_chat(
     expire(pool).await?;
     let mut tx = one_moment(pool).await?;
     let chat = own_chat(&mut *tx, person.id, id, false).await?;
-    let messages = messages(&mut tx, id, 1, None).await?;
+    // A chat from before the limit may be longer: its newest messages.
+    let from = (chat.message_count - CHAT_MESSAGES_MAX).max(0) + 1;
+    let messages = messages(&mut tx, id, from, None).await?;
     let opened = with_answer(&mut tx, person, chat, messages).await?;
     tx.commit().await?;
     Ok(opened)
@@ -1264,6 +1283,14 @@ pub(crate) async fn add_message(
         let opened = with_answer(&mut tx, person, chat, pair).await?;
         tx.commit().await?;
         return Ok((opened, None));
+    }
+    // Room for the question and its answer.
+    if chat.message_count + 2 > CHAT_MESSAGES_MAX {
+        return Err(AppError::new(
+            StatusCode::CONFLICT,
+            "chat_full",
+            "This chat is full. Start a new chat to go on.",
+        ));
     }
     let agent = usable_agent(&mut tx, &chat.agent_id).await?;
     let sequence = chat.message_count + 1;

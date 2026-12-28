@@ -505,6 +505,48 @@ async fn agents_are_shaped_by_their_manager_and_chats_stay_with_their_person() {
         json!([])
     );
 
+    // A full chat takes no more; one with room for a question and its answer
+    // goes on (here to the refusal that AI is off).
+    let words: Vec<String> = (1..=105).map(|n| format!("Long talk {n}")).collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    for (pairs, code) in [(99, "ai_off"), (100, "chat_full"), (105, "chat_full")] {
+        let long = old_chat(&pool, "agent_manager", &helper_id, &words[..pairs]).await;
+        let (status, refused) = call(
+            &router,
+            Method::POST,
+            &format!("/api/agent-chats/{long}/messages"),
+            json!({"text": "And now?", "idempotency_key": format!("long-{pairs}")}),
+            manager,
+        )
+        .await;
+        assert_eq!(
+            (status, &refused["error"]["code"]),
+            (StatusCode::CONFLICT, &json!(code))
+        );
+        // It is read whole, or its newest messages when it is older than the limit.
+        let (_, opened) = read(&router, &format!("/api/agent-chats/{long}"), manager).await;
+        let shown = opened["messages"].as_array().unwrap();
+        assert_eq!(shown.len(), (pairs * 2).min(200));
+        assert_eq!(
+            shown[shown.len() - 2]["text"],
+            json!(format!("Long talk {pairs}"))
+        );
+    }
+
+    // Searches are counted per person; the plain list is not a search.
+    let mut answers = Vec::new();
+    while answers.last() != Some(&StatusCode::TOO_MANY_REQUESTS) && answers.len() < 70 {
+        answers.push(read(&router, "/api/agent-chats?q=oldest", manager).await.0);
+    }
+    assert_eq!(answers.pop(), Some(StatusCode::TOO_MANY_REQUESTS));
+    assert!(answers.iter().all(|status| *status == StatusCode::OK));
+    for (path, who) in [
+        ("/api/agent-chats?q=%20", manager),
+        ("/api/agent-chats?q=oldest", &owner),
+    ] {
+        assert_eq!(read(&router, path, who).await.0, StatusCode::OK);
+    }
+
     // Archive and restore through the trash; the default needs a successor.
     assert_eq!(
         call(

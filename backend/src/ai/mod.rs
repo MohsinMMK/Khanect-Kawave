@@ -24,7 +24,7 @@ use url::{Host, Url};
 
 use crate::auth::console::factor::named_key_from_value;
 use crate::auth::extract::AuthUser;
-use crate::auth::rate_limit::AskThrottle;
+use crate::auth::rate_limit::{ASK_MAX, AskThrottle, CHAT_SEARCH_MAX};
 use crate::domain::agents::Person;
 use crate::error::AppError;
 
@@ -212,6 +212,8 @@ pub(crate) struct AiConfig {
     pub(crate) slots: Arc<Semaphore>,
     /// Holds back one person who keeps asking, before anything is locked.
     asks: AskThrottle,
+    /// The same for searches of a person's chats.
+    searches: AskThrottle,
     /// How long one answer may take. Only tests change it.
     pub(crate) answer_limit: Duration,
     /// The next words of an answer panic.
@@ -301,6 +303,7 @@ impl AiConfig {
             warnings,
             slots: Arc::new(Semaphore::new(SERVER_QUESTIONS)),
             asks: AskThrottle::default(),
+            searches: AskThrottle::default(),
             answer_limit: ANSWER_LIMIT,
             #[cfg(test)]
             breaks_off: Default::default(),
@@ -312,13 +315,26 @@ impl AiConfig {
     pub(crate) fn admit(&self, user: &AuthUser) -> Result<(), AppError> {
         if self
             .asks
-            .allow(run::shop_of(user), &user.id, Instant::now())
+            .allow(run::shop_of(user), &user.id, ASK_MAX, Instant::now())
         {
             Ok(())
         } else {
             let is_owner = Person::of(user).is_owner;
             Err(Refusal::Busy.error(is_owner, json!({})))
         }
+    }
+
+    /// Count one search of this person's chats, or refuse it.
+    pub(crate) fn admit_search(&self, user: &AuthUser) -> Result<(), AppError> {
+        self.searches
+            .allow(
+                run::shop_of(user),
+                &user.id,
+                CHAT_SEARCH_MAX,
+                Instant::now(),
+            )
+            .then_some(())
+            .ok_or_else(AppError::cooldown_limited)
     }
 
     fn endpoint(&self, provider: Provider) -> &Endpoint {

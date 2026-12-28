@@ -261,6 +261,10 @@ pub async fn reserve_ai_key_try(pool: &PgPool, business_id: &str) -> Result<(), 
 pub const ASK_MAX: u32 = 60;
 pub const ASK_WINDOW: StdDuration = StdDuration::from_secs(60);
 
+/// Searches of their own chats one person may run in the same window; typing
+/// sends one only when it rests.
+pub const CHAT_SEARCH_MAX: u32 = 30;
+
 /// A fixed-window count per person kept in memory, for a limit that must not
 /// cost a database write. The server is one process; a restart forgets it.
 #[derive(Debug, Default)]
@@ -270,14 +274,14 @@ pub struct AskThrottle {
 }
 
 impl AskThrottle {
-    /// Count one question, and report whether it may go on.
-    pub fn allow(&self, business_id: &str, person_id: &str, now: Instant) -> bool {
+    /// Count one request, and report whether it is still within `max`.
+    pub fn allow(&self, business_id: &str, person_id: &str, max: u32, now: Instant) -> bool {
         let runs = |began: Instant| now.duration_since(began) < ASK_WINDOW;
         let mut windows = self.windows.lock().unwrap_or_else(PoisonError::into_inner);
         let key = (business_id.to_owned(), person_id.to_owned());
         if let Some((_, count)) = windows.get_mut(&key).filter(|(began, _)| runs(*began)) {
             *count = count.saturating_add(1);
-            return *count <= ASK_MAX;
+            return *count <= max;
         }
         // Finished windows change nothing any more, so the map holds only
         // who asked in the last minute.
@@ -393,14 +397,20 @@ mod tests {
         let throttle = AskThrottle::default();
         let start = Instant::now();
         for _ in 0..ASK_MAX {
-            assert!(throttle.allow("shop", "ann", start));
+            assert!(throttle.allow("shop", "ann", ASK_MAX, start));
         }
-        assert!(!throttle.allow("shop", "ann", start));
-        assert!(throttle.allow("shop", "ben", start), "another person");
-        assert!(throttle.allow("other", "ann", start), "another shop");
+        assert!(!throttle.allow("shop", "ann", ASK_MAX, start));
+        assert!(
+            throttle.allow("shop", "ben", ASK_MAX, start),
+            "another person"
+        );
+        assert!(
+            throttle.allow("other", "ann", ASK_MAX, start),
+            "another shop"
+        );
         let late = start + ASK_WINDOW - StdDuration::from_millis(1);
-        assert!(!throttle.allow("shop", "ann", late));
-        assert!(throttle.allow("shop", "ann", start + ASK_WINDOW));
+        assert!(!throttle.allow("shop", "ann", ASK_MAX, late));
+        assert!(throttle.allow("shop", "ann", ASK_MAX, start + ASK_WINDOW));
         assert_eq!(
             throttle.windows.lock().unwrap().len(),
             1,

@@ -28,6 +28,7 @@ Each shop has one payer, kept in `ai_settings.payer`:
 - Paying again while a plan runs starts the new term when that plan ends, after any terms that already join it without a gap; with no plan running it starts now. The operator may also start it at once.
 - At zero only AI answers stop. Nothing else in the shop changes.
 - Limits the owner may set: most questions one person asks in a period, and, with an own key, most questions the shop asks in a month. The period is the month of the running AI plan for `kawave`, and the calendar month in the shop's time zone for `own_key` and for a shop with only included questions.
+- A chat holds 200 messages, questions and answers together; a full one says to start a new chat. A person's searches through their chats are limited to 30 a minute and 3 seconds each.
 - Fixed protection: one question at a time in a chat, 2 at a time per person, 3 per shop, 8 on the server, 30 taken per person in 10 minutes whatever became of them, and a daily ceiling (UTC day) for all shops together on Kawave's key that the operator sets. Failed and stopped questions count towards the last two.
 
 ### Questions in the shop's plan
@@ -188,6 +189,7 @@ Every code is a definite refusal: nothing was saved or counted, and the typed te
 | `ai_month_limit` | 409 | the shop's own-key limit; details `resets_at` |
 | `ai_key_problem` | 409 | the saved key was refused or has no credit; details `status` |
 | `ai_answer_pending` | 409 | the chat's last question is still being answered |
+| `chat_full` | 409 | the chat has no room for a question and its answer; retrying its last question still works |
 | `ai_busy` | 429 | 2 per person, 3 per shop, 8 on the server, 30 in 10 minutes, or 60 requests in a minute by one person (refused and repeated ones included) |
 
 A question taken but not answered has a stop code in `answer.code` or `failed`: `ai_key_refused`, `ai_key_no_credit` (own key; both also mark the saved key), `ai_service_down`, `ai_too_slow`, `ai_empty`, `ai_interrupted` (the server restarted, or the question was held over 5 minutes), `ai_stopped`. Trouble with Kawave's own key is always `ai_service_down` to the shop and an error in the log.

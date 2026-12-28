@@ -195,6 +195,9 @@ pub async fn chats(
     let pool = user.tenant_pool(&state)?;
     require_chat(&user, &pool).await?;
     let Query(filter) = query.map_err(|_| unreadable())?;
+    if filter.searches() {
+        state.ai.admit_search(&user)?;
+    }
     Ok(Json(agents::list_chats(&pool, &user.id, filter).await?))
 }
 
