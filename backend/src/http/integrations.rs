@@ -15,6 +15,10 @@ use crate::auth::extract::{AuthUser, Role};
 use crate::error::AppError;
 use crate::integrations::apps::{self, AppKind, AppRow, NewApp};
 use crate::integrations::checked_scopes;
+use crate::integrations::events::{Event, checked_events};
+use crate::integrations::webhooks::{
+    self, By, Change, DeliveryDetail, DeliveryRow, EndpointRow, HeaderWrite, NewEndpoint,
+};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -23,6 +27,30 @@ pub fn routes() -> Router<AppState> {
         .route("/api/integrations/apps/{id}/update", post(update_app))
         .route("/api/integrations/apps/{id}/new-secret", post(new_secret))
         .route("/api/integrations/apps/{id}/remove", post(remove_app))
+        .route("/api/integrations/webhooks", post(create_webhook))
+        .route(
+            "/api/integrations/webhooks/{id}/update",
+            post(update_webhook),
+        )
+        .route("/api/integrations/webhooks/{id}/turn", post(turn_webhook))
+        .route(
+            "/api/integrations/webhooks/{id}/new-secret",
+            post(new_webhook_secret),
+        )
+        .route(
+            "/api/integrations/webhooks/{id}/remove",
+            post(remove_webhook),
+        )
+        .route("/api/integrations/webhooks/{id}/test", post(test_webhook))
+        .route(
+            "/api/integrations/webhooks/{id}/deliveries",
+            get(list_deliveries),
+        )
+        .route("/api/integrations/deliveries/{id}", get(read_delivery))
+        .route(
+            "/api/integrations/deliveries/{id}/send-again",
+            post(send_again),
+        )
 }
 
 fn owner_pool(state: &AppState, user: &AuthUser) -> Result<sqlx::PgPool, AppError> {
@@ -33,10 +61,20 @@ fn owner_pool(state: &AppState, user: &AuthUser) -> Result<sqlx::PgPool, AppErro
 #[derive(Serialize)]
 struct Page {
     apps: Vec<AppRow>,
+    webhooks: Vec<EndpointRow>,
+    /// What can be announced, in the order to show it.
+    events: Vec<EventChoice>,
     /// Where an app finds the API.
     api_url: String,
     /// Whether webhooks can be used on this Kawave.
     webhooks_ready: bool,
+}
+
+#[derive(Serialize)]
+struct EventChoice {
+    name: &'static str,
+    /// The access an app needs to be told of it.
+    access: &'static str,
 }
 
 async fn page(state: &AppState, pool: &sqlx::PgPool) -> Result<Page, AppError> {
@@ -44,6 +82,14 @@ async fn page(state: &AppState, pool: &sqlx::PgPool) -> Result<Page, AppError> {
     let business_id = shop_of(&mut conn).await?;
     Ok(Page {
         apps: apps::list(&mut conn, &business_id).await?,
+        webhooks: webhooks::list(&mut conn, &business_id, None).await?,
+        events: Event::ALL
+            .into_iter()
+            .map(|event| EventChoice {
+                name: event.as_str(),
+                access: event.needs().as_str(),
+            })
+            .collect(),
         api_url: format!(
             "{}{}",
             state.integrations.origin(),
@@ -215,4 +261,240 @@ async fn remove_app(
     tx.commit().await?;
     state.integrations.known.forget_app(&app_id);
     page(&state, &pool).await.map(Json)
+}
+
+// ---- webhooks ----
+
+/// A webhook and its new signing secret, shown once.
+#[derive(Serialize)]
+struct MadeWebhook {
+    webhook: EndpointRow,
+    secret: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WebhookCreate {
+    name: String,
+    url: String,
+    events: Vec<String>,
+    #[serde(default)]
+    headers: Vec<HeaderWrite>,
+    #[serde(default)]
+    proof: Proof,
+}
+
+async fn create_webhook(
+    State(state): State<AppState>,
+    user: AuthUser,
+    request: Sent<WebhookCreate>,
+) -> Result<(StatusCode, Json<MadeWebhook>), AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let write = json_body(request)?;
+    // Told before the password is asked for.
+    state.integrations.reach().checked(&write.url)?;
+    let new = NewEndpoint {
+        name: apps::checked_name(&write.name)?,
+        url: write.url,
+        events: checked_events(&write.events)?,
+        headers: write.headers,
+    };
+    let authority = write.proof.prove(&user, &pool).await?;
+    let mut tx = pool.begin().await?;
+    authority.recheck_tx(&mut tx).await?;
+    let business_id = shop_of(&mut tx).await?;
+    let (webhook, secret) = webhooks::create(
+        &mut tx,
+        &state.integrations,
+        &business_id,
+        By::Owner(&user.id),
+        &new,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(MadeWebhook { webhook, secret })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WebhookUpdate {
+    name: String,
+    url: String,
+    events: Vec<String>,
+    /// Left out: the headers stay as they are.
+    headers: Option<Vec<HeaderWrite>>,
+    #[serde(default)]
+    proof: Proof,
+}
+
+/// Renaming and choosing fewer events need no proof; sending more, or
+/// somewhere else, does.
+async fn update_webhook(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    request: Sent<WebhookUpdate>,
+) -> Result<Json<EndpointRow>, AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let write = json_body(request)?;
+    let change = Change {
+        name: write.name,
+        url: write.url,
+        events: checked_events(&write.events)?,
+        headers: write.headers,
+    };
+    let mut conn = pool.acquire().await?;
+    let business_id = shop_of(&mut conn).await?;
+    let before = webhooks::read(&mut conn, &business_id, &id).await?;
+    drop(conn);
+    let authority = if change.gives_more(&before) {
+        Some(write.proof.prove(&user, &pool).await?)
+    } else {
+        None
+    };
+    let mut tx = pool.begin().await?;
+    if let Some(authority) = &authority {
+        authority.recheck_tx(&mut tx).await?;
+    }
+    let now = webhooks::lock(&mut tx, &business_id, &id).await?;
+    if authority.is_none() && change.gives_more(&now) {
+        return Err(AppError::conflict(
+            "This webhook was changed on another screen. Reload and try again.",
+        ));
+    }
+    let webhook = webhooks::update(
+        &mut tx,
+        &state.integrations,
+        &business_id,
+        &user.id,
+        &now,
+        &change,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(webhook))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Turn {
+    on: bool,
+}
+
+async fn turn_webhook(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    request: Sent<Turn>,
+) -> Result<Json<EndpointRow>, AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let write = json_body(request)?;
+    let mut tx = pool.begin().await?;
+    let business_id = shop_of(&mut tx).await?;
+    let webhook = webhooks::switch(&mut tx, &business_id, &user.id, &id, write.on).await?;
+    tx.commit().await?;
+    Ok(Json(webhook))
+}
+
+async fn new_webhook_secret(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    request: Sent<SecretReplace>,
+) -> Result<Json<MadeWebhook>, AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let write = json_body(request)?;
+    let authority = write.proof.prove(&user, &pool).await?;
+    let mut tx = pool.begin().await?;
+    authority.recheck_tx(&mut tx).await?;
+    let business_id = shop_of(&mut tx).await?;
+    let (webhook, secret) = webhooks::replace_secret(
+        &mut tx,
+        &state.integrations,
+        &business_id,
+        &user.id,
+        &id,
+        write.keep_earlier,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(MadeWebhook { webhook, secret }))
+}
+
+async fn remove_webhook(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<Page>, AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let mut tx = pool.begin().await?;
+    let business_id = shop_of(&mut tx).await?;
+    webhooks::remove(&mut tx, &business_id, By::Owner(&user.id), &id).await?;
+    tx.commit().await?;
+    page(&state, &pool).await.map(Json)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Test {
+    /// The webhook's first event when left out.
+    event: Option<String>,
+}
+
+async fn test_webhook(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    request: Sent<Test>,
+) -> Result<Json<DeliveryDetail>, AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let write = json_body(request)?;
+    let event = write
+        .event
+        .map(|name| checked_events(&[name]).map(|events| events[0]))
+        .transpose()?;
+    let mut tx = pool.begin().await?;
+    let business_id = shop_of(&mut tx).await?;
+    let sent = webhooks::send_test(&mut tx, &business_id, &id, event).await?;
+    tx.commit().await?;
+    Ok(Json(sent))
+}
+
+async fn list_deliveries(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<DeliveryRow>>, AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let mut conn = pool.acquire().await?;
+    let business_id = shop_of(&mut conn).await?;
+    webhooks::deliveries(&mut conn, &business_id, &id)
+        .await
+        .map(Json)
+}
+
+async fn read_delivery(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<DeliveryDetail>, AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let mut conn = pool.acquire().await?;
+    let business_id = shop_of(&mut conn).await?;
+    webhooks::delivery(&mut conn, &business_id, &id)
+        .await
+        .map(Json)
+}
+
+async fn send_again(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<DeliveryDetail>, AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let mut tx = pool.begin().await?;
+    let business_id = shop_of(&mut tx).await?;
+    let sent = webhooks::send_again(&mut tx, &business_id, &id).await?;
+    tx.commit().await?;
+    Ok(Json(sent))
 }

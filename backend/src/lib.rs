@@ -407,6 +407,11 @@ impl AppState {
         }
     }
 
+    /// Prepare and send webhooks until the server stops.
+    pub async fn send_webhooks(self) {
+        integrations::sender::run(self).await;
+    }
+
     /// The minute pass: give back questions nobody answers any more and
     /// queue the owner emails that are due.
     pub async fn sweep_ai(&self) {

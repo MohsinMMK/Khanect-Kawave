@@ -786,3 +786,482 @@ async fn what_happens_is_announced_only_to_who_asked_and_never_stops_a_save() {
         sell(key).await.ok();
     }
 }
+
+// ---- webhooks sent ----
+
+#[derive(Clone)]
+struct Got {
+    headers: HeaderMap,
+    body: String,
+}
+
+/// A receiver on this computer that keeps what it gets and answers as told.
+#[derive(Clone, Default)]
+struct Receiver {
+    got: std::sync::Arc<std::sync::Mutex<Vec<Got>>>,
+    answer: std::sync::Arc<std::sync::Mutex<Option<(u16, &'static str)>>>,
+}
+
+impl Receiver {
+    async fn listen(state: &mut AppState) -> (Self, String) {
+        let receiver = Self::default();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let kept = receiver.clone();
+        let router = Router::new().fallback(move |headers: HeaderMap, body: String| {
+            let kept = kept.clone();
+            async move {
+                kept.got.lock().unwrap().push(Got { headers, body });
+                let (status, retry) = kept.answer.lock().unwrap().unwrap_or((200, ""));
+                let mut answer = axum::response::Response::new(Body::from("noted"));
+                *answer.status_mut() = StatusCode::from_u16(status).unwrap();
+                if !retry.is_empty() {
+                    let name = if status == 302 {
+                        "location"
+                    } else {
+                        "retry-after"
+                    };
+                    answer.headers_mut().insert(name, retry.parse().unwrap());
+                }
+                answer
+            }
+        });
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let allowed = origin.clone();
+        let key = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, [7u8; 32]);
+        state.integrations =
+            crate::integrations::Integrations::from_lookup(move |name| match name {
+                "KHANECT_INTEGRATIONS_SEAL_KEY" => Some(key.clone()),
+                "KHANECT_WEBHOOK_TEST_RECEIVER" => Some(allowed.clone()),
+                _ => None,
+            });
+        (receiver, origin)
+    }
+
+    fn answer(&self, status: u16, header: &'static str) {
+        *self.answer.lock().unwrap() = Some((status, header));
+    }
+
+    fn take(&self) -> Vec<Got> {
+        std::mem::take(&mut *self.got.lock().unwrap())
+    }
+}
+
+impl Got {
+    fn header(&self, name: &str) -> &str {
+        self.headers[name].to_str().unwrap()
+    }
+
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap()
+    }
+
+    #[track_caller]
+    fn signed_with(&self, secret: &str) {
+        let expected = crate::integrations::signing::signature(
+            &[secret.to_string()],
+            self.header("webhook-id"),
+            self.header("webhook-timestamp").parse().unwrap(),
+            self.body.as_bytes(),
+        )
+        .unwrap();
+        assert!(
+            self.header("webhook-signature")
+                .split(' ')
+                .any(|signature| signature == expected)
+        );
+    }
+}
+
+/// One turn of the worker: write bodies, then send all that is due.
+async fn work(state: &AppState) -> usize {
+    use crate::integrations::sender::{Sender, write_bodies};
+    write_bodies(state).await.unwrap();
+    let sender = Sender::new(&state.integrations).unwrap();
+    let mut sent = 0;
+    loop {
+        let claimed = sender.claim(state, 12).await.unwrap();
+        if claimed.is_empty() {
+            return sent;
+        }
+        for one in claimed {
+            sent += 1;
+            sender.deliver(state, one).await;
+        }
+    }
+}
+
+impl Shop {
+    async fn webhook(&self, url: &str, events: &[&str], headers: Value) -> (String, String) {
+        let made = self
+            .staff(
+                Method::POST,
+                "/api/integrations/webhooks",
+                json!({"name": "Orders", "url": url, "events": events, "headers": headers,
+                       "proof": {"current_password": PASSWORD}}),
+            )
+            .await
+            .ok();
+        (
+            made["webhook"]["endpoint_id"].as_str().unwrap().into(),
+            made["secret"].as_str().unwrap().into(),
+        )
+    }
+
+    async fn deliveries(&self, webhook: &str) -> Vec<Value> {
+        self.staff(
+            Method::GET,
+            &format!("/api/integrations/webhooks/{webhook}/deliveries"),
+            Value::Null,
+        )
+        .await
+        .ok()
+        .as_array()
+        .unwrap()
+        .clone()
+    }
+
+    async fn webhook_row(&self, webhook: &str) -> Value {
+        let page = self
+            .staff(Method::GET, "/api/integrations", Value::Null)
+            .await
+            .ok();
+        page["webhooks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["endpoint_id"] == webhook)
+            .unwrap()
+            .clone()
+    }
+
+    async fn run(&self, sql: &str) {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_string()))
+            .execute(&self.control)
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn a_sale_reaches_the_receiver_signed_whole_and_once() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, control) = console_state(&db).await;
+    let (receiver, origin) = Receiver::listen(&mut state).await;
+    let shop = Shop::open(&state, &control, "Corner Shop", "owner@example.com").await;
+    let url = format!("{origin}/webhook/orders?token=in-the-address");
+    let (webhook, secret) = shop
+        .webhook(
+            &url,
+            &["sale.created", "sale.cancelled", "purchase.created"],
+            json!([{"name": "X-Make-ApiKey", "value": "make-secret"}]),
+        )
+        .await;
+    let traded = shop.trade().await;
+
+    assert_eq!(work(&state).await, 2);
+    let got = receiver.take();
+    let sale = got
+        .iter()
+        .find(|got| got.json()["type"] == "sale.created")
+        .unwrap();
+    sale.signed_with(&secret);
+    assert_eq!(sale.header("x-make-apikey"), "make-secret");
+    assert_eq!(sale.header("content-type"), "application/json");
+    assert_eq!(sale.header("user-agent"), "Kawave/1.0 (events; v1)");
+    let body = sale.json();
+    assert_eq!(body["id"], sale.header("webhook-id"));
+    assert_eq!(body["shop"], json!({"id": shop.id, "name": "Corner Shop"}));
+    assert_eq!(body["test"], false);
+    // The same record the API answers with.
+    let (_, key) = shop.key(&EVERYTHING).await;
+    let read = shop
+        .get(&format!("/api/v1/sales/{}", traded.sale), &key)
+        .await
+        .ok();
+    assert_eq!(body["data"], read);
+    assert_eq!(body["data"]["total"], "45.00");
+    for hidden in ["7.77", "Secret note", "900"] {
+        assert!(!sale.body.contains(hidden), "{hidden}");
+    }
+    // Sent once, however often the worker turns.
+    assert_eq!(work(&state).await, 0);
+
+    // A cancelled sale is named itself, not by what cancelled it.
+    shop.staff(
+        Method::POST,
+        &format!("/api/documents/{}/reverse", traded.sale),
+        json!({"idempotency_key": "app-cancel", "period_id": "app-period"}),
+    )
+    .await
+    .ok();
+    assert_eq!(work(&state).await, 1);
+    let cancelled = receiver.take()[0].json();
+    assert_eq!(cancelled["type"], "sale.cancelled");
+    assert_eq!(cancelled["data"]["id"], traded.sale);
+    assert_eq!(cancelled["data"]["status"], "cancelled");
+
+    // Nothing secret is ever shown again, and the log keeps the host alone.
+    let page = shop
+        .staff(Method::GET, "/api/integrations", Value::Null)
+        .await
+        .ok()
+        .to_string();
+    assert!(!page.contains("make-secret") && !page.contains("whsec_"));
+    let log: String = sqlx::query_scalar(
+        "SELECT string_agg(payload::text, ' ') FROM audit_events WHERE action LIKE 'webhook.%'",
+    )
+    .fetch_one(shop.pool())
+    .await
+    .unwrap();
+    assert!(!log.contains("in-the-address") && !log.contains("make-secret"));
+
+    // A test goes to the one address and is not tried again.
+    receiver.answer(500, "");
+    shop.staff(
+        Method::POST,
+        &format!("/api/integrations/webhooks/{webhook}/test"),
+        json!({"event": "purchase.created"}),
+    )
+    .await
+    .ok();
+    assert_eq!(work(&state).await, 1);
+    let test = receiver.take()[0].json();
+    assert_eq!(
+        (&test["type"], &test["test"]),
+        (&json!("purchase.created"), &json!(true))
+    );
+    assert_eq!(shop.deliveries(&webhook).await[0]["status"], "failed");
+    assert_eq!(
+        shop.webhook_row(&webhook).await["failing_since"],
+        Value::Null
+    );
+
+    // While a new secret replaces the old one, a request is signed by both.
+    receiver.answer(200, "");
+    let rolled = shop
+        .staff(
+            Method::POST,
+            &format!("/api/integrations/webhooks/{webhook}/new-secret"),
+            json!({"keep_earlier": true, "proof": {"current_password": PASSWORD}}),
+        )
+        .await
+        .ok();
+    let newest = shop.deliveries(&webhook).await[0]["delivery_id"].clone();
+    shop.staff(
+        Method::POST,
+        &format!(
+            "/api/integrations/deliveries/{}/send-again",
+            newest.as_str().unwrap()
+        ),
+        json!({}),
+    )
+    .await
+    .ok();
+    assert_eq!(work(&state).await, 1);
+    let again = receiver.take().remove(0);
+    again.signed_with(&secret);
+    again.signed_with(rolled["secret"].as_str().unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn a_failing_receiver_is_tried_again_then_stopped() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, control) = console_state(&db).await;
+    let (receiver, origin) = Receiver::listen(&mut state).await;
+    let shop = Shop::open(&state, &control, "Corner Shop", "owner@example.com").await;
+    let (webhook, _) = shop.webhook(&origin, &["sale.created"], json!([])).await;
+    shop.trade().await;
+    let due = "UPDATE kawave_control.webhook_deliveries SET next_try_at = clock_timestamp()";
+
+    receiver.answer(503, "600");
+    assert_eq!(work(&state).await, 1);
+    let first = receiver.take().remove(0);
+    let row = shop.deliveries(&webhook).await.remove(0);
+    assert_eq!(row["status"], "waiting");
+    assert_eq!(
+        (&row["attempts"], &row["response_status"]),
+        (&json!(1), &json!(503))
+    );
+    let wait: f64 = sqlx::query_scalar(
+        "SELECT extract(epoch FROM next_try_at - clock_timestamp())::float8
+           FROM kawave_control.webhook_deliveries",
+    )
+    .fetch_one(&control)
+    .await
+    .unwrap();
+    assert!((590.0..=600.0).contains(&wait), "{wait}");
+    assert_eq!(work(&state).await, 0);
+
+    // The same bytes under the same id; a redirect is never followed.
+    receiver.answer(302, "http://169.254.169.254/");
+    shop.run(due).await;
+    assert_eq!(work(&state).await, 1);
+    let second = receiver.take().remove(0);
+    assert_eq!(first.body, second.body);
+    assert_eq!(first.header("webhook-id"), second.header("webhook-id"));
+    let row = shop.deliveries(&webhook).await.remove(0);
+    assert_eq!(row["problem"], "redirect");
+    assert!(shop.webhook_row(&webhook).await["failing_since"].is_string());
+
+    // A suspended shop sends nothing until it is open again.
+    receiver.answer(200, "");
+    shop.run(due).await;
+    shop.run("UPDATE kawave_control.businesses SET suspended_at = clock_timestamp(), suspended_reason = 'Test'")
+        .await;
+    assert_eq!(work(&state).await, 0);
+    shop.run("UPDATE kawave_control.businesses SET suspended_at = NULL, suspended_reason = NULL")
+        .await;
+    // A server that stopped while sending leaves a claim that ends.
+    let sender = crate::integrations::sender::Sender::new(&state.integrations).unwrap();
+    let mut held = sender.claim(&state, 12).await.unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(work(&state).await, 0);
+    shop.run("UPDATE kawave_control.webhook_deliveries SET leased_until = clock_timestamp()")
+        .await;
+    assert_eq!(work(&state).await, 1);
+    let row = shop.deliveries(&webhook).await.remove(0);
+    assert_eq!(
+        (&row["status"], &row["attempts"]),
+        (&json!("sent"), &json!(3))
+    );
+    // The late one changes nothing.
+    receiver.answer(500, "");
+    sender.deliver(&state, held.remove(0)).await;
+    assert_eq!(shop.deliveries(&webhook).await[0]["status"], "sent");
+    assert_eq!(
+        shop.webhook_row(&webhook).await["failing_since"],
+        Value::Null
+    );
+
+    // Days of only failures stop it; 410 stops it at once.
+    let again = |body: Value| {
+        let id = body["delivery_id"].as_str().unwrap().to_string();
+        format!("/api/integrations/deliveries/{id}/send-again")
+    };
+    let row = shop.deliveries(&webhook).await.remove(0);
+    shop.staff(Method::POST, &again(row.clone()), json!({}))
+        .await
+        .ok();
+    shop.run(
+        "UPDATE kawave_control.webhook_endpoints
+            SET failing_since = clock_timestamp() - interval '6 days'",
+    )
+    .await;
+    assert_eq!(work(&state).await, 1);
+    let stopped = shop.webhook_row(&webhook).await;
+    assert_eq!(
+        (&stopped["status"], &stopped["stopped_reason"]),
+        (&json!("stopped"), &json!("failing"))
+    );
+    shop.staff(Method::POST, &again(row.clone()), json!({}))
+        .await
+        .refused(409, "conflict");
+    let turn = format!("/api/integrations/webhooks/{webhook}/turn");
+    shop.staff(Method::POST, &turn, json!({"on": true}))
+        .await
+        .ok();
+    shop.staff(Method::POST, &again(row), json!({})).await.ok();
+    receiver.answer(410, "");
+    assert_eq!(work(&state).await, 1);
+    let gone = shop.webhook_row(&webhook).await;
+    assert_eq!(
+        (&gone["status"], &gone["stopped_reason"]),
+        (&json!("stopped"), &json!("gone"))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn an_app_subscribes_only_to_what_it_may_read() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, control) = console_state(&db).await;
+    let (receiver, origin) = Receiver::listen(&mut state).await;
+    let shop = Shop::open(&state, &control, "Corner Shop", "owner@example.com").await;
+    let (app_id, key) = shop.key(&["sales.read", "webhooks.manage"]).await;
+    let (_, other_key) = shop.key(&["sales.read", "webhooks.manage"]).await;
+    let ask = |events: Value| Some(json!({"url": origin, "events": events}));
+    let path = "/api/v1/webhooks";
+
+    shop.app(Method::POST, path, &key, ask(json!(["purchase.created"])))
+        .await
+        .refused(403, "insufficient_access");
+    let made = shop
+        .app(Method::POST, path, &key, ask(json!(["sale.created"])))
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED);
+    let made = made.ok();
+    let id = made["id"].as_str().unwrap().to_string();
+    assert!(made["secret"].as_str().unwrap().starts_with("whsec_"));
+    let listed = shop.get(path, &key).await.ok();
+    assert_eq!(listed["data"][0]["id"], id.as_str());
+    assert!(listed["data"][0].get("secret").is_none());
+    // Another app neither sees nor removes it.
+    assert_eq!(shop.get(path, &other_key).await.ok()["data"], json!([]));
+    let one = format!("{path}/{id}");
+    shop.app(Method::DELETE, &one, &other_key, None)
+        .await
+        .refused(404, "not_found");
+    let sample = shop
+        .get("/api/v1/webhooks/samples/sale.created", &key)
+        .await
+        .ok();
+    assert_eq!(sample[0]["data"]["lines"][0]["line"], 1);
+    shop.get("/api/v1/webhooks/samples/item.created", &key)
+        .await
+        .refused(403, "insufficient_access");
+
+    shop.trade().await;
+    assert_eq!(work(&state).await, 1);
+    let got = receiver.take().remove(0).json();
+    // What the subscription sends has the shape of the sample.
+    let fields = |value: &Value| -> std::collections::BTreeSet<String> {
+        value.as_object().unwrap().keys().cloned().collect()
+    };
+    assert_eq!(fields(&got), fields(&sample[0]));
+    assert!(fields(&sample[0]["data"]).is_superset(&fields(&got["data"])));
+
+    // Taking the access away ends what it was told by it.
+    shop.staff(
+        Method::POST,
+        &format!("/api/integrations/apps/{app_id}/update"),
+        json!({"name": "n8n", "scopes": ["webhooks.manage"]}),
+    )
+    .await
+    .ok();
+    shop.staff(
+        Method::POST,
+        "/api/sales",
+        json!({"idempotency_key": "app-sale-2", "period_id": "app-period",
+               "party_id": "app-buyer",
+               "lines": [{"kind": "accessory", "variant_id": "app-variant",
+                          "quantity": "1", "unit_price": "25.00"}],
+               "settlements": [{"method": "cash", "amount": "25.00"}]}),
+    )
+    .await
+    .ok();
+    assert_eq!(work(&state).await, 0);
+    shop.app(Method::DELETE, &one, &key, None).await.ok();
+    assert_eq!(shop.get(path, &key).await.ok()["data"], json!([]));
+
+    // An address that leads inside is refused before anything is saved.
+    for inside in [
+        "https://127.0.0.1/x",
+        "https://169.254.169.254/x",
+        "http://example.com/x",
+    ] {
+        shop.staff(
+            Method::POST,
+            "/api/integrations/webhooks",
+            json!({"name": "x", "url": inside, "events": ["sale.created"],
+                   "proof": {"current_password": PASSWORD}}),
+        )
+        .await
+        .refused(400, "validation_failed");
+    }
+}

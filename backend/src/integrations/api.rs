@@ -7,7 +7,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
-use axum::routing::{MethodRouter, get, patch, post};
+use axum::routing::{MethodRouter, delete, get, patch, post};
 use axum::{Extension, Json, Router};
 use base64::Engine;
 use chrono::{Days, NaiveDate};
@@ -17,10 +17,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::Scope;
-use super::caller::{ApiCaller, Needs};
+use super::caller::{ApiCaller, Needs, lacks};
+use super::events::{self, checked_events};
 use super::records::{
     self, Customer, Document, Item, LowItem, Page, Payment, Quote, Span, Supplier,
 };
+use super::webhooks::{self, By, EndpointRow, NewEndpoint};
 use crate::AppState;
 use crate::auth::session::hash_token;
 use crate::domain::party::{Author, PartyEntityType, PartyWrite, create_party, update_party};
@@ -104,7 +106,10 @@ impl Endpoint {
 }
 
 fn endpoints() -> Vec<Endpoint> {
-    use Scope::{CustomersRead, CustomersWrite, PaymentsRead, PurchasesRead, SalesRead, StockRead};
+    use Scope::{
+        CustomersRead, CustomersWrite, PaymentsRead, PurchasesRead, SalesRead, StockRead,
+        WebhooksManage,
+    };
     vec![
         Endpoint::get(
             "/me",
@@ -257,6 +262,46 @@ fn endpoints() -> Vec<Endpoint> {
             get(list_suppliers),
         )
         .query(&[LIMIT, CURSOR, SEARCH_PEOPLE]),
+        Endpoint::get(
+            "/webhooks",
+            "listWebhooks",
+            Some(WebhooksManage),
+            "The webhooks this key added.",
+            schema::<List<Webhook>>,
+            get(list_webhooks),
+        ),
+        Endpoint {
+            method: "post",
+            path: "/webhooks",
+            id: "createWebhook",
+            summary: "Send events to an address. The answer has the signing secret, once.",
+            needs: Some(WebhooksManage),
+            query: &[],
+            body: Some(schema::<NewWebhook>),
+            answer: schema::<Webhook>,
+            status: StatusCode::CREATED,
+            handler: post(add_webhook),
+        },
+        Endpoint {
+            method: "delete",
+            path: "/webhooks/{id}",
+            id: "deleteWebhook",
+            summary: "Stop sending to an address this key added.",
+            needs: Some(WebhooksManage),
+            query: &[],
+            body: None,
+            answer: schema::<Removed>,
+            status: StatusCode::OK,
+            handler: delete(remove_webhook),
+        },
+        Endpoint::get(
+            "/webhooks/samples/{type}",
+            "getWebhookSample",
+            Some(WebhooksManage),
+            "A list with one made-up event of this type, every field filled.",
+            schema::<Vec<serde_json::Map<String, Value>>>,
+            get(webhook_sample),
+        ),
     ]
 }
 
@@ -904,6 +949,127 @@ async fn change_customer(
     records::customer(caller.pool(), &id).await.map(Json)
 }
 
+// ---- webhooks an app adds for itself ----
+
+/// Where to send events.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct NewWebhook {
+    /// Starts with https://.
+    url: String,
+    /// Event types, such as `sale.created`. Each needs the access that reads
+    /// the same record.
+    events: Vec<String>,
+    /// How the shop's owner sees it. The key's name when left out.
+    name: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Webhook {
+    id: String,
+    name: String,
+    url: String,
+    events: Vec<String>,
+    /// `on`, `off` or `stopped`.
+    status: String,
+    created_at: String,
+    /// Only when it is added: signs every request (Standard Webhooks).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    secret: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Removed {
+    id: String,
+    removed: bool,
+}
+
+impl Webhook {
+    fn of(row: EndpointRow, secret: Option<String>) -> Self {
+        Self {
+            id: row.endpoint_id,
+            name: row.name,
+            url: row.url,
+            events: row.events,
+            status: row.status,
+            created_at: row.created_at.to_rfc3339(),
+            secret,
+        }
+    }
+}
+
+async fn list_webhooks(caller: ApiCaller) -> Listed<Webhook> {
+    let mut conn = caller.pool().acquire().await?;
+    let app = &caller.app;
+    let rows = webhooks::list(&mut conn, &app.business_id, Some(&app.app_id)).await?;
+    Ok(Json(List {
+        data: rows.into_iter().map(|row| Webhook::of(row, None)).collect(),
+        next_cursor: None,
+        next_url: None,
+    }))
+}
+
+async fn add_webhook(
+    State(state): State<AppState>,
+    caller: ApiCaller,
+    body: Bytes,
+) -> Result<(StatusCode, Json<Webhook>), AppError> {
+    let asked: NewWebhook = read_body(&body)?;
+    let app = &caller.app;
+    let events = checked_events(&asked.events)?;
+    // An app is never told of a record it could not read.
+    if let Some(event) = events.iter().find(|event| !app.may(event.needs())) {
+        return Err(lacks(event.needs()));
+    }
+    let new = NewEndpoint {
+        name: asked.name.unwrap_or_else(|| app.name.clone()),
+        url: asked.url,
+        events,
+        headers: Vec::new(),
+    };
+    let by = By::App {
+        id: &app.app_id,
+        name: &app.name,
+    };
+    let mut tx = caller.pool().begin().await?;
+    let (row, secret) =
+        webhooks::create(&mut tx, &state.integrations, &app.business_id, by, &new).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(Webhook::of(row, Some(secret)))))
+}
+
+async fn remove_webhook(
+    caller: ApiCaller,
+    Path(id): Path<String>,
+) -> Result<Json<Removed>, AppError> {
+    let app = &caller.app;
+    let by = By::App {
+        id: &app.app_id,
+        name: &app.name,
+    };
+    let mut tx = caller.pool().begin().await?;
+    webhooks::remove(&mut tx, &app.business_id, by, &id).await?;
+    tx.commit().await?;
+    Ok(Json(Removed { id, removed: true }))
+}
+
+async fn webhook_sample(
+    caller: ApiCaller,
+    Path(name): Path<String>,
+) -> Result<Json<Value>, AppError> {
+    let event = events::Event::parse(&name)
+        .ok_or_else(|| AppError::not_found("There is no such event type."))?;
+    if !caller.app.may(event.needs()) {
+        return Err(lacks(event.needs()));
+    }
+    let facts = shop_facts(&caller).await?;
+    let shop = events::Shop {
+        id: &facts.shop.id,
+        name: &facts.shop.name,
+    };
+    events::sample_value(event, shop, &facts.currency).map(Json)
+}
+
 // ---- the description ----
 
 async fn open_api(State(state): State<AppState>) -> Json<Value> {
@@ -932,11 +1098,16 @@ fn describe(origin: &str) -> Value {
                         "schema": schema })
             })
             .collect();
-        if endpoint.path.contains("{id}") {
-            parameters.push(json!({ "name": "id", "in": "path", "required": true,
+        let in_path = endpoint
+            .path
+            .split_once('{')
+            .and_then(|(_, rest)| rest.split_once('}'))
+            .map(|(name, _)| name);
+        if let Some(name) = in_path {
+            parameters.push(json!({ "name": name, "in": "path", "required": true,
                 "schema": { "type": "string" } }));
         }
-        if endpoint.method == "post" {
+        if endpoint.id == "createCustomer" {
             parameters.push(json!({ "name": "Idempotency-Key", "in": "header",
                 "description": "Your own name for this request. A repeat with the same body \
                     answers with the same record.",
@@ -959,7 +1130,7 @@ fn describe(origin: &str) -> Value {
                 "429": problem("Too many requests. Wait for Retry-After."),
             },
         });
-        if endpoint.path.contains("{id}") {
+        if in_path.is_some() {
             operation["responses"]["404"] = problem("Not found in this shop.");
         }
         if let Some(body) = endpoint.body {

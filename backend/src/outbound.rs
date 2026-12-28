@@ -1,5 +1,5 @@
 //! Shared outbound HTTP client for calls to third-party services (mail
-//! delivery, Google sign-in, product look-ups, AI answers). Bounded time, no proxy,
+//! delivery, Google sign-in, product look-ups, AI answers, webhooks). Bounded time, no proxy,
 //! never follows redirects, https only outside loopback test mocks.
 
 use std::sync::Arc;
@@ -11,6 +11,9 @@ const AI_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// The longest an AI answer may send nothing.
 pub(crate) const AI_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const AI_TIMEOUT: Duration = Duration::from_secs(120);
+const WEBHOOK_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// The whole of one try, the answer included.
+pub(crate) const WEBHOOK_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The Mozilla roots compiled in by `webpki-roots`, never the host store.
 /// `rustls::ClientConfig` does not expose its roots, so tests check this.
@@ -62,6 +65,29 @@ pub(crate) fn ai_client(https_only: bool) -> reqwest::Result<reqwest::Client> {
         .read_timeout(AI_IDLE_TIMEOUT + Duration::from_secs(5))
         .timeout(AI_TIMEOUT)
         // A shop's key never passes through a proxy or follows a redirect.
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .https_only(https_only)
+        .build()
+}
+
+/// The client for addresses a shop's owner typed. Every name is looked up
+/// through `resolver`, which refuses private addresses, and the address it
+/// checked is the one connected to. https only, except for a test receiver
+/// on this computer.
+#[allow(clippy::disallowed_methods)]
+pub(crate) fn webhook_client<R: reqwest::dns::Resolve + 'static>(
+    resolver: Arc<R>,
+    https_only: bool,
+) -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .tls_backend_preconfigured(tls_config())
+        .connect_timeout(WEBHOOK_CONNECT_TIMEOUT)
+        .timeout(WEBHOOK_TIMEOUT)
+        .dns_resolver(resolver)
+        // Receivers are many and rarely repeat within a minute.
+        .pool_max_idle_per_host(1)
+        .pool_idle_timeout(Duration::from_secs(30))
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .https_only(https_only)

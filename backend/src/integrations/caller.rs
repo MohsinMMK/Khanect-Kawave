@@ -18,7 +18,7 @@ use crate::AppState;
 use crate::auth::extract::ClientIp;
 use crate::auth::session::hash_token;
 use crate::error::AppError;
-use crate::tenancy::{LEGACY_BUSINESS_ID, RegisteredBusinessLease, resolve_registered_business};
+use crate::tenancy::{RegisteredBusinessLease, resolve_registered_business};
 
 /// How long an app is trusted without asking the database again. Removing it
 /// in Settings forgets it at once; this bounds everything else.
@@ -214,17 +214,15 @@ async fn look_up(control: &PgPool, kind: Kind, hash: &str) -> Result<KnownApp, A
                 LEAST(held.ends_at, a.expires_at) AS ends_at,
                 COALESCE(a.last_used_at > clock_timestamp() - interval '5 minutes', false)
                     AS use_noted,
-                (b.business_id IS NULL AND a.business_id = $2)
-                    OR COALESCE(b.status = 'ready' AND b.access_status = 'approved', false)
-                    AS shop_open,
+                {} AS shop_open,
                 b.suspended_at IS NOT NULL AS paused
            FROM ({holder}) held
            JOIN kawave_control.integration_apps a ON a.app_id = held.app_id
            LEFT JOIN kawave_control.businesses b ON b.business_id = a.business_id
-          WHERE a.revoked_at IS NULL"
+          WHERE a.revoked_at IS NULL",
+        super::shop_open_sql!("a.business_id")
     )))
     .bind(hash)
-    .bind(LEGACY_BUSINESS_ID)
     .fetch_optional(control)
     .await?;
     let found = found.ok_or_else(not_let_in)?;

@@ -108,6 +108,22 @@ impl<'a> From<&'a String> for Author<'a> {
     }
 }
 
+/// Let the change log name an outside app for the rest of this transaction.
+pub(crate) async fn name_the_app(
+    conn: &mut sqlx::PgConnection,
+    app_id: &str,
+    name: &str,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "SELECT set_config('kawave.app_id', $1, true), set_config('kawave.app_name', $2, true)",
+    )
+    .bind(app_id)
+    .bind(name)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 impl Author<'_> {
     fn user_id(&self) -> Option<&str> {
         match self {
@@ -120,14 +136,7 @@ impl Author<'_> {
     /// (`capture_audit_actor`, 0138).
     async fn sign_tx(&self, tx: &mut Transaction<'_, Postgres>) -> Result<(), AppError> {
         if let Self::App { app_id, name, .. } = self {
-            sqlx::query(
-                "SELECT set_config('kawave.app_id', $1, true),
-                        set_config('kawave.app_name', $2, true)",
-            )
-            .bind(app_id)
-            .bind(name)
-            .execute(&mut **tx)
-            .await?;
+            name_the_app(tx, app_id, name).await?;
         }
         Ok(())
     }

@@ -124,6 +124,7 @@ async fn run() {
                 ai_state.sweep_ai().await;
             }
         });
+        tokio::spawn(state.clone().send_webhooks());
         // Settings › Communication emails to staff; idle while mail is off.
         let notify_state = state.clone();
         tokio::spawn(async move {

@@ -9,16 +9,38 @@ use std::sync::Arc;
 use crate::auth::console::factor::{named_key_from_value, open_secret, seal_secret};
 use crate::error::AppError;
 
+pub(crate) mod address;
 pub(crate) mod api;
 pub(crate) mod apps;
 pub(crate) mod caller;
 pub(crate) mod credentials;
+pub(crate) mod events;
 pub(crate) mod limits;
 pub(crate) mod records;
+pub(crate) mod sender;
+pub(crate) mod signing;
+pub(crate) mod webhooks;
+
+/// Whether the shop with this id may be served: listed, ready and approved in
+/// the Console, or the original shop, which has no row there. `b` is its
+/// `businesses` row from a LEFT JOIN. Suspension is asked apart.
+macro_rules! shop_open_sql {
+    ($id:literal) => {
+        concat!(
+            "(b.business_id IS NULL AND ",
+            $id,
+            " = 'legacy-public')
+             OR COALESCE(b.status = 'ready' AND b.access_status = 'approved', false)"
+        )
+    };
+}
+pub(crate) use shop_open_sql;
 
 /// Where this Kawave is reached, for the addresses it hands out.
 const PUBLIC_URL_ENV: &str = "KHANECT_PUBLIC_APP_URL";
 const SEAL_KEY_ENV: &str = "KHANECT_INTEGRATIONS_SEAL_KEY";
+/// Tests only: the one receiver on this computer that may be used.
+const TEST_RECEIVER_ENV: &str = "KHANECT_WEBHOOK_TEST_RECEIVER";
 
 /// What an outside app may do. Everything else does not exist for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -90,6 +112,7 @@ pub(crate) struct Integrations {
     seal_key: Option<[u8; 32]>,
     origin: Option<String>,
     warnings: Vec<String>,
+    reach: address::Reach,
     pub(crate) known: caller::KnownApps,
     /// Requests of each app in a minute.
     pub(crate) requests: limits::Window,
@@ -121,10 +144,24 @@ impl Integrations {
                 warnings.push(format!("webhooks are off: {error}"));
                 None
             });
+        let origin = read(PUBLIC_URL_ENV).and_then(|url| crate::email::canonical_origin(&url).ok());
+        let own_host = origin
+            .as_deref()
+            .and_then(|origin| url::Url::parse(origin).ok()?.host_str().map(str::to_string));
+        let test_receiver = read(TEST_RECEIVER_ENV).and_then(|raw| address::test_receiver(&raw));
+        if let Some(receiver) = &test_receiver {
+            warnings.push(format!(
+                "webhooks may also go to the test receiver {receiver}"
+            ));
+        }
         Arc::new(Self {
             seal_key,
-            origin: read(PUBLIC_URL_ENV).and_then(|url| crate::email::canonical_origin(&url).ok()),
+            origin,
             warnings,
+            reach: address::Reach {
+                own_host,
+                test_receiver,
+            },
             known: caller::KnownApps::default(),
             requests: limits::Window::new(limits::REQUESTS_A_MINUTE),
             refusals: limits::Window::new(limits::REFUSALS_A_MINUTE),
@@ -135,7 +172,7 @@ impl Integrations {
         for warning in &self.warnings {
             tracing::warn!("{warning}");
         }
-        if self.seal_key.is_none() && self.warnings.is_empty() {
+        if self.seal_key.is_none() {
             tracing::info!("webhooks are off: {SEAL_KEY_ENV} is not set");
         }
     }
@@ -143,6 +180,11 @@ impl Integrations {
     /// The public origin, or nothing: an address then starts at its path.
     pub(crate) fn origin(&self) -> &str {
         self.origin.as_deref().unwrap_or_default()
+    }
+
+    /// Where webhooks may be sent.
+    pub(crate) fn reach(&self) -> &address::Reach {
+        &self.reach
     }
 
     fn sealing_key(&self) -> Result<&[u8; 32], AppError> {

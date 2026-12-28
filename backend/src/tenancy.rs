@@ -329,8 +329,9 @@ fn tenant_connect_options(
         .options(crate::config::request_pool_session_limits()))
 }
 
-/// Connections the minute sweep may open outside the shop cache: one
-/// one-off connection at a time, for a shop whose pool is not cached.
+/// Connections background work (the minute sweep, events for connected apps)
+/// may open outside the shop cache: one one-off connection at a time, for a
+/// shop whose pool is not cached. `TenantRegistry::sweep_gate` holds it.
 pub const SWEEP_CONNECTIONS: u32 = 1;
 
 /// Where the minute sweep runs one shop's work. A shop already in the cache
@@ -341,7 +342,7 @@ pub const SWEEP_CONNECTIONS: u32 = 1;
 #[derive(Debug)]
 pub enum SweepPool {
     Cached(TenantLease),
-    OneOff(PgPool),
+    OneOff(PgPool, tokio::sync::OwnedSemaphorePermit),
 }
 
 impl SweepPool {
@@ -357,13 +358,20 @@ impl SweepPool {
         if let Some(lease) = registry.lease_if_cached(business_id).await {
             return Ok(Self::Cached(lease));
         }
-        Ok(Self::OneOff(connect_sweep_pool(base, schema)?))
+        // Another background job may hold the one connection; wait for it.
+        let turn = registry
+            .sweep_gate
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| AppError::internal())?;
+        Ok(Self::OneOff(connect_sweep_pool(base, schema)?, turn))
     }
 
     pub fn pool(&self) -> &PgPool {
         match self {
             Self::Cached(lease) => lease.pool(),
-            Self::OneOff(pool) => pool,
+            Self::OneOff(pool, _) => pool,
         }
     }
 
@@ -377,7 +385,10 @@ impl SweepPool {
     pub async fn finish(self) {
         match self {
             Self::Cached(lease) => drop(lease),
-            Self::OneOff(pool) => pool.close().await,
+            Self::OneOff(pool, turn) => {
+                pool.close().await;
+                drop(turn);
+            }
         }
     }
 }
@@ -576,6 +587,7 @@ pub struct TenantRegistry {
     /// Pools removed from the map whose close has not finished yet.
     closing: Arc<std::sync::atomic::AtomicUsize>,
     provision_gate: tokio::sync::Semaphore,
+    sweep_gate: Arc<tokio::sync::Semaphore>,
 }
 
 /// Owned set of evicted pools awaiting close. Every pool removed from the
@@ -651,6 +663,7 @@ impl TenantRegistry {
             leases: std::sync::Mutex::new(HashMap::new()),
             closing: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             provision_gate: tokio::sync::Semaphore::new(PROVISION_CONCURRENCY),
+            sweep_gate: Arc::new(tokio::sync::Semaphore::new(SWEEP_CONNECTIONS as usize)),
         })
     }
 
