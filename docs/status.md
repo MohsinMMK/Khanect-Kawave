@@ -6,12 +6,13 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | release built from `0deb6f4` (28 December 2026), built by GitHub Actions "Verify and package main" on GitHub-hosted runners (run 52246276905). Installed by automatic deploy in `20261228-main-0deb6f4` |
+| Source | release built from `9c4af9c` (28 December 2026), built by GitHub Actions "Verify and package main" on GitHub-hosted runners (run 52310772951). Installed by hand in `20261228-main-9c4af9c`; a later docs-only commit may be installed over it by automatic deploy |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within a few minutes of CI finishing |
 | URL | <https://kawave.khanect.com> |
-| Latest business migration | `0137_agents_job_defaults_notifications` (control plane at `0027_plan_ai_questions`) |
+| Latest business migration | `0138_integration_events` (control plane at `0028_integrations`) |
 | Registration, email, outbound document delivery | Sign-up with email and with Google is open (`KHANECT_REGISTRATION_ENABLED=true`); lifecycle email goes through Resend from `no-reply@khanect.com` (khanect.com verified in Resend, Tokyo region); outbound document delivery is closed. New shops wait for approval: each one emails the approver, and the Console is on |
 | Google sign-in, shop access approver | Google sign-in is on and the Google app is published (In production, basic sign-in scopes only). `KHANECT_CONSOLE_TOTP_KEY` and `KHANECT_ACCESS_APPROVER_EMAIL` are set in `/etc/khanect/kawave.env`, so the Console is on with its own accounts and each new shop emails the approver; the owner's Console account is active with an authenticator; `khanect-shop-access approve BUSINESS_ID` on the VPS stays the backup ([operations](operations.md)) |
+| Connected apps | On: webhooks (`KHANECT_INTEGRATIONS_SEAL_KEY`), Resend's delivered and bounced news at `/api/hooks/mail`, and sign-in addresses for assistants at `/.well-known/oauth-*` ([operations](operations.md#connected-apps)). No shop has connected an app yet |
 | Production data | No real shop data yet; authenticated production workflows not exercised |
 
 Deployment layout, release procedure and rollback: [operations](operations.md).
@@ -227,6 +228,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
+| 2026-12-28 | `9c4af9c` | 0138 (control 0028) | A shop connects other applications in Settings › Integrations: API keys, apps with a client ID and secret (OAuth 2), signed webhooks sent and received, a public API and an address for assistants (MCP). Outside apps read, and add or edit customers only. Also closes the backlog items left by `0deb6f4`. Webhooks, Resend's delivered and bounced news, and assistant sign-in were turned on after the install. Manual release: both shops upgraded with `khanect-migrate-business` after a rehearsal on a restored copy; artifact SHA-256 `c849507d…cab37020`; pre- and post-release backups both restored, differing only by the two migrations and their empty tables. |
 | 2026-12-28 | `0deb6f4` | none | Libraries and Rust are up to date. Return previews and the quotes total are exact in currencies without two decimals. In Sell, items wait while a customer change refreshes prices, and customers are found by phone or email from the first load. A purchase refuses the same item twice as it is added. A hotel check-out waits for a bill being paid, so paid nights are not billed again. A stock count saves what it expects in one step. Installed by automatic deploy. |
 | 2026-12-23 | `a702694` | none | When an agent is switched off or removed while its chat is open, the cursor goes back to the Ask button every time. Installed by automatic deploy. |
 | 2026-12-23 | `251ed01` | none | Every field a scanner fills also offers the camera, on phones, laptops and PCs: items, sales, purchases, devices, warranties and trade-ins. A new reader reads more codes, a busy camera falls through to a free one, and a handheld scan replaces the saved number instead of joining it. The page's content policy now allows WebAssembly for that reader. Installed by automatic deploy. |
