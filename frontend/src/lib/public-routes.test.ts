@@ -20,6 +20,7 @@ describe("isPublicEntry", () => {
       "/console/setup",
       "/console/confirm-email",
       "/confirm-email",
+      "/connect",
     ])
       expect(isPublicEntry(path)).toBe(true)
     for (const path of [

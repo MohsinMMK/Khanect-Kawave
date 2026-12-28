@@ -126,6 +126,12 @@ const SettingsAgentsSection = lazy(() =>
     default: module.SettingsAgentsSection,
   }))
 )
+const SettingsIntegrationsSection = lazy(() =>
+  Promise.all([
+    import("./settings-integrations"),
+    loadMessages("integrations"),
+  ]).then(([module]) => ({ default: module.SettingsIntegrationsSection }))
+)
 const SettingsAiSection = lazy(() =>
   Promise.all([import("./settings-ai"), loadMessages("ai")]).then(
     ([module]) => ({ default: module.SettingsAiSection })
@@ -152,6 +158,7 @@ const PERSONAL_SECTIONS: ReadonlySet<SettingsSection> = new Set([
   "tags",
   "agents",
   "ai",
+  "integrations",
   "activity",
   "trash",
 ])
@@ -169,6 +176,7 @@ const SECTION_WIDTHS: Partial<
   team: "wide",
   roles: "wide",
   activity: "wide",
+  integrations: "wide",
   sidebar: "wide",
 }
 
@@ -463,6 +471,8 @@ export function SettingsPage({
         return <SettingsAgentsSection />
       case "ai":
         return <SettingsAiSection />
+      case "integrations":
+        return <SettingsIntegrationsSection />
       case "activity":
         return <ActivityLogSection />
       case "trash":

@@ -721,9 +721,9 @@ describe("New trade-in sheet", () => {
     )
     expect((router.state.location.search as TradeInsSearch).new).toBeUndefined()
     for (const prefix of ["documents", "devices", "reports"])
-      expect(invalidate).toHaveBeenCalledWith({
-        queryKey: businessQueryKey([prefix]),
-      })
+      expect(invalidate).toHaveBeenCalledWith(
+        expect.objectContaining({ queryKey: businessQueryKey([prefix]) })
+      )
     expect(fixture.getPosts()).toBe(1)
   })
 

@@ -396,6 +396,7 @@ describe("Settings pages", () => {
         "Agents",
         "Warranty",
         "Quick keys",
+        "Integrations",
         "Activity log",
         "Trash",
         "Setup checklist",

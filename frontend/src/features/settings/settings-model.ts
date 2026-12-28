@@ -31,6 +31,7 @@ export type SettingsSection =
   | "tags"
   | "agents"
   | "ai"
+  | "integrations"
   | "activity"
   | "trash"
 
@@ -89,8 +90,9 @@ export function settingsSectionVisible(
       return true
     case "roles":
     case "ai":
-      // Job defaults and who pays for AI are the owner's alone (server:
-      // owner + password).
+    case "integrations":
+      // Job defaults, who pays for AI and what other applications may read
+      // are the owner's alone (server: owner + password).
       return audience.role === "owner"
     case "custom-fields":
     case "tags":

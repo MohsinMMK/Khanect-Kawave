@@ -6,6 +6,7 @@ import { needsFirstPassword } from "@/features/auth/first-password"
 import { waitingForAccess } from "@/features/auth/shop-access"
 import { HomePage } from "@/features/home/home-page"
 import { LandingPage } from "@/features/landing/landing-page"
+import { resumeConnect } from "@/features/integrations/connect-return"
 import { shellOnboardingRedirect } from "@/features/onboarding/onboarding-access"
 import { useAuth } from "@/lib/auth"
 import { loadMessages } from "@/lib/i18n/i18n"
@@ -41,6 +42,7 @@ export const Route = createFileRoute("/")({
     if (waitingForAccess(user)) {
       throw redirect({ to: "/access" })
     }
+    if (user) resumeConnect(preload)
     const page = onlyPage(user?.job)
     if (page) {
       throw redirect({ to: page })

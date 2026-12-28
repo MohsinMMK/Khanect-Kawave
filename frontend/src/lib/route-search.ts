@@ -6,20 +6,17 @@ import { useEffect, useRef } from "react"
 
 import { parseDateOnly } from "@/lib/date-only"
 
-const ALL_DIGITS = /^-?\d+$/
-
 /**
  * One address value as the router's default reads it (JSON), except that a
- * whole number too long to hold exactly, such as an 18-digit serial or a
- * long phone number, stays the text that was typed.
+ * value which would not be written back the same way stays the text it was:
+ * an 18-digit serial, a long phone number, or another application's own
+ * value such as `1234e567`.
  */
 export function parseSearchValue(value: string): unknown {
   const parsed: unknown = JSON.parse(value)
-  return typeof parsed === "number" &&
-    !Number.isSafeInteger(parsed) &&
-    ALL_DIGITS.test(value.trim())
-    ? value.trim()
-    : parsed
+  return typeof parsed === "string" || JSON.stringify(parsed) === value.trim()
+    ? parsed
+    : value
 }
 
 /**

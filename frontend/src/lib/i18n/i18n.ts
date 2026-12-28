@@ -16,6 +16,7 @@ import type { dashboardEn } from "./messages/dashboard-en"
 import { homeAr, homeEn } from "./messages/home"
 import type { homePageEn } from "./messages/home-page-en"
 import { onboardingAr, onboardingEn } from "./messages/onboarding"
+import type { integrationsEn } from "./messages/integrations-en"
 import type { onboardingArtEn } from "./messages/onboarding-art"
 import type { onboardingTourEn } from "./messages/onboarding-tour"
 import { settingsAr, settingsEn } from "./messages/settings"
@@ -59,6 +60,7 @@ type LazyKey =
   | keyof typeof dashboardEn
   | keyof typeof agentsEn
   | keyof typeof aiEn
+  | keyof typeof integrationsEn
   | keyof typeof onboardingTourEn
   | keyof typeof onboardingArtEn
 
@@ -117,6 +119,16 @@ const LAZY_MESSAGES = {
     en: () => import("./messages/ai-en").then((module) => module.aiEn),
     ar: () => import("./messages/ai-ar").then((module) => module.aiAr),
   },
+  integrations: {
+    en: () =>
+      import("./messages/integrations-en").then(
+        (module) => module.integrationsEn
+      ),
+    ar: () =>
+      import("./messages/integrations-ar").then(
+        (module) => module.integrationsAr
+      ),
+  },
   onboarding: {
     en: () =>
       import("./messages/onboarding-tour").then(
@@ -145,6 +157,7 @@ const LAZY_MESSAGES = {
   dashboard: LazyCatalog<typeof dashboardEn>
   agents: LazyCatalog<typeof agentsEn>
   ai: LazyCatalog<typeof aiEn>
+  integrations: LazyCatalog<typeof integrationsEn>
   onboarding: LazyCatalog<typeof onboardingTourEn>
   art: LazyCatalog<typeof onboardingArtEn>
 }

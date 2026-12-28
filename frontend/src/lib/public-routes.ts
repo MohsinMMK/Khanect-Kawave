@@ -15,6 +15,7 @@ const PUBLIC_ENTRY_PATHS: ReadonlySet<string> = new Set([
   "/confirm-email",
   "/choose-shop",
   "/your-shops",
+  "/connect",
 ])
 
 /**

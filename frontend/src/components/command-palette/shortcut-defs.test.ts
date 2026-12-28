@@ -123,6 +123,7 @@ describe("settingDefs", () => {
       "settings-team",
       "settings-capabilities",
       "settings-readiness",
+      "settings-integrations",
       "settings-system",
     ])
     expect(

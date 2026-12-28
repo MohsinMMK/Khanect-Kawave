@@ -11,10 +11,10 @@ import {
 import { parseRouteSearch } from "./route-search-parse"
 
 describe("parseRouteSearch", () => {
-  it("keeps every digit of a long all-digit value and reads other values as JSON", () => {
+  it("keeps text that JSON would change and reads other values as JSON", () => {
     expect(
       parseRouteSearch(
-        "?q=356789012345678901&page=3&small=356789012345678&neg=-90071992547409931&flag=true&name=Galaxy&lead=0123&big=1e21"
+        "?q=356789012345678901&page=3&small=356789012345678&neg=-90071992547409931&flag=true&name=Galaxy&lead=0123&big=1e21&state=1234e567&spaced=%7B%22a%22%3A%201%7D&list=%5B1%5D"
       )
     ).toEqual({
       q: "356789012345678901",
@@ -24,7 +24,10 @@ describe("parseRouteSearch", () => {
       flag: true,
       name: "Galaxy",
       lead: "0123",
-      big: 1e21,
+      big: "1e21",
+      state: "1234e567",
+      spaced: '{"a": 1}',
+      list: [1],
     })
   })
 

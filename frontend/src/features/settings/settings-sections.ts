@@ -1,4 +1,5 @@
 import {
+  ApiIcon,
   AiMagicIcon,
   ArrowDataTransferHorizontalIcon,
   BedDoubleIcon,
@@ -106,6 +107,7 @@ export const SECTION_OPTIONS: SectionOption[] = [
   option("rooms", "rooms", "Customise", BedDoubleIcon),
   option("delivery-apps", "deliveryApps", "Customise", Motorbike01Icon),
   option("data", "data", "Data", ArrowDataTransferHorizontalIcon),
+  option("integrations", "integrations", "Data", ApiIcon),
   option("activity", "activity", "Data", WorkHistoryIcon),
   option("trash", "trash", "Data", Delete02Icon),
   option("readiness", "readiness", "Help", Task01Icon),
@@ -167,6 +169,7 @@ export function useSettingsSections() {
         section.value === "tags" ||
         section.value === "agents" ||
         section.value === "ai" ||
+        section.value === "integrations" ||
         section.value === "activity" ||
         section.value === "trash"
       )

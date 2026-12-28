@@ -1652,9 +1652,13 @@ async fn a_client_id_and_secret_open_what_the_owner_allowed_until_it_ends() {
         )
         .await
         .ok();
+    let shop_name: String = sqlx::query_scalar("SELECT shop_name FROM shop_settings WHERE id = 1")
+        .fetch_one(shop.pool())
+        .await
+        .unwrap();
     assert_eq!(
         question,
-        json!({"name": "Make 2", "scopes": ["sales.read"],
+        json!({"name": "Make 2", "shop": shop_name, "scopes": ["sales.read"],
                "returns_to": "tool.example", "refused": null})
     );
     let asked = json!({"scope": "sales.read", "redirect_uri": RETURN_TO,

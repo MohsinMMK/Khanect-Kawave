@@ -717,8 +717,11 @@ async fn asked(
     let mut tx = pool.begin().await?;
     let business_id = shop_of(&mut tx).await?;
     let app = oauth::asking_app(&mut tx, &business_id, &asked).await?;
+    let shop = sqlx::query_scalar("SELECT shop_name FROM shop_settings WHERE id = 1")
+        .fetch_one(&mut *tx)
+        .await?;
     oauth::checked(&state, app, asked)?
-        .question(&state)
+        .question(&state, shop)
         .map(Json)
 }
 

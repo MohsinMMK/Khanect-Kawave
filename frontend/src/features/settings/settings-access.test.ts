@@ -16,6 +16,7 @@ const ALL: SettingsSection[] = [
   "system",
   "readiness",
   "ai",
+  "integrations",
 ]
 
 function visible(
@@ -31,8 +32,10 @@ function visible(
 describe("settingsSectionVisible", () => {
   it("shows who pays for AI to the owner alone", () => {
     expect(visible("owner")).toContain("ai")
+    expect(visible("owner")).toContain("integrations")
     const every = ["member_manage", "business_configure", "schema_manage"]
     expect(visible("accountant", every)).not.toContain("ai")
+    expect(visible("accountant", every)).not.toContain("integrations")
     expect(visible("cashier", every)).not.toContain("ai")
   })
 

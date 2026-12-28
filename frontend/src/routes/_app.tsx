@@ -4,6 +4,7 @@ import { Outlet, createFileRoute, redirect } from "@tanstack/react-router"
 import { RoutePending } from "@/components/route-pending"
 import { needsFirstPassword } from "@/features/auth/first-password"
 import { waitingForAccess } from "@/features/auth/shop-access"
+import { resumeConnect } from "@/features/integrations/connect-return"
 import { shellOnboardingRedirect } from "@/features/onboarding/onboarding-access"
 import { readCurrentSession } from "@/lib/session-api"
 import { keys } from "@/lib/query-keys"
@@ -34,6 +35,7 @@ export const Route = createFileRoute("/_app")({
     if (waitingForAccess(user)) {
       throw redirect({ to: "/access" })
     }
+    resumeConnect(preload)
     const page = onlyPage(user.job)
     if (page && !onlyPageAllows(page, location.pathname)) {
       throw redirect({ to: page })

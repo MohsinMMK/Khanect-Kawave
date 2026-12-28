@@ -549,6 +549,8 @@ pub(crate) struct Asked {
 #[derive(Debug, Serialize)]
 pub(crate) struct Question {
     pub(crate) name: String,
+    /// The shop it would be let into.
+    pub(crate) shop: String,
     pub(crate) scopes: Vec<String>,
     /// The site the browser goes back to.
     pub(crate) returns_to: String,
@@ -649,12 +651,13 @@ impl Checked {
         Ok(url.into())
     }
 
-    pub(crate) fn question(&self, state: &AppState) -> Result<Question, AppError> {
+    pub(crate) fn question(&self, state: &AppState, shop: String) -> Result<Question, AppError> {
         let host = url::Url::parse(&self.redirect_uri)
             .ok()
             .and_then(|url| url.host_str().map(str::to_string));
         Ok(Question {
             name: self.name.clone(),
+            shop,
             scopes: self.scopes.clone().unwrap_or_default(),
             returns_to: host.unwrap_or_default(),
             refused: self

@@ -165,6 +165,7 @@ export function settingDefs(
     { value: "readiness", label: "Setup checklist" },
     { value: "support", label: "Contact support" },
     { value: "data", label: "Your data" },
+    { value: "integrations", label: "Integrations" },
     { value: "system", label: "About & checks" },
   ]
   return sections

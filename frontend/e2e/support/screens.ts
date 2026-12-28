@@ -38,6 +38,7 @@ export const settingsPages: ReadonlyArray<string> = [
   "readiness",
   "support",
   "data",
+  "integrations",
   "system",
 ]
 

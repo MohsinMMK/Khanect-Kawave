@@ -463,7 +463,11 @@ pub(crate) async fn switch(
     audit(
         conn,
         &By::Owner(user_id),
-        if on { "webhook.on" } else { "webhook.off" },
+        if on {
+            "webhook.turn_on"
+        } else {
+            "webhook.turn_off"
+        },
         endpoint_id,
         json!({ "name": before.name }),
     )
