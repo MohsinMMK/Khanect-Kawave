@@ -1,6 +1,7 @@
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { toast } from "@/lib/toast"
 import { describe, expect, it, vi } from "vite-plus/test"
 import {
   json,
@@ -9,6 +10,7 @@ import {
   sellVariantList,
   findPageScan,
   openEntry,
+  openSaleOptions,
   openedEntry,
   cartPane,
   showCart,
@@ -250,6 +252,53 @@ describe("sell photo cards", () => {
     await waitFor(() => expect(barcode).toHaveFocus())
     expect(barcode).toHaveValue("NOPE")
     expect(screen.getByText(/Barcode not found/)).toBeInTheDocument()
+  })
+
+  it("keeps the customer while a scanned barcode is being looked up", async () => {
+    const shop = stubPhoneShop()
+    let finishLookup: (() => void) | undefined
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/parties"))
+          return json([
+            {
+              id: "trade",
+              display_name: "Trade customer",
+              is_customer: true,
+              is_supplier: false,
+              is_active: true,
+            },
+          ])
+        if (input.endsWith("/api/catalog/barcodes/CASE-BC"))
+          await new Promise<void>((resolve) => {
+            finishLookup = resolve
+          })
+        return shop(input)
+      })
+    )
+    const refused = vi.spyOn(toast, "error")
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await user.type(await findPageScan(), "CASE-BC{Enter}")
+    await waitFor(() => expect(finishLookup).toBeDefined())
+
+    await openSaleOptions(user)
+    const picker = within(
+      screen.getByRole("dialog", { name: "Order and customer" })
+    ).getByRole("combobox")
+    await user.click(picker)
+    await user.click(
+      await screen.findByRole("option", { name: /Trade customer/ })
+    )
+    expect(refused).toHaveBeenCalledWith(
+      "Wait for the cart change to save before changing customer"
+    )
+    expect(
+      screen.queryByRole("button", { name: /Change Trade customer/ })
+    ).toBeNull()
+    finishLookup?.()
+    await waitFor(() => expect(openedEntry()).toBe("item"))
   })
 
   it("opens the cart in the items' place on a phone, with Discard in its bar", async () => {

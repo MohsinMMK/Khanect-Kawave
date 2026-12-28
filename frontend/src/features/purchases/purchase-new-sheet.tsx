@@ -692,17 +692,20 @@ export function NewPurchaseSheet({
         return
       }
     }
-    setAccessories((current) => [
-      ...current,
-      {
-        variant_id: accVariant,
-        quantity: accQty.trim(),
-        unit_cost: parseStaffMoney(accCost)!,
-        ...(accPackId ? { pack_version_id: accPackId } : {}),
-        ...(accLot.trim() ? { supplier_lot_code: accLot.trim() } : {}),
-        ...(accExpiry.trim() ? { expiry_date: accExpiry.trim() } : {}),
-      },
-    ])
+    const line = {
+      variant_id: accVariant,
+      quantity: accQty.trim(),
+      unit_cost: parseStaffMoney(accCost)!,
+      ...(accPackId ? { pack_version_id: accPackId } : {}),
+      ...(accLot.trim() ? { supplier_lot_code: accLot.trim() } : {}),
+      ...(accExpiry.trim() ? { expiry_date: accExpiry.trim() } : {}),
+    }
+    // A second press while the pack was checked adds nothing more.
+    setAccessories((current) =>
+      current.some((added) => added.variant_id === line.variant_id)
+        ? current
+        : [...current, line]
+    )
     setAccQty("1")
     setAccCost("")
   }

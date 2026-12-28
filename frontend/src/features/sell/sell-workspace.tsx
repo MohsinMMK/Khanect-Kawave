@@ -536,6 +536,7 @@ export function SellWorkspace({
     if (
       cartEditPending ||
       deviceAddPending ||
+      barcodeScanPending ||
       accessoryAddPending ||
       serviceAddPending
     ) {
