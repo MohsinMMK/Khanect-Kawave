@@ -671,6 +671,13 @@ export function NewPurchaseSheet({
       )
       return
     }
+    // The server takes each item once per purchase, whatever its unit or lot.
+    if (accessories.some((line) => line.variant_id === accVariant)) {
+      toast.error(
+        `${lineTitle(quantity, accVariant, "This accessory")} is already on this purchase. Remove its line to change it.`
+      )
+      return
+    }
     if (accPackId) {
       try {
         const preview = await validateCatalogConversion({

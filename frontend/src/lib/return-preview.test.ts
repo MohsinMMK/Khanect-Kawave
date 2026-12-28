@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test"
+import { afterEach, describe, expect, it } from "vite-plus/test"
 
 import {
   unrecordedLineIdentity,
@@ -11,6 +11,7 @@ import {
   selectedPurchaseReturnTotal,
   selectedSaleReturnGross,
 } from "./return-preview"
+import { setShopLocation } from "./shop-location"
 
 const line = (
   line_kind: string,
@@ -221,5 +222,83 @@ describe("return preview", () => {
         priorReturn,
       ])
     ).toBe("150.00")
+  })
+})
+
+describe("return preview at the shop currency's minor units", () => {
+  afterEach(() => setShopLocation(null))
+
+  const packed = (amount: string, unit: string): DocumentView => ({
+    ...original,
+    id: "packed",
+    lines: [
+      line("accessory", amount, {
+        variant_id: "v",
+        quantity: "3.0000",
+        unit_price: unit,
+        unit_cost: unit,
+        identity: { ...unrecordedLineIdentity, pack_version_id: "pack-box" },
+      }),
+    ],
+  })
+  const prior = (doc_type: string, amount: string): DocumentView => ({
+    ...original,
+    id: "prior",
+    doc_type,
+    originating_document_id: "packed",
+    lines: [line("accessory", amount, { variant_id: "v", quantity: "1.0000" })],
+  })
+
+  it("keeps three decimals in a Kuwaiti shop", () => {
+    setShopLocation({
+      country_code: "KW",
+      time_zone: "Asia/Kuwait",
+      base_currency: "KWD",
+      money_scale: 3,
+    })
+    const document = packed("10.000", "3.333")
+    expect(selectedPurchaseReturnTotal(document, [], { v: "1" })).toBe("3.333")
+    expect(
+      selectedPurchaseReturnTotal(document, [], { v: "2" }, [
+        prior("purchase_return", "3.333"),
+      ])
+    ).toBe("6.667")
+    expect(
+      selectedSaleReturnGross(document, [], { v: "2" }, [], {}, [
+        prior("sale_return", "3.333"),
+      ])
+    ).toBe("6.667")
+    const discounted = {
+      ...original,
+      lines: [
+        line("service", "3.000", { service_id: "svc" }),
+        line("account", "1.000"),
+      ],
+    }
+    expect(saleReturnNetPreview(discounted, [], "1.000")).toBe("0.667")
+  })
+
+  it("keeps whole amounts in a Japanese shop", () => {
+    setShopLocation({
+      country_code: "JP",
+      time_zone: "Asia/Tokyo",
+      base_currency: "JPY",
+      money_scale: 0,
+    })
+    const document = packed("1000", "333")
+    expect(selectedPurchaseReturnTotal(document, [], { v: "1" })).toBe("333")
+    expect(
+      selectedSaleReturnGross(document, [], { v: "2" }, [], {}, [
+        prior("sale_return", "333"),
+      ])
+    ).toBe("667")
+    const discounted = {
+      ...original,
+      lines: [
+        line("service", "300", { service_id: "svc" }),
+        line("account", "100"),
+      ],
+    }
+    expect(saleReturnNetPreview(discounted, [], "100")).toBe("67")
   })
 })

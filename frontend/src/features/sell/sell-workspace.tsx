@@ -532,7 +532,13 @@ export function SellWorkspace({
 
   /** Resolves to whether the sale now has this customer. */
   async function changeCustomer(nextPartyId: string): Promise<boolean> {
-    if (cartEditPending) {
+    // An item being added is priced for the customer the sale has now.
+    if (
+      cartEditPending ||
+      deviceAddPending ||
+      accessoryAddPending ||
+      serviceAddPending
+    ) {
       toast.error("Wait for the cart change to save before changing customer")
       return false
     }
@@ -1897,7 +1903,13 @@ export function SellWorkspace({
               addonPanels={addonPanels}
               acceptScannedIdentifier={acceptScannedIdentifier}
               shown
-              disabled={held.pending || held.uncertain || resumePending}
+              disabled={
+                held.pending ||
+                held.uncertain ||
+                resumePending ||
+                // Cart prices are changing to the new customer's.
+                pendingPartyId !== null
+              }
               onOpenEntry={openEntry}
               deviceIdentity={features.device_identity}
               taxApplied={settings.data?.tax_applied}

@@ -34,6 +34,7 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
 import type { AuthUser, DocumentListRow, Variant } from "@/lib/types"
 import type { LabelCode } from "@/lib/label-codes"
 import { keys } from "@/lib/query-keys"
+import { toast } from "@/lib/toast"
 import { formatBusinessDate } from "@/lib/shop-time"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { roleCapabilities } from "@/test/permission-fixtures"
@@ -1734,6 +1735,19 @@ describe("PurchasesWorkspace", () => {
       quantity: "2",
     })
     expect(screen.getByText(/× 2 box/)).toBeInTheDocument()
+
+    // The server takes an item once per purchase, so a second line is refused.
+    await user.type(
+      screen.getByRole("textbox", { name: /Unit cost per box/ }),
+      "90.00"
+    )
+    const refused = vi.spyOn(toast, "error").mockImplementation(() => "")
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    expect(refused).toHaveBeenCalledWith(
+      expect.stringMatching(/^Case.* is already on this purchase\./)
+    )
+    refused.mockRestore()
+    expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(1)
   })
 
   it("submits packed supplier return with exact retained command", async () => {

@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import type { DatabaseFigure } from "@/components/database/database-figures"
 import type { DatabaseStatusTabs } from "@/components/database/database-status-tabs"
-import { formatCount, formatMoney } from "@/lib/money"
+import { addMoney, formatCount, formatMoney, zeroMoney } from "@/lib/money"
 import type { SalesWorkStage, SalesWorkTotals } from "@/lib/types"
 
 import type { QuoteQuery } from "./quote-register-source"
@@ -106,7 +106,7 @@ const STAGE_BUCKET: Partial<Record<SalesWorkStage, keyof SalesWorkTotals>> = {
 export function quoteQueryTotals(
   totals: SalesWorkTotals,
   query: QuoteQuery
-): { count: number; total: number } | null {
+): { count: number; total: string } | null {
   if (query.cpFilters.length) return null
   const buckets: readonly (keyof SalesWorkTotals)[] = query.stage
     ? STAGE_BUCKET[query.stage]
@@ -117,9 +117,9 @@ export function quoteQueryTotals(
   return buckets.reduce(
     (sum, bucket) => ({
       count: sum.count + totals[bucket].count,
-      total: sum.total + Number(totals[bucket].total),
+      total: addMoney(sum.total, totals[bucket].total),
     }),
-    { count: 0, total: 0 }
+    { count: 0, total: zeroMoney() }
   )
 }
 

@@ -167,7 +167,15 @@ async fn reference_cost_is_owner_set_and_shown_to_sellers() {
     assert_eq!(status, StatusCode::OK, "{changed}");
     assert_eq!(changed["reference_cost"], "1000.00");
 
-    // The till sees it.
+    // The till sees it, and can find a customer by phone or email.
+    sqlx::query(
+        "INSERT INTO parties (id, display_name, phone, email, is_customer, is_supplier, is_active)
+         VALUES ('till-customer', 'Till Customer', '+974 5555 0100', 'till@example.com',
+                 TRUE, FALSE, TRUE)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let response = get_authed(router.clone(), "/api/pos/sell-bootstrap", &cashier).await;
     assert_eq!(response.status(), StatusCode::OK);
     let sell = json_body(response).await;
@@ -178,6 +186,15 @@ async fn reference_cost_is_owner_set_and_shown_to_sellers() {
         .find(|variant| variant["sku"] == "A55-OWN")
         .expect("costed item on the till");
     assert_eq!(till_item["reference_cost"], "1000.00");
+    let customer = sell["customers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|customer| customer["id"] == "till-customer")
+        .expect("customer on the till");
+    assert_eq!(customer["phone"], "+974 5555 0100");
+    assert_eq!(customer["email"], "till@example.com");
+    assert!(customer["avatar_version"].is_null());
 
     let (status, cleared) = call(
         router.clone(),

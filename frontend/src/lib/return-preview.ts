@@ -1,6 +1,8 @@
 import {
   isMoneyString,
   isQuantityString,
+  minorUnits,
+  moneyFromMinorUnits,
   multiplyMoneyByQuantity,
   quantityPositive,
   sumMoney,
@@ -8,14 +10,6 @@ import {
 import { isItemLineKind } from "@/lib/render-document"
 import type { DocumentView } from "@/lib/types"
 
-function cents(value: string) {
-  return BigInt(value.replace(".", ""))
-}
-function money(value: bigint) {
-  const sign = value < 0n ? "-" : ""
-  const abs = value < 0n ? -value : value
-  return `${sign}${(abs / 100n).toString()}.${(abs % 100n).toString().padStart(2, "0")}`
-}
 function roundRatio(numerator: bigint, denominator: bigint) {
   if (denominator <= 0n) return 0n
   return (numerator * 2n + denominator) / (denominator * 2n)
@@ -42,8 +36,8 @@ export function saleReturnNetPreview(
   prior: DocumentView[],
   returnedGross: string
 ) {
-  const gross = cents(nonAccountTotal(original))
-  const discount = cents(
+  const gross = minorUnits(nonAccountTotal(original))
+  const discount = minorUnits(
     sumMoney(
       original.lines
         .filter((line) => line.line_kind === "account")
@@ -51,7 +45,7 @@ export function saleReturnNetPreview(
     )
   )
   const net = gross - discount
-  const priorGross = cents(
+  const priorGross = minorUnits(
     sumMoney(
       prior
         .filter(
@@ -62,8 +56,8 @@ export function saleReturnNetPreview(
         .map(nonAccountTotal)
     )
   )
-  const now = cents(returnedGross)
-  return money(
+  const now = minorUnits(returnedGross)
+  return moneyFromMinorUnits(
     roundRatio((priorGross + now) * net, gross) -
       roundRatio(priorGross * net, gross)
   )
@@ -126,11 +120,11 @@ export function selectedSaleReturnGross(
           if (priorQuantity == null || !isMoneyString(priorLine.line_amount))
             return null
           alreadyQuantity += priorQuantity
-          alreadyAmount += cents(priorLine.line_amount)
+          alreadyAmount += minorUnits(priorLine.line_amount)
         }
       }
       const remainingQuantity = originalQuantity - alreadyQuantity
-      const remainingAmount = cents(line.line_amount) - alreadyAmount
+      const remainingAmount = minorUnits(line.line_amount) - alreadyAmount
       if (
         remainingQuantity <= 0n ||
         remainingAmount < 0n ||
@@ -138,7 +132,7 @@ export function selectedSaleReturnGross(
       )
         return null
       amounts.push(
-        money(
+        moneyFromMinorUnits(
           returnQuantity === remainingQuantity
             ? remainingAmount
             : roundRatio(remainingAmount * returnQuantity, remainingQuantity)
@@ -177,11 +171,11 @@ export function selectedSaleReturnGross(
           const priorQuantity = quantityUnits(priorLine.quantity)
           if (priorQuantity == null) return null
           alreadyQuantity += priorQuantity
-          alreadyAmount += cents(priorLine.line_amount)
+          alreadyAmount += minorUnits(priorLine.line_amount)
         }
       }
       const remainingQuantity = originalQuantity - alreadyQuantity
-      const remainingAmount = cents(line.line_amount) - alreadyAmount
+      const remainingAmount = minorUnits(line.line_amount) - alreadyAmount
       if (
         remainingQuantity <= 0n ||
         remainingAmount < 0n ||
@@ -189,7 +183,7 @@ export function selectedSaleReturnGross(
       )
         return null
       amounts.push(
-        money(
+        moneyFromMinorUnits(
           returnQuantity === remainingQuantity
             ? remainingAmount
             : roundRatio(remainingAmount * returnQuantity, remainingQuantity)
@@ -255,11 +249,11 @@ export function selectedPurchaseReturnTotal(
           if (priorQuantity == null || !isMoneyString(priorLine.line_amount))
             return null
           alreadyQuantity += priorQuantity
-          alreadyAmount += cents(priorLine.line_amount)
+          alreadyAmount += minorUnits(priorLine.line_amount)
         }
       }
       const remainingQuantity = originalQuantity - alreadyQuantity
-      const remainingAmount = cents(line.line_amount) - alreadyAmount
+      const remainingAmount = minorUnits(line.line_amount) - alreadyAmount
       if (
         remainingQuantity <= 0n ||
         remainingAmount < 0n ||
@@ -267,7 +261,7 @@ export function selectedPurchaseReturnTotal(
       )
         return null
       amounts.push(
-        money(
+        moneyFromMinorUnits(
           returnQuantity === remainingQuantity
             ? remainingAmount
             : roundRatio(remainingAmount * returnQuantity, remainingQuantity)

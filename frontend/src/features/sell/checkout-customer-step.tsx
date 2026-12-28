@@ -105,16 +105,7 @@ export function CheckoutCustomerStep({
         {shown.map((party) => (
           <li key={party.id}>
             <ChoiceRow
-              leading={
-                <PartyAvatar
-                  party={{
-                    id: party.id,
-                    display_name: party.display_name,
-                    avatar_version:
-                      "avatar_version" in party ? party.avatar_version : null,
-                  }}
-                />
-              }
+              leading={<PartyAvatar party={party} />}
               label={party.display_name}
               hint={
                 refreshing && party.id === customerId

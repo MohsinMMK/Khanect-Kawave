@@ -24,6 +24,7 @@ import {
   deferred,
   json,
   openCart,
+  openSaleOptions,
   openMoreDetails,
   pickAccessory,
   registerSellWorkspaceTestHooks,
@@ -734,6 +735,73 @@ describe("sequential sale", () => {
     await waitFor(() =>
       expect(screen.getAllByText("QAR 80.00").length).toBeGreaterThan(0)
     )
+  })
+
+  it("adds nothing at the old customer's prices while the cart's customer changes", async () => {
+    let finishRepricing: ((response: Response) => void) | undefined
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
+        if (input.endsWith("/api/auth/me"))
+          return json({ id: "owner", username: "owner", role: "owner" })
+        if (input.endsWith("/api/services"))
+          return json([{ id: "service", name: "Setup", is_active: true }])
+        if (input.endsWith("/api/parties"))
+          return json([
+            {
+              id: "slow-customer",
+              display_name: "Slow customer",
+              is_customer: true,
+              is_supplier: false,
+              is_active: true,
+            },
+          ])
+        if (input.includes("party_id=slow-customer")) {
+          return new Promise<Response>((resolve) => {
+            finishRepricing = resolve
+          })
+        }
+        if (input.includes("/api/pricing/resolve"))
+          return json({
+            price: "90.00",
+            source_type: "price_group",
+            source_label: "Retail",
+            price_group_id: "retail",
+          })
+        if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
+        return json([])
+      })
+    )
+
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await chooseService(user, "Setup")
+    await user.click(screen.getByRole("button", { name: "Add service" }))
+    await openCart(user, 1)
+    await openSaleOptions(user)
+    const items = () =>
+      screen.getByRole("group", { name: "Add sale items", hidden: true })
+    expect(items()).toBeEnabled()
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Order and customer" })
+      ).getByRole("combobox")
+    )
+    await user.click(
+      await screen.findByRole("option", { name: /Slow customer/ })
+    )
+    await waitFor(() => expect(items()).toBeDisabled())
+    finishRepricing?.(
+      json({
+        price: "80.00",
+        source_type: "price_group",
+        source_label: "Trade",
+        price_group_id: "trade",
+      })
+    )
+    await waitFor(() => expect(items()).toBeEnabled())
   })
 
   it("keeps accessory and service pricing bound to the current selection and protects edits", async () => {

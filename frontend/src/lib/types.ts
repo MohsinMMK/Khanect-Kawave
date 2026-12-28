@@ -2309,6 +2309,9 @@ export type PosBootstrap = {
 export type SellCustomer = {
   id: string
   display_name: string
+  phone: string
+  email: string
+  avatar_version: string | null
   is_customer: boolean
   is_active: boolean
   has_overdue_receivables: boolean

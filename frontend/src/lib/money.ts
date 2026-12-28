@@ -121,6 +121,16 @@ function roundHalfAwayFromZero(
   return sign * quot
 }
 
+/** An amount in the shop's minor units, for ratios that round once at the end. */
+export function minorUnits(value: string): bigint {
+  return scaledMoney(value)
+}
+
+/** The amount that many of the shop's minor units make. */
+export function moneyFromMinorUnits(units: bigint): string {
+  return fromScaled(units, shopMoneyScale())
+}
+
 export function addMoney(left: string, right: string): string {
   return fromScaled(scaledMoney(left) + scaledMoney(right), shopMoneyScale())
 }

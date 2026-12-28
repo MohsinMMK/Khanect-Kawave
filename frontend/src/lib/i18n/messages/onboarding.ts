@@ -27,11 +27,6 @@ export const onboardingEn = {
 
   // Teaching empty registers
   "onboarding.empty.steps": "How to start",
-  "onboarding.empty.catalog.1": "Add a product: its brand, model and price.",
-  "onboarding.empty.catalog.2":
-    "Choose device for IMEI or serial numbers, or accessory for counted items.",
-  "onboarding.empty.catalog.3":
-    "Record a purchase or starting stock so you can sell it.",
   "onboarding.empty.customers.1": "Add a name and a phone number.",
   "onboarding.empty.customers.2": "Or add the customer during a sale.",
   "onboarding.empty.devices.1":
@@ -127,10 +122,6 @@ export const onboardingAr: Record<keyof typeof onboardingEn, string> = {
     "سجّل ما استلمته مع تكلفته. تحتاج الأجهزة هنا إلى رقم IMEI أو الرقم التسلسلي.",
 
   "onboarding.empty.steps": "كيف تبدأ",
-  "onboarding.empty.catalog.1": "أضف منتجًا: علامته وطرازه وسعره.",
-  "onboarding.empty.catalog.2":
-    "اختر جهازًا لأرقام IMEI أو الأرقام التسلسلية، أو ملحقًا للأصناف المعدودة.",
-  "onboarding.empty.catalog.3": "سجّل شراءً أو مخزونًا افتتاحيًا لتتمكن من بيعه.",
   "onboarding.empty.customers.1": "أضف اسمًا ورقم هاتف.",
   "onboarding.empty.customers.2": "أو أضف العميل أثناء البيع.",
   "onboarding.empty.devices.1": "تصل الأجهزة عند تسجيل شراء أو استبدال.",

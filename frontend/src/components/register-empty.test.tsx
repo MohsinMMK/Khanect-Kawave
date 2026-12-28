@@ -56,8 +56,8 @@ describe("RegisterEmpty", () => {
 
   it("teaches a first-use register in numbered steps, never when filtered", () => {
     const steps = [
-      "onboarding.empty.catalog.1",
-      "onboarding.empty.catalog.2",
+      "onboarding.empty.customers.1",
+      "onboarding.empty.customers.2",
     ] as const
     const { rerender } = render(
       <RegisterEmpty
@@ -68,7 +68,7 @@ describe("RegisterEmpty", () => {
     )
     const list = screen.getByRole("list", { name: "How to start" })
     expect(list.querySelectorAll("li")).toHaveLength(2)
-    expect(list).toHaveTextContent("Add a product: its brand, model and price.")
+    expect(list).toHaveTextContent("Add a name and a phone number.")
 
     rerender(
       <RegisterEmpty

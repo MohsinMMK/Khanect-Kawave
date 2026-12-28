@@ -570,16 +570,23 @@ async fn validate_customer_group(pool: &PgPool, id: Option<&str>) -> Result<(), 
 pub struct SellCustomer {
     pub id: String,
     pub display_name: String,
+    /// The till finds a customer by phone or email as well as by name.
+    pub phone: String,
+    pub email: String,
     pub is_customer: bool,
     pub is_active: bool,
     pub has_overdue_receivables: bool,
+    /// Changes whenever the profile picture changes; none without one.
+    pub avatar_version: Option<String>,
 }
 
 pub async fn list_sell_customers(pool: &PgPool) -> Result<Vec<SellCustomer>, AppError> {
     let rows = sqlx::query(
-        "SELECT p.id, p.display_name,
-                (overdue.party_id IS NOT NULL) AS has_overdue_receivables
+        "SELECT p.id, p.display_name, p.phone, p.email,
+                (overdue.party_id IS NOT NULL) AS has_overdue_receivables,
+                left(pa.sha256, 16) AS avatar_version
          FROM parties p
+         LEFT JOIN party_avatars pa ON pa.party_id = p.id
          LEFT JOIN (
             SELECT DISTINCT party_id
             FROM subledger_entries
@@ -597,9 +604,12 @@ pub async fn list_sell_customers(pool: &PgPool) -> Result<Vec<SellCustomer>, App
             Ok(SellCustomer {
                 id: row.try_get("id")?,
                 display_name: row.try_get("display_name")?,
+                phone: row.try_get("phone")?,
+                email: row.try_get("email")?,
                 is_customer: true,
                 is_active: true,
                 has_overdue_receivables: row.try_get("has_overdue_receivables")?,
+                avatar_version: row.try_get("avatar_version")?,
             })
         })
         .collect()

@@ -3,9 +3,6 @@
  * and invoice correction all ask for it, so it loads with the shell.
  */
 export const stepUpEn = {
-  "settings.profile.stepUp.title": "Confirm with Google",
-  "settings.profile.stepUp.description":
-    "When you continue, a small Google window opens to check it’s you.",
   "settings.profile.stepUp.googleRefused":
     "The Google check didn’t go through. Try again.",
   "settings.profile.stepUp.googleCancelled": "The Google check was cancelled.",
@@ -17,9 +14,6 @@ export const stepUpEn = {
 } satisfies Record<string, string>
 
 export const stepUpAr: Record<keyof typeof stepUpEn, string> = {
-  "settings.profile.stepUp.title": "التأكيد عبر Google",
-  "settings.profile.stepUp.description":
-    "عند المتابعة، تفتح نافذة Google صغيرة للتحقق من هويتك.",
   "settings.profile.stepUp.googleRefused":
     "لم ينجح التحقق عبر Google. حاول مرة أخرى.",
   "settings.profile.stepUp.googleCancelled": "تم إلغاء التحقق عبر Google.",

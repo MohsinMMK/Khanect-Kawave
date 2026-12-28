@@ -22,11 +22,11 @@ describe("interface text catalogs", () => {
 
   it("ships the shell's text with the first page in both languages", async () => {
     const { translate } = await freshI18n()
-    expect(translate("en", "settings.profile.stepUp.title")).toBe(
-      "Confirm with Google"
+    expect(translate("en", "settings.profile.stepUp.googleCancelled")).toBe(
+      "The Google check was cancelled."
     )
-    expect(translate("ar", "settings.profile.stepUp.title")).toBe(
-      "التأكيد عبر Google"
+    expect(translate("ar", "settings.profile.stepUp.googleCancelled")).toBe(
+      "تم إلغاء التحقق عبر Google."
     )
   })
 
