@@ -1,8 +1,8 @@
 //! Settings › Integrations (`docs/specs/integrations.md`): the owner lets
 //! outside apps in, changes what they may do and stops them. A secret is in
 //! the one answer that made it and nowhere else.
-use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
+use axum::extract::rejection::{JsonRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -16,6 +16,7 @@ use crate::error::AppError;
 use crate::integrations::apps::{self, AppKind, AppRow, NewApp};
 use crate::integrations::checked_scopes;
 use crate::integrations::events::{Event, checked_events};
+use crate::integrations::oauth::{self, Asked, Question};
 use crate::integrations::webhooks::{
     self, By, Change, DeliveryDetail, DeliveryRow, EndpointRow, HeaderWrite, NewEndpoint,
 };
@@ -27,6 +28,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/integrations/apps/{id}/update", post(update_app))
         .route("/api/integrations/apps/{id}/new-secret", post(new_secret))
         .route("/api/integrations/apps/{id}/remove", post(remove_app))
+        .route("/api/integrations/connect", get(asked).post(answer))
         .route("/api/integrations/webhooks", post(create_webhook))
         .route(
             "/api/integrations/webhooks/{id}/update",
@@ -497,4 +499,57 @@ async fn send_again(
     let sent = webhooks::send_again(&mut tx, &business_id, &id).await?;
     tx.commit().await?;
     Ok(Json(sent))
+}
+
+/// What an app that opened `/connect` asks this shop's owner for.
+async fn asked(
+    State(state): State<AppState>,
+    user: AuthUser,
+    asked: Result<Query<Asked>, QueryRejection>,
+) -> Result<Json<Question>, AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let Query(asked) = asked.map_err(|_| {
+        AppError::validation("This address is not complete. Open it again from the app.")
+    })?;
+    let mut tx = pool.begin().await?;
+    let business_id = shop_of(&mut tx).await?;
+    let app = oauth::asking_app(&mut tx, &business_id, &asked).await?;
+    oauth::checked(&state, app, asked)?
+        .question(&state)
+        .map(Json)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reply {
+    allow: bool,
+    asked: Asked,
+}
+
+#[derive(Serialize)]
+struct Onward {
+    /// Where the browser goes with the answer.
+    address: String,
+}
+
+/// The access and the return address were proven when they were saved, so
+/// allowing the app to use them takes the owner's session only.
+async fn answer(
+    State(state): State<AppState>,
+    user: AuthUser,
+    request: Sent<Reply>,
+) -> Result<Json<Onward>, AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let Reply { allow, asked } = json_body(request)?;
+    let mut tx = pool.begin().await?;
+    let business_id = shop_of(&mut tx).await?;
+    let app = oauth::asking_app(&mut tx, &business_id, &asked).await?;
+    let checked = oauth::checked(&state, app, asked)?;
+    let address = if allow {
+        checked.allowed(&mut tx, &state, &user.id).await?
+    } else {
+        checked.declined(&state)?
+    };
+    tx.commit().await?;
+    Ok(Json(Onward { address }))
 }

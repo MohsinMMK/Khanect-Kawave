@@ -1124,6 +1124,7 @@ pub(crate) fn router_with_document_dependencies(
         .merge(invoice_followup::public_routes())
         .merge(crate::integrations::api::routes())
         .merge(crate::integrations::mcp::routes(&state))
+        .merge(crate::integrations::oauth::routes(&state))
         .layer(axum::Extension(dependencies))
         .layer(middleware::map_response(safe_response_headers))
         // Each request keeps its shop's currency and minor units; sign-in fills them.

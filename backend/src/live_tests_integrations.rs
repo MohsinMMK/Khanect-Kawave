@@ -1447,3 +1447,384 @@ async fn an_assistant_reads_what_its_key_may_in_the_shops_own_currency() {
         .await
         .refused(401, "unauthenticated");
 }
+
+const KAWAVE: &str = "https://kawave.test";
+const RETURN_TO: &str = "https://tool.example/callback?from=kawave";
+/// RFC 7636, appendix B.
+const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+
+struct Client {
+    id: String,
+    secret: String,
+}
+
+impl Shop {
+    async fn client(&self, scopes: &[&str]) -> Client {
+        let made = self
+            .staff(
+                Method::POST,
+                "/api/integrations/apps",
+                json!({"kind": "client", "name": "Make", "scopes": scopes,
+                       "redirect_uris": [RETURN_TO],
+                       "proof": {"current_password": PASSWORD}}),
+            )
+            .await
+            .ok();
+        Client {
+            id: made["app"]["app_id"].as_str().unwrap().into(),
+            secret: made["secret"].as_str().unwrap().into(),
+        }
+    }
+
+    /// A form to the token address, signed in by Basic header.
+    async fn form(&self, path: &str, client: &Client, fields: &[(&str, &str)]) -> Answer {
+        let basic = base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            format!("{}:{}", client.id, client.secret),
+        );
+        let body = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(fields)
+            .finish();
+        let request = Request::post(path)
+            .header("authorization", format!("Basic {basic}"))
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::from(body))
+            .unwrap();
+        let response = send(self.router.clone(), request).await;
+        Answer {
+            status: response.status(),
+            headers: response.headers().clone(),
+            body: json_body(response).await,
+        }
+    }
+
+    async fn token(&self, client: &Client, fields: &[(&str, &str)]) -> Answer {
+        self.form("/api/oauth/token", client, fields).await
+    }
+
+    /// The owner allows the app; the code in the address it returns to.
+    async fn allow(&self, client: &Client, asked: Value) -> String {
+        let onward = self.reply(client, asked, true).await;
+        let url = url::Url::parse(&onward).unwrap();
+        let fields: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert!(onward.starts_with(RETURN_TO), "{onward}");
+        assert_eq!(fields["state"], "s&1", "{onward}");
+        assert_eq!(fields["iss"], KAWAVE);
+        fields["code"].clone()
+    }
+
+    async fn reply(&self, client: &Client, mut asked: Value, allow: bool) -> String {
+        asked["client_id"] = json!(client.id);
+        asked["response_type"] = json!("code");
+        asked["state"] = json!("s&1");
+        self.staff(
+            Method::POST,
+            "/api/integrations/connect",
+            json!({"allow": allow, "asked": asked}),
+        )
+        .await
+        .ok()["address"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+}
+
+#[track_caller]
+fn no(answer: &Answer, status: u16, error: &str) {
+    assert_eq!(
+        (answer.status.as_u16(), answer.body["error"].as_str()),
+        (status, Some(error)),
+        "{}",
+        answer.body
+    );
+}
+
+fn text(body: &Value, field: &str) -> String {
+    body[field].as_str().unwrap().to_string()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn a_client_id_and_secret_open_what_the_owner_allowed_until_it_ends() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, control) = console_state(&db).await;
+    state.integrations = crate::integrations::Integrations::from_lookup(|name| match name {
+        "KHANECT_PUBLIC_APP_URL" => Some(KAWAVE.to_string()),
+        "KHANECT_INTEGRATIONS_DISCOVERY" => Some("on".to_string()),
+        _ => None,
+    });
+    let shop = Shop::open(&state, &control, "Corner Shop", "owner@example.com").await;
+    let other = Shop::open(&state, &control, "Other Shop", "other@example.com").await;
+    let client = shop.client(&["sales.read", "customers.write"]).await;
+
+    // By itself, with what it was given.
+    let grant = ("grant_type", "client_credentials");
+    let given = shop.token(&client, &[grant]).await;
+    assert_eq!(given.headers["cache-control"], "no-store");
+    let given = given.ok();
+    assert_eq!(
+        (&given["token_type"], &given["expires_in"], &given["scope"]),
+        (
+            &json!("Bearer"),
+            &json!(3600),
+            &json!("sales.read customers.write")
+        )
+    );
+    assert_eq!(given.get("refresh_token"), None);
+    let own = text(&given, "access_token");
+    let me = shop.get("/api/v1/me", &own).await.ok();
+    assert_eq!(me["app"]["id"], client.id);
+    shop.get("/api/v1/items", &own)
+        .await
+        .refused(403, "insufficient_access");
+    let narrow = shop
+        .token(
+            &client,
+            &[
+                grant,
+                ("scope", "customers.read stock.read"),
+                ("client_id", &client.id),
+            ],
+        )
+        .await
+        .ok();
+    assert_eq!(narrow["scope"], "customers.read");
+    shop.get("/api/v1/sales", &text(&narrow, "access_token"))
+        .await
+        .refused(403, "insufficient_access");
+    no(
+        &shop.token(&client, &[grant, ("scope", "stock.read")]).await,
+        400,
+        "invalid_scope",
+    );
+    no(
+        &shop.token(&client, &[("grant_type", "password")]).await,
+        400,
+        "unsupported_grant_type",
+    );
+    no(&shop.token(&client, &[]).await, 400, "invalid_request");
+    no(
+        &shop
+            .token(&client, &[grant, ("resource", "https://else.example/")])
+            .await,
+        400,
+        "invalid_target",
+    );
+    // A new name ends nothing.
+    shop.staff(
+        Method::POST,
+        &format!("/api/integrations/apps/{}/update", client.id),
+        json!({"name": "Make 2", "scopes": ["sales.read", "customers.write"],
+               "redirect_uris": [RETURN_TO]}),
+    )
+    .await
+    .ok();
+    shop.get("/api/v1/customers", &text(&narrow, "access_token"))
+        .await
+        .ok();
+    // A key is not a secret, and a secret is only its own app's.
+    let (key_app, key) = shop.key(&["sales.read"]).await;
+    for (id, secret) in [
+        (key_app, key),
+        (client.id.clone(), "kwv_secret_x".to_string()),
+        (
+            other.client(&["sales.read"]).await.id,
+            client.secret.clone(),
+        ),
+    ] {
+        let refused = shop.token(&Client { id, secret }, &[grant]).await;
+        no(&refused, 401, "invalid_client");
+        assert!(refused.headers.contains_key("www-authenticate"));
+    }
+
+    // Through the browser: what the owner sees, then the code.
+    let question = shop
+        .staff(
+            Method::GET,
+            &format!(
+                "/api/integrations/connect?client_id={}&response_type=code&scope=sales.read+stock.read&code_challenge={CHALLENGE}&code_challenge_method=S256",
+                client.id
+            ),
+            Value::Null,
+        )
+        .await
+        .ok();
+    assert_eq!(
+        question,
+        json!({"name": "Make 2", "scopes": ["sales.read"],
+               "returns_to": "tool.example", "refused": null})
+    );
+    let asked = json!({"scope": "sales.read", "redirect_uri": RETURN_TO,
+                       "code_challenge": CHALLENGE, "code_challenge_method": "S256",
+                       "resource": format!("{KAWAVE}/api/mcp")});
+    let exchange = ("grant_type", "authorization_code");
+    let proof = ("code_verifier", VERIFIER);
+    let code = shop.allow(&client, asked.clone()).await;
+    let pair = shop
+        .token(
+            &client,
+            &[
+                exchange,
+                ("code", &code),
+                ("redirect_uri", RETURN_TO),
+                proof,
+            ],
+        )
+        .await
+        .ok();
+    let (access, refresh) = (text(&pair, "access_token"), text(&pair, "refresh_token"));
+    shop.get("/api/v1/sales", &access).await.ok();
+    shop.get("/api/v1/customers", &access)
+        .await
+        .refused(403, "insufficient_access");
+    // The same refresh token works again, so two jobs at once do not end it.
+    for _ in 0..2 {
+        let next = shop
+            .token(
+                &client,
+                &[("grant_type", "refresh_token"), ("refresh_token", &refresh)],
+            )
+            .await
+            .ok();
+        assert_eq!(text(&next, "refresh_token"), refresh);
+        assert_eq!(next["scope"], "sales.read");
+        shop.get("/api/v1/sales", &text(&next, "access_token"))
+            .await
+            .ok();
+    }
+    // A code used twice was copied: everything it gave ends. Tokens are
+    // remembered for seconds, so the refresh token shows it.
+    no(
+        &shop
+            .token(&client, &[exchange, ("code", &code), proof])
+            .await,
+        400,
+        "invalid_grant",
+    );
+    no(
+        &shop
+            .token(
+                &client,
+                &[("grant_type", "refresh_token"), ("refresh_token", &refresh)],
+            )
+            .await,
+        400,
+        "invalid_grant",
+    );
+
+    // A wrong proof, no proof, another return address or another app.
+    let stranger = shop.client(&["sales.read"]).await;
+    let wrong = "x".repeat(43);
+    for (who, fields) in [
+        (&client, vec![("code_verifier", wrong.as_str())]),
+        (&client, vec![]),
+        (
+            &client,
+            vec![proof, ("redirect_uri", "https://tool.example/")],
+        ),
+        (&stranger, vec![proof]),
+    ] {
+        let code = shop.allow(&client, asked.clone()).await;
+        let mut sent = vec![exchange, ("code", code.as_str())];
+        sent.extend(fields);
+        no(&shop.token(who, &sent).await, 400, "invalid_grant");
+    }
+
+    // Saying no, and asking wrongly, go back to the app; a return address
+    // that was never saved, or another shop's app, goes nowhere.
+    let declined = shop.reply(&client, asked.clone(), false).await;
+    assert!(
+        declined.contains("&error=access_denied&state=s%261"),
+        "{declined}"
+    );
+    let mut plain = asked.clone();
+    plain["code_challenge_method"] = json!("plain");
+    let refused = shop.reply(&client, plain, true).await;
+    assert!(refused.contains("&error=invalid_request&"), "{refused}");
+    let connect = "/api/integrations/connect";
+    shop.staff(
+        Method::POST,
+        connect,
+        json!({"allow": true, "asked": {"client_id": client.id, "response_type": "code",
+                                        "redirect_uri": "https://evil.example/"}}),
+    )
+    .await
+    .refused(422, "integration_return_address");
+    other
+        .staff(
+            Method::POST,
+            connect,
+            json!({"allow": true, "asked": {"client_id": client.id, "response_type": "code"}}),
+        )
+        .await
+        .refused(404, "not_found");
+
+    // The app may end its own connection.
+    let code = shop.allow(&client, asked).await;
+    let pair = shop
+        .token(&client, &[exchange, ("code", &code), proof])
+        .await
+        .ok();
+    let access = text(&pair, "access_token");
+    shop.get("/api/v1/sales", &access).await.ok();
+    let refresh = text(&pair, "refresh_token");
+    let ended = shop
+        .form("/api/oauth/revoke", &client, &[("token", &refresh)])
+        .await;
+    assert_eq!(ended.status, StatusCode::OK);
+    shop.get("/api/v1/sales", &access)
+        .await
+        .refused(401, "unauthenticated");
+
+    // Less access, a new secret and removal each end what was given.
+    shop.get("/api/v1/sales", &own).await.ok();
+    shop.staff(
+        Method::POST,
+        &format!("/api/integrations/apps/{}/update", client.id),
+        json!({"name": "Make", "scopes": ["customers.read"], "redirect_uris": [RETURN_TO]}),
+    )
+    .await
+    .ok();
+    shop.get("/api/v1/sales", &own)
+        .await
+        .refused(401, "unauthenticated");
+    let own = text(&shop.token(&client, &[grant]).await.ok(), "access_token");
+    shop.get("/api/v1/customers", &own).await.ok();
+    shop.staff(
+        Method::POST,
+        &format!("/api/integrations/apps/{}/remove", client.id),
+        json!({}),
+    )
+    .await
+    .ok();
+    shop.get("/api/v1/customers", &own)
+        .await
+        .refused(401, "unauthenticated");
+    no(&shop.token(&client, &[grant]).await, 401, "invalid_client");
+
+    // A tool without a token is shown where to sign in.
+    let hint = shop
+        .app(Method::POST, "/api/mcp", "", Some(json!({})))
+        .await;
+    assert_eq!(
+        hint.headers["www-authenticate"],
+        "Bearer resource_metadata=\"https://kawave.test/.well-known/oauth-protected-resource/api/mcp\""
+    );
+    let resource = shop
+        .get("/.well-known/oauth-protected-resource/api/mcp", "")
+        .await
+        .ok();
+    assert_eq!(resource["resource"], "https://kawave.test/api/mcp");
+    let server = shop
+        .get("/.well-known/oauth-authorization-server", "")
+        .await
+        .ok();
+    assert_eq!(server["issuer"], KAWAVE);
+    assert_eq!(
+        server["authorization_endpoint"],
+        "https://kawave.test/connect"
+    );
+}

@@ -6,6 +6,7 @@ use serde::Serialize;
 use serde_json::json;
 use sqlx::PgConnection;
 
+use super::Scope;
 use super::credentials::{Fresh, Kind, new_app_id};
 use crate::error::AppError;
 
@@ -246,7 +247,13 @@ pub(crate) fn checked_redirects(
 
 /// Whether a change lets the app do or go anywhere it could not before.
 pub(crate) fn gives_more(before: &AppRow, scopes: &[String], redirect_uris: &[String]) -> bool {
-    scopes.iter().any(|scope| !before.scopes.contains(scope))
+    let had = |scope: &String| {
+        Scope::parse(scope).is_some_and(|needed| {
+            let mut held = before.scopes.iter().filter_map(|held| Scope::parse(held));
+            held.any(|held| held.opens(needed))
+        })
+    };
+    !scopes.iter().all(had)
         || redirect_uris
             .iter()
             .any(|address| !before.redirect_uris.contains(address))
@@ -295,13 +302,21 @@ pub(crate) async fn update(
     .execute(&mut *conn)
     .await?;
     // What a token may do never outlives the app's own access.
+    let opened: Vec<&str> = Scope::ALL
+        .into_iter()
+        .filter(|needed| {
+            let mut held = scopes.iter().filter_map(|scope| Scope::parse(scope));
+            held.any(|held| held.opens(*needed))
+        })
+        .map(Scope::as_str)
+        .collect();
     sqlx::query(
         "UPDATE kawave_control.integration_tokens
             SET revoked_at = clock_timestamp()
           WHERE app_id = $1 AND revoked_at IS NULL AND NOT scopes <@ $2",
     )
     .bind(app_id)
-    .bind(scopes)
+    .bind(&opened)
     .execute(&mut *conn)
     .await?;
     crate::ai::settings::audit(

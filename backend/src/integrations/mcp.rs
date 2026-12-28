@@ -8,8 +8,9 @@ use std::sync::{Arc, LazyLock};
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::request::Parts;
+use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use rmcp::model::{
     CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorData,
     Implementation, JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities,
@@ -27,7 +28,7 @@ use serde_json::Value;
 
 use super::Scope;
 use super::api::{self, ListQuery, Me, SalesTotals};
-use super::caller::{ApiCaller, KnownApp, Refused, lacks, network_address, recognise};
+use super::caller::{ApiCaller, KnownApp, lacks, network_address, recognise};
 use super::records::{
     self, Customer, Document, Item, LowItem, Page, Payment, Quote, Span, Supplier,
 };
@@ -87,16 +88,27 @@ fn own_origin(origin: &str) -> Option<String> {
 }
 
 /// Every message needs a key that works, before the protocol reads it.
-async fn let_in(
-    State(state): State<AppState>,
-    request: Request,
-    next: Next,
-) -> Result<Response, Refused> {
+async fn let_in(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let (mut parts, body) = request.into_parts();
     let from = network_address(&mut parts, &state).await;
-    let app = recognise(&state, &parts.headers, &from).await?;
-    parts.extensions.insert(app);
-    Ok(next.run(Request::from_parts(parts, body)).await)
+    match recognise(&state, &parts.headers, &from).await {
+        Ok(app) => {
+            parts.extensions.insert(app);
+            next.run(Request::from_parts(parts, body)).await
+        }
+        Err(refused) => {
+            let mut response = refused.into_response();
+            if response.status() == StatusCode::UNAUTHORIZED
+                && state.integrations.discovery()
+                && let Ok(told) = super::oauth::challenge(state.integrations.origin()).parse()
+            {
+                response
+                    .headers_mut()
+                    .insert(header::WWW_AUTHENTICATE, told);
+            }
+            response
+        }
+    }
 }
 
 // ---- what the tools take and give ----

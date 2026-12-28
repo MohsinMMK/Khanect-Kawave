@@ -17,6 +17,7 @@ pub(crate) mod credentials;
 pub(crate) mod events;
 pub(crate) mod limits;
 pub(crate) mod mcp;
+pub(crate) mod oauth;
 pub(crate) mod records;
 pub(crate) mod sender;
 pub(crate) mod signing;
@@ -40,6 +41,9 @@ pub(crate) use shop_open_sql;
 /// Where this Kawave is reached, for the addresses it hands out.
 const PUBLIC_URL_ENV: &str = "KHANECT_PUBLIC_APP_URL";
 const SEAL_KEY_ENV: &str = "KHANECT_INTEGRATIONS_SEAL_KEY";
+/// `on` once the web server sends the two `/.well-known/oauth-*` addresses
+/// here. Before that a tool looking there would read the app's own page.
+const DISCOVERY_ENV: &str = "KHANECT_INTEGRATIONS_DISCOVERY";
 /// Tests only: the one receiver on this computer that may be used.
 const TEST_RECEIVER_ENV: &str = "KHANECT_WEBHOOK_TEST_RECEIVER";
 
@@ -112,6 +116,7 @@ pub(crate) fn checked_scopes(chosen: &[String]) -> Result<Vec<String>, AppError>
 pub(crate) struct Integrations {
     seal_key: Option<[u8; 32]>,
     origin: Option<String>,
+    discovery: bool,
     warnings: Vec<String>,
     reach: address::Reach,
     pub(crate) known: caller::KnownApps,
@@ -157,6 +162,7 @@ impl Integrations {
         }
         Arc::new(Self {
             seal_key,
+            discovery: origin.is_some() && read(DISCOVERY_ENV).as_deref() == Some("on"),
             origin,
             warnings,
             reach: address::Reach {
@@ -181,6 +187,11 @@ impl Integrations {
     /// The public origin, or nothing: an address then starts at its path.
     pub(crate) fn origin(&self) -> &str {
         self.origin.as_deref().unwrap_or_default()
+    }
+
+    /// Whether a tool can find the sign-in by itself.
+    pub(crate) fn discovery(&self) -> bool {
+        self.discovery
     }
 
     /// Where webhooks may be sent.
