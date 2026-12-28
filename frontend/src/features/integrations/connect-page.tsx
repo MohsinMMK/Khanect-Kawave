@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { errorMessage } from "@/features/settings/settings-model"
 import { useAuth } from "@/lib/auth"
+import { ApiRequestError } from "@/lib/http"
 import { useT } from "@/lib/i18n/i18n"
 import { useBusinessAction } from "@/lib/use-business-action"
 
@@ -25,7 +26,7 @@ const leaveFor = (address: string) => window.location.assign(address)
 /** The owner reads what an app asks for, and allows it or goes back. */
 export function ConnectPage({ asked }: { asked: ConnectRequest }) {
   const t = useT()
-  const { user } = useAuth()
+  const { user, refreshSession } = useAuth()
   const navigate = useNavigate()
   const isOwner = user?.role === "owner"
   const complete = Boolean(asked.client_id)
@@ -62,6 +63,9 @@ export function ConnectPage({ asked }: { asked: ConnectRequest }) {
       // Stays busy: the browser is on its way to the app.
       leaveFor(address)
     } catch (error) {
+      // A read tells the shell when the session ended; an answer has to ask.
+      if (error instanceof ApiRequestError && error.status === 401)
+        void refreshSession().catch(() => undefined)
       setFailure(error)
       setAnswer(null)
       lock.current = false
