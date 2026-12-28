@@ -1212,12 +1212,16 @@ async fn a_long_queue_holds_up_nobody_else() {
     let (slow, _) = shop.webhook(&origin, &events, json!([])).await;
     let (stuck, _) = shop.webhook(&origin, &events, json!([])).await;
     let (quick, _) = shop.webhook(&origin, &events, json!([])).await;
+    shop.run("UPDATE kawave_control.webhook_endpoints SET failing_since = now()")
+        .await;
+    let (well, _) = shop.webhook(&origin, &events, json!([])).await;
     let (far, _) = other.webhook(&origin, &events, json!([])).await;
     // How many wait for each address, and since when.
     for (of, address, many, minutes) in [
         (&shop, &slow, 50, 60),
         (&shop, &stuck, 50, 50),
         (&shop, &quick, 1, 2),
+        (&shop, &well, 1, 1),
         (&other, &far, 1, 1),
     ] {
         sqlx::query(
@@ -1252,9 +1256,12 @@ async fn a_long_queue_holds_up_nobody_else() {
     };
     let sender = crate::integrations::sender::Sender::new(&state.integrations).unwrap();
 
-    // One place is free at a time: the shops take turns, then the addresses.
+    // One place is free at a time: the shops take turns, then the addresses,
+    // the one that answers before those that have been failing.
     let mut held = Vec::new();
-    for _ in 0..5 {
+    held.extend(sender.claim(&state, 2).await.unwrap());
+    assert_eq!(in_state(&well, "sending").await, 1);
+    for _ in 0..3 {
         held.extend(sender.claim(&state, 1).await.unwrap());
     }
     assert_eq!(held.len(), 5);
@@ -1357,6 +1364,25 @@ async fn an_app_subscribes_only_to_what_it_may_read() {
     .await
     .ok();
     assert_eq!(work(&state).await, 0);
+    // Nor does one that comes back to the queue, by itself or by hand.
+    shop.run(
+        "UPDATE kawave_control.webhook_deliveries
+            SET status = 'waiting', next_try_at = clock_timestamp()",
+    )
+    .await;
+    assert_eq!(work(&state).await, 0);
+    let closed: String =
+        sqlx::query_scalar("SELECT delivery_id FROM kawave_control.webhook_deliveries LIMIT 1")
+            .fetch_one(&control)
+            .await
+            .unwrap();
+    shop.staff(
+        Method::POST,
+        &format!("/api/integrations/deliveries/{closed}/send-again"),
+        json!({}),
+    )
+    .await
+    .refused(409, "conflict");
     shop.app(Method::DELETE, &one, &key, None).await.ok();
     assert_eq!(shop.get(path, &key).await.ok()["data"], json!([]));
 

@@ -179,6 +179,8 @@ export const integrationsEn = {
     "The address is not on the public internet",
   "settings.integrations.problem.secret":
     "Its signing secret could not be read. Make a new one.",
+  "settings.integrations.problem.no_access": "The app may no longer read this",
+  "settings.integrations.problem.turned_off": "The webhook was off",
   "settings.integrations.problem.other": "It did not get through",
 
   // Events

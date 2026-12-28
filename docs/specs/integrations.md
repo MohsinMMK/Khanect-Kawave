@@ -92,14 +92,14 @@ Default is none. A route or event names the one access it needs; one without a n
 | `payment.received`, `payment.cancelled` | `payments.read` | A receipt or deposit is saved or cancelled |
 | `purchase.created`, `purchase.cancelled` | `purchases.read` | A bill is saved or cancelled |
 | `customer.created`, `customer.updated` | `customers.read` | A customer is added, edited, archived or restored. Imports send none |
-| `item.created`, `item.updated` | `stock.read` | An item is added or edited. A change to its product (name, brand, category, sold out, archived) sends one for each of its items. Imports send none |
+| `item.created`, `item.updated` | `stock.read` | An item is added or edited. A change to its product (name, brand, category, sold out, archived) sends one for each of its items. Renaming the brand or category itself, and imports, send none |
 
 - Taken from the change log by a database trigger in the same transaction, so a saved record is never missed; it holds ids only, can never stop the save, and does nothing for a shop without a matching address.
 - The body is written once, from the record as it is seconds after the save, and never changes between tries. Each try is signed afresh.
 - At least once, in no fixed order: receivers use `webhook-id` to skip repeats.
 - 2xx is success. Redirects are not followed. Tries: at once, then after 5 seconds, 5 and 30 minutes, 2, 5, 10, 14, 20 and 24 hours, with a little spread. `Retry-After` is honoured up to 24 hours. `410` stops the address at once; 5 days of only failures stop it and email the owner.
-- An address that is off or stopped gets nothing: what was waiting is dropped, one that was on its way is not tried again, and what happens meanwhile is not sent later. An app that loses its access to a kind of record also loses what still waited for its addresses; while an app is expired its deliveries wait.
-- At most 12 are sent at once, 4 for a shop and 2 to an address, and shops and their addresses take turns, so a slow receiver or a long queue holds up nobody else.
+- An address that is off or stopped gets nothing: what was waiting is dropped, one that was on its way is not tried again, and what happens meanwhile is not sent later. An app that loses its access to a kind of record also loses what still waited for its addresses, and so does one that expires; neither can be sent again by hand.
+- At most 12 are sent at once, 4 for a shop and 2 to an address, and shops and their addresses take turns, those that answer before those that have been failing, so a slow receiver or a long queue holds up nobody else.
 - The page lists each delivery with its result and offers Send again and Send test. Deliveries and bodies are kept 30 days.
 - Address rules, checked when saved and at every connection: `https`, port 443, no user name in the address, a public address after look-up (the address checked is the one connected to), never Kawave itself. Answers are read to 4 KB and time out after 15 seconds. `KHANECT_WEBHOOK_TEST_RECEIVER` allows one loopback address in development.
 

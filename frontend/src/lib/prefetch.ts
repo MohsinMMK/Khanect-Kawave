@@ -18,7 +18,7 @@ import {
   fetchVariants,
   fetchWarrantyPolicies,
 } from "@/lib/api"
-import { keys, postingsSoFar } from "@/lib/query-keys"
+import { keys, sellChangesSoFar } from "@/lib/query-keys"
 import { STALE } from "@/lib/query-policy"
 import { isShopSettings, settingsQueryOptions } from "@/lib/settings-query"
 import type { PosBootstrap } from "@/lib/types"
@@ -127,7 +127,7 @@ async function warmSell(queryClient: QueryClient) {
     keys.sellCash,
   ]
   if (lists.every((key) => isFresh(queryClient, key))) return quickKeys
-  const before = postingsSoFar()
+  const before = sellChangesSoFar()
   try {
     const boot = await fetchSellBootstrap()
     queryClient.setQueryData(keys.sellCustomers, boot.customers)
@@ -135,8 +135,8 @@ async function warmSell(queryClient: QueryClient) {
     queryClient.setQueryData(keys.sellServices, boot.services)
     queryClient.setQueryData(keys.openPeriods, boot.open_periods)
     queryClient.setQueryData(keys.sellCash, boot.cash_sessions)
-    // Something was posted meanwhile: this answer may not have it yet.
-    if (postingsSoFar() !== before)
+    // Something changed meanwhile: this answer may not have it yet.
+    if (sellChangesSoFar() !== before)
       for (const queryKey of [
         keys.sellCustomers,
         keys.sellVariants,

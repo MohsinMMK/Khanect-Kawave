@@ -26,7 +26,7 @@ const leaveFor = (address: string) => window.location.assign(address)
 /** The owner reads what an app asks for, and allows it or goes back. */
 export function ConnectPage({ asked }: { asked: ConnectRequest }) {
   const t = useT()
-  const { user, refreshSession } = useAuth()
+  const { user, isLoading, isError, refreshSession } = useAuth()
   const navigate = useNavigate()
   const isOwner = user?.role === "owner"
   const complete = Boolean(asked.client_id)
@@ -46,7 +46,9 @@ export function ConnectPage({ asked }: { asked: ConnectRequest }) {
   }, [refused])
 
   // The session ended while this was open: sign in and come back to it.
-  const signedOut = user === null
+  // Nobody is known for a moment while the session is being read again.
+  const checking = user === null && isLoading && !isError
+  const signedOut = user === null && !checking
   useEffect(() => {
     if (!signedOut) return
     rememberConnect(asked)
@@ -72,7 +74,7 @@ export function ConnectPage({ asked }: { asked: ConnectRequest }) {
     }
   }
 
-  if (!signedOut && (!complete || !isOwner || question.isError))
+  if (user && (!complete || !isOwner || question.isError))
     return (
       <AccountPage title={t("connect.title")}>
         <AccountStep
@@ -100,7 +102,7 @@ export function ConnectPage({ asked }: { asked: ConnectRequest }) {
       </AccountPage>
     )
 
-  if (signedOut || !question.data || refused)
+  if (!user || !question.data || refused)
     return (
       <AccountPage title={t("connect.title")}>
         <div className="flex flex-1 items-center justify-center py-6">

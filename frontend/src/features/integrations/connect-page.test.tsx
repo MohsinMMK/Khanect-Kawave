@@ -47,7 +47,12 @@ it("goes to sign in, keeping the request, when the session ended meanwhile", asy
       role: "owner",
       username: "owner",
     })
-    session.value = { user, refreshSession: async () => setUser(null) }
+    session.value = {
+      user,
+      isLoading: false,
+      isError: false,
+      refreshSession: async () => setUser(null),
+    }
     return <ConnectPage asked={asked} />
   }
   const root = createRootRoute()

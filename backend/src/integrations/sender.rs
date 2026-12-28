@@ -13,7 +13,7 @@ use tokio::task::JoinSet;
 
 use super::address::{self, NotPublic};
 use super::events::{self, Event, Waiting};
-use super::{Integrations, Scope, shop_open_sql, signing, webhooks};
+use super::{Integrations, may_have_sql, shop_open_sql, signing, webhooks};
 use crate::error::AppError;
 use crate::tenancy::SweepPool;
 use crate::{AppState, DatabaseState};
@@ -230,15 +230,7 @@ async fn queue(
     waiting: &Waiting,
     body: &str,
 ) -> Result<(), AppError> {
-    let needed = Event::parse(&waiting.event_type)
-        .ok_or_else(AppError::internal)?
-        .needs();
-    let opening: Vec<&str> = Scope::ALL
-        .into_iter()
-        .filter(|scope| scope.opens(needed))
-        .map(Scope::as_str)
-        .collect();
-    sqlx::query(
+    sqlx::query(concat!(
         "WITH written AS (
              UPDATE kawave_control.integration_events SET body = $3, state = 'ready'
               WHERE event_id = $1 AND state = 'new' RETURNING event_id, event_type)
@@ -248,15 +240,13 @@ async fn queue(
            FROM written w
            JOIN kawave_control.webhook_endpoints e
              ON e.business_id = $2 AND e.status = 'on' AND w.event_type = ANY (e.events)
-           LEFT JOIN kawave_control.integration_apps a ON a.app_id = e.app_id
-          WHERE e.app_id IS NULL
-             OR (a.revoked_at IS NULL AND a.scopes && $4
-                 AND (a.expires_at IS NULL OR a.expires_at > clock_timestamp()))",
-    )
+          WHERE ",
+        may_have_sql!("w.event_type", "$4")
+    ))
     .bind(&waiting.event_id)
     .bind(business_id)
     .bind(body)
-    .bind(opening)
+    .bind(Event::opening())
     .execute(control)
     .await?;
     Ok(())
@@ -314,7 +304,8 @@ impl Sender {
         })
     }
 
-    /// Take up to `free` deliveries that are due, the shops in turn.
+    /// Take up to `free` deliveries that are due, the shops in turn. An app's
+    /// address gets only what the app may read now, whatever queued it.
     pub(crate) async fn claim(
         &self,
         state: &AppState,
@@ -327,15 +318,16 @@ impl Sender {
         Ok(sqlx::query_as(concat!(
             "WITH open AS (
                  SELECT d.delivery_id, d.endpoint_id, d.business_id, d.next_try_at,
+                        e.failing_since IS NOT NULL AS failing,
                         d.status = 'sending' AND d.leased_until > clock_timestamp() AS busy
                    FROM kawave_control.webhook_deliveries d
                    JOIN kawave_control.webhook_endpoints e
                      ON e.endpoint_id = d.endpoint_id AND e.status = 'on'
-                   LEFT JOIN kawave_control.integration_apps a ON a.app_id = e.app_id
+                   JOIN kawave_control.integration_events v ON v.event_id = d.event_id
                    LEFT JOIN kawave_control.businesses b ON b.business_id = d.business_id
-                  WHERE (e.app_id IS NULL OR (a.revoked_at IS NULL
-                         AND (a.expires_at IS NULL OR a.expires_at > clock_timestamp())))
-                    AND d.status IN ('waiting', 'sending') AND d.next_try_at <= clock_timestamp()
+                  WHERE ",
+            may_have_sql!("v.event_type", "$6"),
+            " AND d.status IN ('waiting', 'sending') AND d.next_try_at <= clock_timestamp()
                     AND (",
             shop_open_sql!("d.business_id"),
             ") AND b.suspended_at IS NULL),
@@ -343,19 +335,23 @@ impl Sender {
                  SELECT *, row_number() OVER (PARTITION BY endpoint_id
                                               ORDER BY busy DESC, next_try_at, delivery_id) AS here
                    FROM open),
-             -- Each address of a shop in turn, and below each shop in turn, so
-             -- a long queue for one leaves room for the others.
+             -- Each address of a shop in turn, and below each shop in turn,
+             -- those that answer first, so a long queue or a dead receiver
+             -- leaves room for the others.
              turns AS (
                  SELECT *, row_number() OVER (PARTITION BY business_id
-                                              ORDER BY busy DESC, here, next_try_at, delivery_id)
-                               AS in_shop
+                                              ORDER BY busy DESC, here, failing,
+                                                       next_try_at, delivery_id) AS in_shop
                    FROM placed WHERE here <= $1),
              due AS (
                  SELECT d.delivery_id
                    FROM turns p
                    JOIN kawave_control.webhook_deliveries d ON d.delivery_id = p.delivery_id
                   WHERE NOT p.busy AND p.in_shop <= $2
-                  ORDER BY p.in_shop, p.next_try_at LIMIT $3
+                    -- Asked again of the locked row: it may have ended since.
+                    AND (d.status = 'waiting'
+                         OR (d.status = 'sending' AND d.leased_until <= clock_timestamp()))
+                  ORDER BY p.in_shop, p.failing, p.next_try_at LIMIT $3
                   FOR UPDATE OF d SKIP LOCKED)
              UPDATE kawave_control.webhook_deliveries d
                 SET status = 'sending', leased_by = $4, claim_version = d.claim_version + 1,
@@ -374,6 +370,7 @@ impl Sender {
         .bind(i64::try_from(free).unwrap_or(1))
         .bind(&self.name)
         .bind(f64::from(LEASE_SECONDS))
+        .bind(Event::opening())
         .fetch_all(control)
         .await?)
     }
@@ -712,7 +709,7 @@ async fn tidy(state: &AppState) -> Result<(), AppError> {
         .execute(control)
         .await?;
     }
-    Ok(())
+    webhooks::end_unreadable(&mut *control.acquire().await?, None).await
 }
 
 #[cfg(test)]

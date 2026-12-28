@@ -305,6 +305,8 @@ const PROBLEMS = [
   "certificate",
   "not_public",
   "secret",
+  "no_access",
+  "turned_off",
 ]
 
 const reasonLabel =

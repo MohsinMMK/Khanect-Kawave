@@ -40,6 +40,26 @@ macro_rules! shop_open_sql {
 }
 pub(crate) use shop_open_sql;
 
+/// Whether the address `e` may be sent an event of this type: the shop's own
+/// always, an app's while the app is live and may read that record. `$opening`
+/// is bound to `Event::opening()`.
+macro_rules! may_have_sql {
+    ($event:literal, $opening:literal) => {
+        concat!(
+            "(e.app_id IS NULL OR EXISTS (
+                 SELECT 1 FROM kawave_control.integration_apps a, unnest(a.scopes) held
+                  WHERE a.app_id = e.app_id AND a.revoked_at IS NULL
+                    AND (a.expires_at IS NULL OR a.expires_at > clock_timestamp())
+                    AND ",
+            $event,
+            " || ' ' || held = ANY (",
+            $opening,
+            ")))"
+        )
+    };
+}
+pub(crate) use may_have_sql;
+
 /// Where this Kawave is reached, for the addresses it hands out.
 const PUBLIC_URL_ENV: &str = "KHANECT_PUBLIC_APP_URL";
 const SEAL_KEY_ENV: &str = "KHANECT_INTEGRATIONS_SEAL_KEY";

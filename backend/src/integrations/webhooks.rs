@@ -8,7 +8,7 @@ use sqlx::PgConnection;
 
 use super::apps::checked_name;
 use super::events::{self, Event};
-use super::{Integrations, signing};
+use super::{Integrations, may_have_sql, signing};
 use crate::error::AppError;
 
 const MOST_ENDPOINTS: i64 = 30;
@@ -493,6 +493,27 @@ pub(crate) async fn drop_waiting(
     Ok(())
 }
 
+/// End what waits for an app's address and the app may no longer read: at
+/// once when its access changes, and from time to time for one that expired.
+pub(crate) async fn end_unreadable(
+    conn: &mut PgConnection,
+    app_id: Option<&str>,
+) -> Result<(), AppError> {
+    sqlx::query(concat!(
+        "UPDATE kawave_control.webhook_deliveries d
+            SET status = 'failed', problem = 'no_access'
+           FROM kawave_control.webhook_endpoints e, kawave_control.integration_events v
+          WHERE d.status = 'waiting' AND e.endpoint_id = d.endpoint_id
+            AND v.event_id = d.event_id AND ($1::text IS NULL OR e.app_id = $1) AND NOT ",
+        may_have_sql!("v.event_type", "$2")
+    ))
+    .bind(app_id)
+    .bind(Event::opening())
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// A new signing secret. The earlier one signs as well for a day when the
 /// owner needs time to change it at the receiver.
 pub(crate) async fn replace_secret(
@@ -643,17 +664,24 @@ pub(crate) async fn send_again(
     business_id: &str,
     delivery_id: &str,
 ) -> Result<DeliveryDetail, AppError> {
-    let status: String = sqlx::query_scalar(
-        "SELECT e.status FROM kawave_control.webhook_deliveries d
+    let (status, readable): (String, bool) = sqlx::query_as(concat!(
+        "SELECT e.status, ",
+        may_have_sql!("v.event_type", "$3"),
+        " FROM kawave_control.webhook_deliveries d
            JOIN kawave_control.webhook_endpoints e ON e.endpoint_id = d.endpoint_id
-          WHERE d.business_id = $1 AND d.delivery_id = $2",
-    )
+           JOIN kawave_control.integration_events v ON v.event_id = d.event_id
+          WHERE d.business_id = $1 AND d.delivery_id = $2"
+    ))
     .bind(business_id)
     .bind(delivery_id)
+    .bind(Event::opening())
     .fetch_optional(&mut *conn)
     .await?
     .ok_or_else(|| AppError::not_found("This delivery was not found. It may be too old."))?;
     needs_on(&status)?;
+    if !readable {
+        return Err(AppError::conflict("The app may no longer read this."));
+    }
     sqlx::query(
         "UPDATE kawave_control.webhook_deliveries
             SET status = 'waiting', next_try_at = clock_timestamp(), problem = NULL

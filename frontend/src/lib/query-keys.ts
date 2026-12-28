@@ -366,13 +366,16 @@ function listsWaitingForSell(): QueryKey[] {
     : [keys.sellVariants, keys.sellCustomers, keys.sellCash]
 }
 
-let postings = 0
+let sellChanges = 0
 
 /**
- * How often a posting has marked the lists. A read that started before the
- * latest one may answer with what was there before it.
+ * How often something Sell lists was changed from here. A read that started
+ * before the latest change may answer with what was there before it.
  */
-export const postingsSoFar = () => postings
+export const sellChangesSoFar = () => sellChanges
+export const noteSellChange = () => {
+  sellChanges += 1
+}
 
 /**
  * Invalidates every `postingRefreshKeys()` entry. Settles all of them even if
@@ -382,7 +385,7 @@ export const postingsSoFar = () => postings
 export async function refreshAfterPosting(
   queryClient: QueryClient
 ): Promise<boolean> {
-  postings += 1
+  noteSellChange()
   const waiting = listsWaitingForSell()
   const waits = new Set(waiting.map((queryKey) => JSON.stringify(queryKey)))
   const results = await Promise.allSettled([
@@ -413,6 +416,7 @@ export async function refreshPartyViews(
   queryClient: QueryClient,
   partyId?: string
 ): Promise<void> {
+  noteSellChange()
   const profile = partyId ? JSON.stringify(keys.party(partyId)) : null
   if (partyId)
     await queryClient.invalidateQueries({

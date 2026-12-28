@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query"
 
 import { fetchSellStock } from "./api"
-import { keys, postingRefreshKeys } from "./query-keys"
+import { keys, noteSellChange, postingRefreshKeys } from "./query-keys"
 import { STALE } from "./query-policy"
 import type { SellVariant } from "./types"
 
@@ -73,6 +73,7 @@ export async function refreshAfterSale(
   queryClient: QueryClient,
   documentId: string
 ): Promise<boolean> {
+  noteSellChange()
   const sellVariants = JSON.stringify(keys.sellVariants)
   const results = await Promise.allSettled([
     ...postingRefreshKeys()

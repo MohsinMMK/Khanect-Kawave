@@ -76,6 +76,19 @@ impl Event {
         Self::ALL.into_iter().find(|event| event.as_str() == value)
     }
 
+    /// Each event beside each access that opens it, for `may_have_sql!`.
+    pub(crate) fn opening() -> Vec<String> {
+        let mut pairs = Vec::new();
+        for event in Self::ALL {
+            for scope in Scope::ALL {
+                if scope.opens(event.needs()) {
+                    pairs.push(format!("{} {}", event.as_str(), scope.as_str()));
+                }
+            }
+        }
+        pairs
+    }
+
     /// The access that opens the same record in the API.
     pub(crate) const fn needs(self) -> Scope {
         match self {

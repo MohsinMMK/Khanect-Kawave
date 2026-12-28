@@ -250,9 +250,12 @@ export function StepSheet({
             </FieldError>
           </Field>
         ) : null}
+        {/* From the request on: its answer is the only sight of the secret. */}
+        {open && (step === "shown" || (step === "password" && pending)) ? (
+          <ShownOnceGuard />
+        ) : null}
         {step === "shown" && shown ? (
           <>
-            {open ? <ShownOnceGuard /> : null}
             <Alert variant="warning" id={`${id}-shown`} tabIndex={-1}>
               <AlertTitle>{t("settings.integrations.shownOnce")}</AlertTitle>
             </Alert>

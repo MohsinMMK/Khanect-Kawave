@@ -171,6 +171,8 @@ export const integrationsAr: Record<keyof typeof integrationsEn, string> = {
   "settings.integrations.problem.not_public": "العنوان ليس على الإنترنت العام",
   "settings.integrations.problem.secret":
     "تعذّرت قراءة سر التوقيع. أنشئ سرًا جديدًا.",
+  "settings.integrations.problem.no_access": "لم يعد مسموحًا للتطبيق بقراءة هذا",
+  "settings.integrations.problem.turned_off": "كان الإشعار متوقفًا",
   "settings.integrations.problem.other": "لم تصل",
 
   "settings.integrations.event.sale.created": "عملية بيع جديدة",

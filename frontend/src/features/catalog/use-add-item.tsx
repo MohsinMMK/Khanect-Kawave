@@ -91,7 +91,7 @@ import {
 } from "@/lib/custom-properties"
 import { compressProductPhoto } from "@/lib/image-compress"
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
-import { keys } from "@/lib/query-keys"
+import { keys, noteSellChange } from "@/lib/query-keys"
 import { deviceStatusPhrase } from "@/lib/staff-labels"
 import type {
   CatalogCategory,
@@ -1429,6 +1429,7 @@ export function useAddItem({
   )
 
   async function invalidateCatalog() {
+    noteSellChange()
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: keys.products }),
       queryClient.invalidateQueries({ queryKey: keys.variants }),
