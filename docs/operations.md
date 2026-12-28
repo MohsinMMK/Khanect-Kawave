@@ -126,7 +126,7 @@ scp -r scripts/vps "khanect-vps:$D/"
 ssh -t khanect-vps "sudo bash $D/vps/install-offsite-backup.sh; sudo rm -rf $D"
 ```
 
-It asks for the four values without echoing the secret (saved root-only in `/etc/khanect/kawave-offsite.env`) and enables the timer only after `check` proves that the access key works, cannot change the bucket's rules and cannot delete a stored object, and after the first copies are made. Running it again updates the program and keeps the settings; a version that fails `check` is not installed.
+It asks for the four values without echoing the secret (saved root-only in `/etc/khanect/kawave-offsite.env`) and enables the timer only after `check` proves that the access key works, cannot change the bucket's rules and cannot delete a stored object, and after the first copies are made. Running it again updates the program and keeps the settings; `--new-settings` after the script's name asks for them again. Nothing is replaced unless `check` passes.
 
 **Watch it.** Each run writes `/var/lib/khanect-kawave-offsite/status.json` for the Console's System page; add `KHANECT_BACKUP_STATUS_FILE=/var/lib/khanect-kawave-offsite/status.json` to `/etc/khanect/kawave.env` once and restart the API. The page then shows the time of the newest backup that is **off the server**: *failed* when the last run failed, *late* when that backup is over 36 hours old, which also happens when the backup job or this timer stops. No message is sent; `journalctl -u khanect-kawave-offsite.service` has the reason. `sudo khanect-kawave-offsite list` shows the copies.
 
@@ -135,8 +135,11 @@ It asks for the four values without echoing the secret (saved root-only in `/etc
 ```sh
 D=$(mktemp -d)
 (umask 077; touch "$D/offsite.env" "$D/backup.key"); echo "$D"
-# Fill in both files now: offsite.env with OFFSITE_ENDPOINT=, OFFSITE_BUCKET=,
-# OFFSITE_ACCESS_KEY_ID= and OFFSITE_SECRET_ACCESS_KEY=; backup.key with the saved key.
+```
+
+Fill in both files: `offsite.env` with the lines `OFFSITE_ENDPOINT=`, `OFFSITE_BUCKET=`, `OFFSITE_ACCESS_KEY_ID=` and `OFFSITE_SECRET_ACCESS_KEY=`, and `backup.key` with the saved key. Then, in the same terminal:
+
+```sh
 python3 scripts/vps/kawave-offsite-backup.py --config "$D/offsite.env" --key "$D/backup.key" list
 python3 scripts/vps/kawave-offsite-backup.py --config "$D/offsite.env" --key "$D/backup.key" fetch 20270101T040000Z "$D/restored"
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass "file:$D/backup.key" \

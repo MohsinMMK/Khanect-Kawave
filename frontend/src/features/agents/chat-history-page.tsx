@@ -74,6 +74,9 @@ export function ChatHistoryPage({
   const t = useT()
   const agents = useQuery(agentsQueryOptions())
   const allAgents = listedAgents(agents.data)
+  const unavailable = agentsUnavailable(agents.error)
+  // A reload that fails leaves the agents already read in use.
+  const ready = Boolean(agents.data) && !unavailable
   const [typed, setTyped] = useState(query)
   // Back, a link or Clear changes the address: the box follows it.
   const [shownQuery, setShownQuery] = useState(query)
@@ -98,12 +101,12 @@ export function ChatHistoryPage({
     getNextPageParam: (page) => page.next_cursor ?? undefined,
     // A new search or filter keeps the last list until its answer arrives.
     placeholderData: (previous) => previous,
-    enabled: agents.isSuccess,
+    enabled: ready,
   })
   const list = chats.data?.pages.flatMap((page) => page.chats) ?? []
   const groups = groupChatsByDay(list, shopToday())
-  const unavailable = agentsUnavailable(agents.error)
   const filtered = Boolean(agentId || query)
+  const reloadFailed = chats.isError && !chats.isFetchNextPageError
 
   return (
     <section className="flex flex-col gap-4">
@@ -129,9 +132,9 @@ export function ChatHistoryPage({
           }}
           clearLabel={t("agents.history.clear")}
           shortcut="/"
-          disabled={!agents.isSuccess}
+          disabled={!ready}
         />
-        {agents.isSuccess ? (
+        {ready ? (
           <AppSelect
             id="agent-history-filter"
             aria-label={t("agents.history.agentFilter")}
@@ -149,7 +152,7 @@ export function ChatHistoryPage({
         ) : null}
       </div>
 
-      {agents.isPending || (agents.isSuccess && chats.isPending) ? (
+      {agents.isPending || (ready && chats.isPending) ? (
         <div className="flex flex-col gap-2" aria-busy="true">
           <Skeleton className="h-12" />
           <Skeleton className="h-12" />
@@ -170,13 +173,11 @@ export function ChatHistoryPage({
               : t("agents.denied.text")
           }
         />
-      ) : agents.isError || (chats.isError && !chats.data) ? (
+      ) : !ready || (chats.isError && list.length === 0) ? (
         <ErrorAlert
-          error={agents.error ?? chats.error}
-          recovery={t(failedKey(agents.error ?? chats.error))}
-          onRetry={() =>
-            void (agents.isError ? agents.refetch() : chats.refetch())
-          }
+          error={ready ? chats.error : agents.error}
+          recovery={t(failedKey(ready ? chats.error : agents.error))}
+          onRetry={() => void (ready ? chats.refetch() : agents.refetch())}
           retryLabel={t("agents.retry")}
         />
       ) : list.length === 0 ? (
@@ -250,7 +251,18 @@ export function ChatHistoryPage({
               {t(failedKey(chats.error))}
             </p>
           ) : null}
-          {chats.hasNextPage ? (
+          {reloadFailed ? (
+            // More would clear the failure and leave these chats out of date.
+            <Button
+              type="button"
+              variant="outline"
+              className="self-center"
+              disabled={chats.isFetching}
+              onClick={() => void chats.refetch()}
+            >
+              {t("agents.retry")}
+            </Button>
+          ) : chats.hasNextPage ? (
             <Button
               type="button"
               variant="outline"

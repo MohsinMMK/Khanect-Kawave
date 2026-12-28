@@ -42,6 +42,7 @@ import {
   focusBoxEnd,
   joinWords,
   mentionedNames,
+  messageText,
 } from "./agent-composer-text"
 import {
   carryWords,
@@ -206,7 +207,10 @@ export function AgentConversation({
   }
 
   function startNew() {
-    // The words typed for a chat that is gone or full go into the new one.
+    // The words typed for a chat that is gone or full go into the new one,
+    // or the refused message when the box was emptied since.
+    if (outgoing?.state === "failed" && !messageText(value))
+      setValue(composerValue(outgoing.text))
     carryWords(draft, draftOf(drafts, agent.id, null))
     onChatChange(null)
   }

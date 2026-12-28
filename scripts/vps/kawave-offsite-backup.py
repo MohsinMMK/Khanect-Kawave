@@ -331,21 +331,26 @@ def checked(file, expected, label):
 
 
 def finished_snapshots(folder):
-    """Names of the finished snapshots on this disk, newest first."""
+    """The finished snapshots on this disk, newest first, and what went wrong."""
     try:
         entries = list(folder.iterdir())
     except OSError as error:
         raise Problem(f"cannot read {folder}: {error.strerror}") from None
-    return sorted(
-        (
-            entry.name
-            for entry in entries
-            if SNAPSHOT.fullmatch(entry.name)
-            and not entry.is_symlink()
-            and (entry / ".complete").is_file()
-        ),
-        reverse=True,
-    )
+    names, problems = [], []
+    for entry in entries:
+        if not SNAPSHOT.fullmatch(entry.name):
+            continue
+        try:
+            # lstat and not is_file(), which newer Pythons let hide a disk error.
+            if stat.S_ISDIR(entry.lstat().st_mode) and stat.S_ISREG(
+                (entry / ".complete").lstat().st_mode
+            ):
+                names.append(entry.name)
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            problems.append(f"{entry.name} cannot be read: {error.strerror}")
+    return sorted(names, reverse=True), problems
 
 
 def copies(bucket):
@@ -418,11 +423,10 @@ def copy_all(settings, key_file, folder):
     went wrong with single snapshots.
     """
     bucket, key = read_settings(settings), read_key(key_file)
-    names = finished_snapshots(folder)
+    names, problems = finished_snapshots(folder)
     if not names:
-        raise Problem(f"there is no finished backup in {folder}")
+        raise Problem("; ".join([*problems, f"there is no finished backup in {folder}"]))
     stored = copies(bucket)
-    problems = []
     for name in names:
         if sealed(stored.get(name, {})):
             continue

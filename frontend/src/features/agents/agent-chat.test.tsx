@@ -506,6 +506,8 @@ describe("AgentConversation", () => {
     )
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
     server.refusal = null
+    // Emptying the box does not lose the message the note speaks of.
+    await user.clear(await findBox())
     await user.click(screen.getByRole("button", { name: "Start a new chat" }))
     expect(await findBox()).toHaveTextContent(/^Who pays late\?$/)
     expect(screen.queryByText("This chat is full")).toBeNull()

@@ -310,6 +310,23 @@ class OffsiteTests(unittest.TestCase):
             {"finished_at": "2027-01-02T04:00:00Z", "ok": False, "size_bytes": None},
         )
 
+    def test_a_snapshot_folder_that_cannot_be_opened_does_not_hold_back_the_others(self):
+        self.snapshot(OLD)
+        self.snapshot(NEW)
+        real = Path.lstat
+
+        def failing(path):
+            if path.name == ".complete" and path.parent.name == OLD:
+                raise OSError(5, "Input/output error")
+            return real(path)
+
+        with patch.object(Path, "lstat", failing):
+            code, text = self.call()
+        self.assertEqual(code, 1)
+        self.assertIn(f"{OLD} cannot be read: Input/output error", text)
+        self.assertEqual(self.said()["finished_at"], "2027-01-02T04:00:00Z")
+        self.assertFalse(self.said()["ok"])
+
     def test_a_run_that_was_stopped_is_marked_failed(self):
         self.snapshot(NEW)
         self.assertEqual(self.call()[0], 0)

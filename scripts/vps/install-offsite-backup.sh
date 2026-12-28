@@ -7,7 +7,8 @@
 #   ssh -t khanect-vps "sudo bash $D/vps/install-offsite-backup.sh; sudo rm -rf $D"
 # Asks for the access key without echoing the secret, proves the setup and
 # makes the first copies before it enables the timer. Re-running updates the
-# program and units and keeps the saved settings.
+# program and units and keeps the saved settings; add --new-settings after the
+# script's name to enter them again. Nothing is replaced until the check passes.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -20,7 +21,8 @@ python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || { echo "python3 
 test -s /etc/khanect/kawave-backup.key || { echo "backup key not found" >&2; exit 1; }
 test -d /srv/khanect/backups/khanect-kawave || { echo "backup folder not found" >&2; exit 1; }
 
-if [ ! -s "$CONFIG" ]; then
+SETTINGS=$CONFIG
+if [ ! -s "$CONFIG" ] || [ "${1:-}" = --new-settings ]; then
   read -rp "S3 endpoint (https://<account id>.r2.cloudflarestorage.com): " endpoint
   read -rp "Bucket name: " bucket
   read -rp "Access Key ID: " key_id
@@ -28,25 +30,31 @@ if [ ! -s "$CONFIG" ]; then
   for value in "$endpoint" "$bucket" "$key_id" "$secret"; do
     [ -n "$value" ] || { echo "a value is missing; nothing was saved" >&2; exit 1; }
   done
+  SETTINGS=$(mktemp "$CONFIG.XXXXXX")
+  trap 'rm -f "$SETTINGS"' EXIT
   (umask 077; printf 'OFFSITE_ENDPOINT=%s\nOFFSITE_BUCKET=%s\nOFFSITE_ACCESS_KEY_ID=%s\nOFFSITE_SECRET_ACCESS_KEY=%s\n' \
-    "$endpoint" "$bucket" "$key_id" "$secret" > "$CONFIG")
+    "$endpoint" "$bucket" "$key_id" "$secret" > "$SETTINGS")
   unset secret
-  echo "settings saved to $CONFIG (root only)"
 else
   echo "keeping the settings in $CONFIG"
 fi
-chmod 0600 "$CONFIG"; chown root:root "$CONFIG"
+chmod 0600 "$SETTINGS"; chown root:root "$SETTINGS"
 
 # This version proves itself before it takes the installed one's place.
-if ! python3 "$HERE/kawave-offsite-backup.py" check; then
+if ! python3 "$HERE/kawave-offsite-backup.py" --config "$SETTINGS" check; then
   if systemctl is-enabled --quiet khanect-kawave-offsite.timer 2>/dev/null; then
     echo "Nothing was changed; the version installed before still runs every hour." >&2
   else
     echo "Nothing was installed." >&2
   fi
   echo "Fix the reason above and run this again;" >&2
-  echo "to enter the settings again, delete $CONFIG first." >&2
+  echo "to enter the settings again, add --new-settings after the script's name." >&2
   exit 1
+fi
+if [ "$SETTINGS" != "$CONFIG" ]; then
+  mv "$SETTINGS" "$CONFIG"
+  trap - EXIT
+  echo "settings saved to $CONFIG (root only)"
 fi
 
 install -m 0755 -o root -g root "$HERE/kawave-offsite-backup.py" "$PROGRAM"
