@@ -6,7 +6,7 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | release built from `9c4af9c` (28 December 2026), built by GitHub Actions "Verify and package main" on GitHub-hosted runners (run 52310772951). Installed by hand in `20261228-main-9c4af9c` |
+| Source | release built from `d584cd6` (28 December 2026), built by GitHub Actions "Verify and package main" on GitHub-hosted runners (run 52352273876). Installed by automatic deploy in `20261228-main-d584cd6` |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within a few minutes of CI finishing |
 | URL | <https://kawave.khanect.com> |
 | Latest business migration | `0138_integration_events` (control plane at `0028_integrations`) |
@@ -228,6 +228,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
+| 2026-12-28 | `d584cd6` | none | A chat with an agent holds 200 messages; a full one offers a new chat and takes the message along. Chat searches are paced, and the chat history stays on screen when it cannot be read again. The activity log download uses the same safe CSV as the other lists. The off-server backup copy is in the repository, not yet installed (CON-7). Installed by automatic deploy. |
 | 2026-12-28 | `9c4af9c` | 0138 (control 0028) | A shop connects other applications in Settings › Integrations: API keys, apps with a client ID and secret (OAuth 2), signed webhooks sent and received, a public API and an address for assistants (MCP). Outside apps read, and add or edit customers only. Also closes the backlog items left by `0deb6f4`. Webhooks, Resend's delivered and bounced news, and assistant sign-in were turned on after the install. Manual release: both shops upgraded with `khanect-migrate-business` after a rehearsal on a restored copy; artifact SHA-256 `c849507d…cab37020`; pre- and post-release backups both restored, differing only by the two migrations and their empty tables. |
 | 2026-12-28 | `0deb6f4` | none | Libraries and Rust are up to date. Return previews and the quotes total are exact in currencies without two decimals. In Sell, items wait while a customer change refreshes prices, and customers are found by phone or email from the first load. A purchase refuses the same item twice as it is added. A hotel check-out waits for a bill being paid, so paid nights are not billed again. A stock count saves what it expects in one step. Installed by automatic deploy. |
 | 2026-12-23 | `a702694` | none | When an agent is switched off or removed while its chat is open, the cursor goes back to the Ask button every time. Installed by automatic deploy. |
