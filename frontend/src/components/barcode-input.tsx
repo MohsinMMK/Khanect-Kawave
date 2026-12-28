@@ -6,13 +6,11 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group"
-import { selectForScan } from "@/lib/select-for-scan"
+import { selectAfterScan, selectForScan } from "@/lib/select-for-scan"
 
 /**
  * A field that keeps an item's barcode: scanned with a handheld scanner or
- * the camera, or typed. A scanner ends with Enter, which must not save the
- * form around it; the code is selected instead, so the next scan replaces it
- * rather than adding to it.
+ * the camera, or typed.
  */
 export function BarcodeInput({
   value,
@@ -38,11 +36,7 @@ export function BarcodeInput({
         disabled={disabled}
         onChange={(event) => onValueChange(event.target.value)}
         onFocus={selectForScan}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.nativeEvent.isComposing) return
-          event.preventDefault()
-          event.currentTarget.select()
-        }}
+        onKeyDown={selectAfterScan}
       />
       <InputGroupAddon align="inline-end">
         <ScanCameraButton

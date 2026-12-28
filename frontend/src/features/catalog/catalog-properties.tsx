@@ -33,7 +33,7 @@ import {
   updateVariant,
 } from "@/lib/api"
 import { isValidImei } from "@/lib/label-codes"
-import { moneyPositive, parseStaffMoney } from "@/lib/money"
+import { parseStaffMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
 import { toast } from "@/lib/toast"
@@ -53,6 +53,7 @@ import {
   catalogBrandColumns,
   type CatalogBrandRow,
 } from "./catalog-brand-database"
+import { barcodeProblem, costProblem } from "./catalog-editing"
 import {
   CATALOG_ITEM_VIEWS_STORAGE_KEY,
   DEFAULT_CATALOG_ITEM_VIEWS,
@@ -74,7 +75,7 @@ import {
   catalogServiceColumns,
   type CatalogServiceRow,
 } from "./catalog-service-database"
-import { itemSaveError, shopPriceRule } from "./catalog-utils"
+import { itemSaveError } from "./catalog-utils"
 import { ProductSpecificationAdd } from "./product-detail-fields"
 import {
   MAX_SPECIFICATIONS,
@@ -355,24 +356,6 @@ function useItemFieldSave(variant: Variant) {
   }
 }
 
-/** An empty cost clears it; otherwise a shop amount above zero. */
-function costProblem(value: string): string | undefined {
-  if (!value.trim()) return undefined
-  const amount = parseStaffMoney(value)
-  return amount && moneyPositive(amount)
-    ? undefined
-    : `Enter a cost above zero, ${shopPriceRule()}.`
-}
-
-/** Matches the backend barcode rule: 1–80 characters, no control characters. */
-function barcodeProblem(value: string): string | undefined {
-  if (value.length > 80) return "A barcode can have at most 80 characters."
-  // oxlint-disable-next-line no-control-regex -- control characters are exactly what the rule rejects
-  if (/[\u0000-\u001f\u007f]/.test(value))
-    return "This barcode has characters a scanner can’t send. Scan it again."
-  return undefined
-}
-
 /**
  * An item's properties: its name, codes, cost, unit and status change in
  * place; its product's brand, category, specifications and notes change
@@ -426,7 +409,7 @@ export function ItemProperties({
   }, [variant.barcode])
 
   /** The camera saves at once, so it says so and offers the old one back. */
-  async function scanBarcode(code: string, before: string | null) {
+  async function scanBarcode(code: string) {
     if (isValidImei(code)) {
       toast.error("That is one device’s IMEI, not the item’s barcode.")
       return
@@ -438,9 +421,10 @@ export function ItemProperties({
         action: {
           label: "Undo",
           onClick: () => {
-            // Never puts the old one over a barcode changed since.
+            // `variant` is still the item as it was before the scan. Never
+            // puts that barcode over one changed since.
             if (barcodeNow.current === code)
-              void saveBarcode(before ?? "").catch(failed)
+              void saveBarcode(variant.barcode ?? "").catch(failed)
           },
         },
       })
@@ -521,7 +505,7 @@ export function ItemProperties({
               label="Scan barcode with camera"
               title="Scan barcode"
               description="Point the camera at the barcode on the box. It is saved to this item."
-              onScan={(code) => void scanBarcode(code, row.barcode)}
+              onScan={(code) => void scanBarcode(code)}
               button={<DatabaseBarButton />}
             />
           ) : null}

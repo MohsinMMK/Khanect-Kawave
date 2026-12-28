@@ -1,3 +1,7 @@
+import type {
+  BarcodeDetector as BarcodeDetectorType,
+  DetectedBarcode,
+} from "barcode-detector/ponyfill"
 import wasmUrl from "zxing-wasm/reader/zxing_reader.wasm?url"
 
 import { readScaleLabelConfig } from "./scale-label"
@@ -47,40 +51,22 @@ const NEEDED_FORMATS = [
   "data_matrix",
 ] as const satisfies readonly (typeof FORMATS)[number][]
 
-type DetectedCode = {
-  rawValue: string
-  format: string
-  boundingBox: DOMRectReadOnly
-}
-
-type Detector = {
-  detect: (source: HTMLVideoElement) => Promise<DetectedCode[]>
-}
-
-type NativeDetectorClass = {
-  new (options: { formats: string[] }): Detector
-  getSupportedFormats: () => Promise<readonly string[]>
-}
+/** Both readers have the same shape: the app's follows the browser API. */
+type Detector = Pick<BarcodeDetectorType, "detect">
 
 /** The 8 digits printed under a UPC-E code whose full 12 are given. */
 function shortUpcE(upcA: string): string {
-  const [system, maker, item, check] = [
-    upcA[0],
-    upcA.slice(1, 6),
-    upcA.slice(6, 11),
-    upcA[11],
-  ]
-  const digits =
-    /^..[012]00$/.test(maker) && item.startsWith("00")
-      ? maker.slice(0, 2) + item.slice(2) + maker[2]
-      : maker.endsWith("00") && item.startsWith("000")
-        ? `${maker.slice(0, 3)}${item.slice(3)}3`
-        : maker.endsWith("0") && item.startsWith("0000")
-          ? `${maker.slice(0, 4)}${item[4]}4`
-          : /^0000[5-9]$/.test(item)
-            ? maker + item[4]
-            : null
-  return digits === null ? upcA : system + digits + check
+  const maker = upcA.slice(1, 6)
+  const item = upcA.slice(6, 11)
+  const printed = (digits: string) => upcA[0] + digits + upcA[11]
+  if (/^..[012]00$/.test(maker) && item.startsWith("00"))
+    return printed(maker.slice(0, 2) + item.slice(2) + maker[2])
+  if (maker.endsWith("00") && item.startsWith("000"))
+    return printed(`${maker.slice(0, 3)}${item.slice(3)}3`)
+  if (maker.endsWith("0") && item.startsWith("0000"))
+    return printed(`${maker.slice(0, 4)}${item[4]}4`)
+  if (/^0000[5-9]$/.test(item)) return printed(maker + item[4])
+  return upcA
 }
 
 /**
@@ -91,9 +77,11 @@ function shortUpcE(upcA: string): string {
  */
 export function scannedText(rawValue: string, format: string): string {
   const value = rawValue.trim()
-  const scale = readScaleLabelConfig()
   const upc = /^(?:ean_13|upc_a|upc_e)$/.test(format) && /^0\d{12}$/.test(value)
-  if (upc && scale.enabled && value.startsWith(scale.prefix)) return value
+  if (upc) {
+    const scale = readScaleLabelConfig()
+    if (scale.enabled && value.startsWith(scale.prefix)) return value
+  }
   const digits = upc ? value.slice(1) : value
   return format === "upc_e" && /^\d{12}$/.test(digits)
     ? shortUpcE(digits)
@@ -102,7 +90,7 @@ export function scannedText(rawValue: string, format: string): string {
 
 /** The browser's own reader, when it has one that reads what shops need. */
 async function browserDetector(): Promise<Detector | null> {
-  const Native = (window as { BarcodeDetector?: NativeDetectorClass })
+  const Native = (window as { BarcodeDetector?: typeof BarcodeDetectorType })
     .BarcodeDetector
   if (!Native) return null
   try {
@@ -152,19 +140,16 @@ async function loadDetector(): Promise<Detector> {
  * moves on to the app's own for good.
  */
 export async function createCameraBarcodeReader(): Promise<CameraBarcodeReader> {
-  let native = await browserDetector()
-  let own = native ? null : await appDetector()
+  const native = await browserDetector()
+  let detector = native ?? (await appDetector())
   return async (video) => {
-    let found: DetectedCode[]
+    let found: DetectedBarcode[]
     try {
-      found = native ? await native.detect(video) : []
-    } catch {
-      native = null
-      found = []
-    }
-    if (!native) {
-      own ??= await appDetector()
-      found = await own.detect(video)
+      found = await detector.detect(video)
+    } catch (error) {
+      if (detector !== native) throw error
+      detector = await appDetector()
+      found = await detector.detect(video)
     }
     return found.flatMap(({ rawValue, format, boundingBox }) => {
       const value = scannedText(rawValue, format)
@@ -181,7 +166,11 @@ export async function createCameraBarcodeReader(): Promise<CameraBarcodeReader> 
   }
 }
 
-/** The preview's shape, and how far in from each side its frame sits. */
+/**
+ * The preview's shape, and how far in from each side its frame sits. The
+ * scanner's preview draws the same two as classes: change them together, or
+ * staff aim at one area while another is read.
+ */
 const PREVIEW_ASPECT = 4 / 3
 const FRAME_INSET = { x: 0.08, y: 0.18 }
 

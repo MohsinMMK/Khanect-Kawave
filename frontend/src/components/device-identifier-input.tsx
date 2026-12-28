@@ -17,7 +17,7 @@ import {
 import { IdentifierCameraScanner } from "@/features/sell/identifier-camera-scanner"
 import { useIsMobile } from "@/hooks/use-mobile"
 import type { LabelCode } from "@/lib/label-codes"
-import { selectForScan } from "@/lib/select-for-scan"
+import { selectAfterScan, selectForScan } from "@/lib/select-for-scan"
 
 async function copyIdentifier(value: string, label: string): Promise<void> {
   try {
@@ -134,13 +134,7 @@ export function DeviceIdentifierInput({
           aria-describedby={describedBy}
           disabled={disabled}
           readOnly={pasting}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter") return
-            // A scanner ends with Enter: the form stays open, and the next
-            // scan here replaces this number instead of adding to it.
-            event.preventDefault()
-            event.currentTarget.select()
-          }}
+          onKeyDown={selectAfterScan}
         />
         <InputGroupAddon
           align={isMobile ? "block-end" : "inline-end"}

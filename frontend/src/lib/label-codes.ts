@@ -95,7 +95,7 @@ export type LabelSighting = LabelCode & {
 /** One code a frame read, and how far down the frame it sits if known. */
 export type LabelRead = {
   text: string
-  /** 0 at the top of the frame, 1 at the bottom; null when the reader can't say. */
+  /** Smaller is higher, in one unit per frame; null when the reader can't say. */
   top: number | null
 }
 

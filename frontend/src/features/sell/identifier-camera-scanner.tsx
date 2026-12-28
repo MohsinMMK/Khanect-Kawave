@@ -30,6 +30,8 @@ import {
   type CameraCode,
 } from "@/lib/camera-barcodes"
 import {
+  cameraBusy,
+  cameraMissing,
   hasLight,
   keepFocusing,
   listCameras,
@@ -111,16 +113,13 @@ const WITHOUT_CAMERA =
   "A USB or Bluetooth barcode scanner, or typing the code, works without the camera."
 
 function cameraProblem(error: unknown): CameraProblem {
-  if (error instanceof DOMException) {
-    if (error.name === "NotAllowedError" || error.name === "SecurityError") {
-      return { kind: "denied" }
-    }
-    if (error.name === "NotFoundError" || error.name === "OverconstrainedError")
-      return { kind: "not_found" }
-    if (error.name === "NotReadableError" || error.name === "AbortError") {
-      return { kind: "busy" }
-    }
-  }
+  if (
+    error instanceof DOMException &&
+    (error.name === "NotAllowedError" || error.name === "SecurityError")
+  )
+    return { kind: "denied" }
+  if (cameraMissing(error)) return { kind: "not_found" }
+  if (cameraBusy(error)) return { kind: "busy" }
   console.error("Could not start the camera scanner", error)
   return { kind: "failed" }
 }
@@ -287,14 +286,11 @@ export function IdentifierCameraScanner({
      * codes do (one reaches `LABEL_SIGHTINGS` or changes place), not at every
      * frame, so the camera doesn't re-render the sheet at every read.
      */
-    function seeLabel(video: HTMLVideoElement, found: CameraCode[]) {
+    function seeLabel(found: CameraCode[]) {
       sightings.current = addLabelFrame(
         sightings.current,
         // One frame, so the heights of its codes compare with each other.
-        found.map((code) => ({
-          text: code.value,
-          top: video.videoHeight ? code.top / video.videoHeight : null,
-        }))
+        found.map(({ value, top }) => ({ text: value, top }))
       )
       const trusted = trustedLabelCodes(sightings.current)
       if (sameCodes(listed.current, trusted)) return
@@ -326,7 +322,7 @@ export function IdentifierCameraScanner({
         if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
           const found = await reader(video)
           if (cancelled) return
-          if (labelMode) seeLabel(video, found)
+          if (labelMode) seeLabel(found)
           else seeAimedCode(video, found)
         }
       } catch (error) {
@@ -381,7 +377,7 @@ export function IdentifierCameraScanner({
         stream = await openCamera(readCameraChoice())
         const video = videoRef.current
         if (cancelled || !video) {
-          for (const track of stream.getTracks()) track.stop()
+          stopCamera()
           return
         }
         const track = stream.getVideoTracks()[0]
@@ -433,6 +429,8 @@ export function IdentifierCameraScanner({
   }
 
   const preview = !problem ? (
+    // The shape and the frame's inset are PREVIEW_ASPECT and FRAME_INSET in
+    // camera-barcodes.ts: change them together.
     <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-black">
       <video
         ref={videoRef}

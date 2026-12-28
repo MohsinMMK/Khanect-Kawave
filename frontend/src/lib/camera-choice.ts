@@ -31,6 +31,16 @@ function failedAs(error: unknown, ...names: string[]): boolean {
   return error instanceof DOMException && names.includes(error.name)
 }
 
+/** Another app or tab holds the camera. */
+export function cameraBusy(error: unknown): boolean {
+  return failedAs(error, "NotReadableError", "AbortError")
+}
+
+/** No camera answers what was asked for. */
+export function cameraMissing(error: unknown): boolean {
+  return failedAs(error, "OverconstrainedError", "NotFoundError")
+}
+
 /**
  * Opens the chosen camera, else the one facing away from the person. A
  * choice that is gone (a webcam unplugged, or its id renewed by the browser)
@@ -44,21 +54,18 @@ export async function openCamera(chosen: string | null): Promise<MediaStream> {
       audio: false,
       video: { ...camera, ...RESOLUTION },
     })
-  const busy = (error: unknown) =>
-    failedAs(error, "NotReadableError", "AbortError")
   if (chosen) {
     try {
       return await open({ deviceId: { exact: chosen } })
     } catch (error) {
-      if (failedAs(error, "OverconstrainedError", "NotFoundError"))
-        writeCameraChoice(null)
-      else if (!busy(error)) throw error
+      if (cameraMissing(error)) writeCameraChoice(null)
+      else if (!cameraBusy(error)) throw error
     }
   }
   try {
     return await open({ facingMode: { ideal: "environment" } })
   } catch (error) {
-    if (!busy(error)) throw error
+    if (!cameraBusy(error)) throw error
     for (const { id } of await listCameras()) {
       if (id === chosen) continue
       try {

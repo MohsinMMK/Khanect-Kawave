@@ -84,6 +84,7 @@ import {
 } from "@/lib/api"
 import { isNotFound } from "@/lib/http"
 import { keys } from "@/lib/query-keys"
+import { selectAfterScan } from "@/lib/select-for-scan"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { staffLabel } from "@/lib/staff-labels"
 import type {
@@ -286,12 +287,7 @@ function useClaimAdd({
             end={
               <ScanCameraButton onScan={setSheetSearch} disabled={pending} />
             }
-            onKeyDown={(event) => {
-              if (event.key !== "Enter") return
-              // A scanner ends with Enter: it searches, never saves the claim.
-              event.preventDefault()
-              event.currentTarget.select()
-            }}
+            onKeyDown={selectAfterScan}
           />
         </RecordFieldRow>
         <RecordFieldRow label="Device warranty" htmlFor="cl-warranty">

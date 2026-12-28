@@ -1,4 +1,4 @@
-import type { FocusEvent } from "react"
+import type { FocusEvent, KeyboardEvent } from "react"
 
 /** The field that had the caret when the person left the window. */
 let left: Element | null = null
@@ -23,4 +23,15 @@ export function selectForScan(
   requestAnimationFrame(() => {
     if (document.activeElement === field) field.select()
   })
+}
+
+/**
+ * A scanner ends with Enter, which must not save the form around the field;
+ * the code is selected instead, so the next scan replaces it rather than
+ * adding to it. An Enter that only confirms composed text is left alone.
+ */
+export function selectAfterScan(event: KeyboardEvent<HTMLInputElement>): void {
+  if (event.key !== "Enter" || event.nativeEvent.isComposing) return
+  event.preventDefault()
+  event.currentTarget.select()
 }
