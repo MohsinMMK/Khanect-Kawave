@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# One-time install of the off-server backup copies on the production VPS.
+# First create the bucket, its rules and its access key: docs/operations.md,
+# "Off-server copies". Then, from the Mac repository root:
+#   scp -r scripts/vps khanect-vps:/tmp/kawave-offsite
+#   ssh -t khanect-vps 'sudo bash /tmp/kawave-offsite/install-offsite-backup.sh; sudo rm -rf /tmp/kawave-offsite'
+# Asks for the access key without echoing the secret, proves the setup and
+# makes the first copies before it enables the timer. Re-running updates the
+# program and units and keeps the saved settings.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+CONFIG=/etc/khanect/kawave-offsite.env
+STATUS=/var/lib/khanect-kawave-offsite/status.json
+PROGRAM=/usr/local/sbin/khanect-kawave-offsite
+
+[ "$(id -u)" = 0 ] || { echo "run with sudo" >&2; exit 1; }
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || { echo "python3 >= 3.9 required" >&2; exit 1; }
+test -s /etc/khanect/kawave-backup.key || { echo "backup key not found" >&2; exit 1; }
+test -d /srv/khanect/backups/khanect-kawave || { echo "backup folder not found" >&2; exit 1; }
+
+if [ ! -s "$CONFIG" ]; then
+  read -rp "S3 endpoint (https://<account id>.r2.cloudflarestorage.com): " endpoint
+  read -rp "Bucket name: " bucket
+  read -rp "Access Key ID: " key_id
+  read -rsp "Secret Access Key (input hidden): " secret; echo
+  for value in "$endpoint" "$bucket" "$key_id" "$secret"; do
+    [ -n "$value" ] || { echo "a value is missing; nothing was saved" >&2; exit 1; }
+  done
+  (umask 077; printf 'OFFSITE_ENDPOINT=%s\nOFFSITE_BUCKET=%s\nOFFSITE_ACCESS_KEY_ID=%s\nOFFSITE_SECRET_ACCESS_KEY=%s\n' \
+    "$endpoint" "$bucket" "$key_id" "$secret" > "$CONFIG")
+  unset secret
+  echo "settings saved to $CONFIG (root only)"
+else
+  echo "keeping the settings in $CONFIG"
+fi
+chmod 0600 "$CONFIG"; chown root:root "$CONFIG"
+
+install -m 0755 -o root -g root "$HERE/kawave-offsite-backup.py" "$PROGRAM"
+if ! "$PROGRAM" check; then
+  echo "Not enabled. Fix the reason above and run this again;" >&2
+  echo "to enter the settings again, delete $CONFIG first." >&2
+  exit 1
+fi
+
+install -m 0644 -o root -g root "$HERE/khanect-kawave-offsite.service" /etc/systemd/system/
+install -m 0644 -o root -g root "$HERE/khanect-kawave-offsite.timer" /etc/systemd/system/
+systemctl daemon-reload
+echo "making the first copies"
+if ! systemctl start khanect-kawave-offsite.service; then
+  journalctl -u khanect-kawave-offsite.service -n 20 --no-pager >&2
+  exit 1
+fi
+systemctl enable --now khanect-kawave-offsite.timer
+"$PROGRAM" list
+systemctl list-timers khanect-kawave-offsite.timer --no-pager
+echo
+if ! grep -q "^KHANECT_BACKUP_STATUS_FILE=$STATUS\$" /etc/khanect/kawave.env; then
+  echo "For the Console's System page, add this line to /etc/khanect/kawave.env"
+  echo "and restart khanect-kawave-api.service:"
+  echo "  KHANECT_BACKUP_STATUS_FILE=$STATUS"
+fi

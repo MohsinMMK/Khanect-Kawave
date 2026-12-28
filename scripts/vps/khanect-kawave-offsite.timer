@@ -1,0 +1,11 @@
+[Unit]
+Description=Copy new Khanect Kawave backups off this server every hour
+
+[Timer]
+# Hourly, so the backup before each release is copied too, whoever made it.
+OnBootSec=10min
+OnUnitInactiveSec=1h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

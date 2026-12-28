@@ -129,7 +129,7 @@ All seven phases are built and released.
 | FU-07 | More registers on `Empty` kinds; extra success next-actions |
 | CON-1 | Console phase 1, separate super-admin account (owner decision 24 Oct 2026, [contract](specs/platform.md#approved-console-contract)): released 24 Oct 2026 with CON-2 to CON-9 ([what exists](specs/platform.md#built-so-far)). The owner's [Console account](operations.md#console-accounts) works, and the 23 Oct shop and the old owner-email setting are gone. Left: the 17 Oct shop marked internal from its Console record |
 | CON-3 | Console privacy wording: the proposed addition in the [contract](specs/platform.md#privacy-wording), saying what Khanect staff see, goes into the privacy policy once the owner has reviewed it with AUTH-5 |
-| CON-7 | Console backup status: the System page reads `KHANECT_BACKUP_STATUS_FILE`, which no backup job writes yet ([operations](operations.md#production-backups)) |
+| CON-7 | Off-server backup copies and the Console's backup status: built, waiting for the owner's Cloudflare bucket and access key, then the install on the VPS and one trial restore ([operations](operations.md#off-server-copies)) |
 | CON-10 | Deleting a closed shop's data: closing only suspends for good and keeps everything; deleting needs an owner decision on the retention period, then a reviewed delete with a checked backup |
 | CON-11 | Plan limit for tills: plans have no tills limit because a shop has one open till; add it with the multi-till work (POS-1) |
 | INV-1 | Invoices/quotes deferred: full vs partial return state, draft retention/purge, staff alerts for declined quotes, customer reference in register search, recurring invoices |
