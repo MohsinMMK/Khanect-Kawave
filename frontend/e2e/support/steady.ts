@@ -186,7 +186,11 @@ async function answerPinned(
  * passing through `pinTheDay`, and the picture would change tomorrow.
  */
 export async function expectNoRealDay(page: Page): Promise<void> {
-  const shown = await page.locator("body").innerText()
+  // The day the legal text last changed is part of that text, not a clock.
+  const shown = (await page.locator("body").innerText()).replace(
+    /^Last updated.*$/m,
+    ""
+  )
   const leaked = realDayTexts(new Date()).filter((text) => shown.includes(text))
   expect(leaked, "the real day is showing on a pictured screen").toEqual([])
 }
