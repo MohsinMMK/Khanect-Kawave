@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs"
 import { downloadCsv } from "@/lib/csv-download"
+import { buildCsv, type ExportColumn } from "@/lib/export-table"
 import { useT, type MessageKey } from "@/lib/i18n/i18n"
 import {
   formatBusinessDate,
@@ -57,10 +58,6 @@ function groupActivityByDay(events: readonly ActivityEvent[]) {
   return [...days.entries()]
 }
 
-function csvCell(value: string) {
-  return /[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
-}
-
 /**
  * Settings › Activity log: every change to sales, money, stock, team and
  * settings, read from the server's history with tabs by category, a
@@ -95,24 +92,29 @@ export function ActivityLogSection() {
   }
 
   function exportShown() {
-    const header = [
-      t("settings.activity.csv.date"),
-      t("settings.activity.csv.time"),
-      t("settings.activity.csv.person"),
-      t("settings.activity.csv.category"),
-      t("settings.activity.csv.what"),
+    const columns: ExportColumn<ActivityEvent>[] = [
+      {
+        header: t("settings.activity.csv.date"),
+        value: ({ at }) => shopDay(at) ?? "",
+      },
+      {
+        header: t("settings.activity.csv.time"),
+        value: ({ at }) => formatShopTime(new Date(at)),
+      },
+      {
+        header: t("settings.activity.csv.person"),
+        value: ({ actor_name }) => actor_name ?? "",
+      },
+      {
+        header: t("settings.activity.csv.category"),
+        value: ({ category }) => categoryLabel(category),
+      },
+      {
+        header: t("settings.activity.csv.what"),
+        value: ({ summary }) => summary,
+      },
     ]
-    const rows = events.map((event) => [
-      shopDay(event.at) ?? "",
-      formatShopTime(new Date(event.at)),
-      event.actor_name ?? "",
-      categoryLabel(event.category),
-      event.summary,
-    ])
-    downloadCsv(
-      `activity-log-${today}.csv`,
-      [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\n")
-    )
+    downloadCsv(`activity-log-${today}.csv`, buildCsv(columns, events))
   }
 
   const personItems = [

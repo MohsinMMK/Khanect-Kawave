@@ -11,6 +11,8 @@ import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
+import * as csvDownload from "@/lib/csv-download"
+
 import { ActivityLogSection } from "./settings-activity"
 import { DataSection } from "./settings-data"
 import { NotificationChannels } from "./settings-notification-channels"
@@ -374,6 +376,43 @@ describe("ActivityLogSection", () => {
         true
       )
     )
+  })
+})
+
+describe("Activity log download", () => {
+  it("keeps names and words from running as formulas in a spreadsheet", async () => {
+    stub((url) =>
+      url.includes("/api/activity-log")
+        ? json({
+            events: [
+              {
+                id: "e1",
+                at: "2026-12-09T09:00:00Z",
+                actor_name: '=HYPERLINK("https://example.com")',
+                category: "sales",
+                action: "sale.completed",
+                summary: "@SUM(A1), +1\rnext",
+                entity_kind: "sale",
+                entity_id: "x",
+              },
+            ],
+            day_counts: [],
+            people: [],
+            next_cursor: null,
+          })
+        : json({}, 404)
+    )
+    const download = vi
+      .spyOn(csvDownload, "downloadCsv")
+      .mockImplementation(() => {})
+    const user = renderPage(<ActivityLogSection />)
+    await screen.findByText(/@SUM/)
+    await user.click(screen.getByRole("button", { name: "Export shown" }))
+    const [header, row] = download.mock.calls[0]![1].split("\r\n")
+    expect(header).toBe('"Date","Time","Person","Category","What happened"')
+    expect(row).toContain(`"'=HYPERLINK(""https://example.com"")"`)
+    expect(row).toContain(`"'@SUM(A1), +1\rnext"`)
+    download.mockRestore()
   })
 })
 
