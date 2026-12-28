@@ -1,9 +1,13 @@
 import type { ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
-import { describe, expect, it, vi } from "vite-plus/test"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test"
 
 import { ChatHistoryPage } from "./chat-history-page"
+
+/** What reading the next page answers; null when there is none. */
+const more = vi.hoisted(() => ({ refusal: null as [number, string] | null }))
 
 const TITLE = "What should I order this week before the weekend rush starts?"
 
@@ -27,10 +31,12 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
     </a>
   ),
 }))
-vi.mock("@/lib/http", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/http")>()),
-  apiRequest: vi.fn(async (_method: string, path: string) =>
-    path.startsWith("/api/agent-chats")
+vi.mock("@/lib/http", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/http")>()
+  const answer = (path: string) => {
+    if (more.refusal && /cursor=|q=slow/.test(path))
+      throw new actual.ApiRequestError("English words", ...more.refusal)
+    return path.startsWith("/api/agent-chats")
       ? {
           chats: [
             {
@@ -42,7 +48,7 @@ vi.mock("@/lib/http", async (importOriginal) => ({
               favourite: false,
             },
           ],
-          next_cursor: null,
+          next_cursor: more.refusal ? "next" : null,
         }
       : {
           agents: [
@@ -58,8 +64,24 @@ vi.mock("@/lib/http", async (importOriginal) => ({
           settings: { keep_days: 90, allowed_roles: ["owner"], version: 1 },
           can_manage: true,
         }
-  ),
-}))
+  }
+  return {
+    ...actual,
+    apiRequest: vi.fn(async (_method: string, path: string) => answer(path)),
+  }
+})
+
+function renderHistory(query: string) {
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <ChatHistoryPage agentId="" query={query} onFilterChange={vi.fn()} />
+    </QueryClientProvider>
+  )
+}
 
 describe("ChatHistoryPage", () => {
   it("cuts a long title with dots in its own direction, and keeps an older day in order", async () => {
@@ -73,5 +95,28 @@ describe("ChatHistoryPage", () => {
     expect(title).toHaveAttribute("dir", "auto")
     // Without this, "5 Nov 2025" is reordered in an Arabic page.
     expect(screen.getByText("5 Nov 2025")).toHaveAttribute("dir", "ltr")
+  })
+
+  it("keeps the chats on screen when more cannot be read, and says why", async () => {
+    more.refusal = [429, "rate_limited"]
+    onTestFinished(() => void (more.refusal = null))
+    renderHistory("order")
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Load more" })
+    )
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Too many searches. Wait a minute, then try again."
+    )
+    expect(screen.getByRole("link", { name: TITLE })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled()
+  })
+
+  it("says that a search took too long", async () => {
+    more.refusal = [503, "statement_timeout"]
+    onTestFinished(() => void (more.refusal = null))
+    renderHistory("slow")
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Try a longer or different word."
+    )
   })
 })

@@ -24,10 +24,11 @@ export type AgentStop = {
 /** What the owner's AI settings add to the words, once they are read. */
 export type AgentStopFacts = Pick<AiPage, "included" | "plan" | "key">
 
-/** The buttons under a stop; the first two open Settings › AI. */
-export type AgentStopAction = "settings" | "own-key" | "again"
+/** The buttons under a stop; the first two open Settings › AI, the last a new chat. */
+export type AgentStopAction = "settings" | "own-key" | "again" | "new-chat"
 
-const isStop = (code: string) => code.startsWith("ai_")
+// A full chat stops the question too, though not because of AI.
+const isStop = (code: string) => code.startsWith("ai_") || code === "chat_full"
 
 /** The stop a refused request carries, or null for any other failure. */
 export function stopOfError(error: unknown, owner: boolean): AgentStop | null {
@@ -197,6 +198,13 @@ export function stopPart(
         ...(stop.code === "ai_key_problem" ? [] : [again])
       )
     }
+    case "chat_full":
+      return part(
+        "waiting",
+        t("agents.stop.full.title"),
+        t("agents.stop.full.text"),
+        button("new-chat", t("agents.chat.startNew"))
+      )
     case "ai_answer_pending":
       return part(
         "waiting",

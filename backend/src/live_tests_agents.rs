@@ -535,7 +535,7 @@ async fn agents_are_shaped_by_their_manager_and_chats_stay_with_their_person() {
 
     // Searches are counted per person; the plain list is not a search.
     let mut answers = Vec::new();
-    while answers.last() != Some(&StatusCode::TOO_MANY_REQUESTS) && answers.len() < 70 {
+    while answers.last() != Some(&StatusCode::TOO_MANY_REQUESTS) && answers.len() < 200 {
         answers.push(read(&router, "/api/agent-chats?q=oldest", manager).await.0);
     }
     assert_eq!(answers.pop(), Some(StatusCode::TOO_MANY_REQUESTS));

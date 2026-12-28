@@ -206,7 +206,7 @@ export function AgentConversation({
   }
 
   function startNew() {
-    // The words typed for the chat that is gone go into the new one.
+    // The words typed for a chat that is gone or full go into the new one.
     carryWords(draft, draftOf(drafts, agent.id, null))
     onChatChange(null)
   }
@@ -296,7 +296,9 @@ export function AgentConversation({
                       agent={agent}
                       parts={[stops.partOf(refused)]}
                       onErrorAction={(_, action) =>
-                        stops.act(action, () => retry(outgoing.text))
+                        action === "new-chat"
+                          ? startNew()
+                          : stops.act(action, () => retry(outgoing.text))
                       }
                     />
                   ) : null

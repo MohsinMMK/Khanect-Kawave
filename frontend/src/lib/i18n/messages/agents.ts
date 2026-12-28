@@ -155,6 +155,9 @@ export const agentsEn = {
   "agents.stop.askAgain": "You can ask it again.",
   "agents.stop.pending.title": "The last answer is still being written",
   "agents.stop.pending.text": "Send this once it is finished.",
+  "agents.stop.full.title": "This chat is full",
+  "agents.stop.full.text":
+    "Start a new chat to go on. Your message moves with you.",
   "agents.stop.busy.title": "Too many questions right now",
   "agents.stop.busy.text": "Wait a few minutes, then try again.",
   "agents.stop.action.setUp": "Set up AI",
@@ -319,6 +322,9 @@ export const agentsEn = {
   "agents.history.clear": "Clear search",
   "agents.history.loadMore": "Load more",
   "agents.history.failed": "Chats could not load.",
+  "agents.history.tooMany": "Too many searches. Wait a minute, then try again.",
+  "agents.history.tooLong":
+    "This search took too long. Try a longer or different word.",
 
   // Settings › Agents
   "agents.settings.description":
@@ -496,6 +502,8 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.stop.askAgain": "يمكنك طرحه مرة أخرى.",
   "agents.stop.pending.title": "ما زالت الإجابة السابقة تُكتب",
   "agents.stop.pending.text": "أرسل هذا بعد أن تنتهي.",
+  "agents.stop.full.title": "هذه المحادثة ممتلئة",
+  "agents.stop.full.text": "ابدأ محادثة جديدة للمتابعة. رسالتك تنتقل معك.",
   "agents.stop.busy.title": "أسئلة كثيرة الآن",
   "agents.stop.busy.text": "انتظر بضع دقائق ثم حاول مرة أخرى.",
   "agents.stop.action.setUp": "إعداد الذكاء الاصطناعي",
@@ -648,6 +656,8 @@ export const agentsAr: Record<keyof typeof agentsEn, string> = {
   "agents.history.clear": "مسح البحث",
   "agents.history.loadMore": "تحميل المزيد",
   "agents.history.failed": "تعذّر تحميل المحادثات.",
+  "agents.history.tooMany": "عمليات بحث كثيرة. انتظر دقيقة ثم حاول مرة أخرى.",
+  "agents.history.tooLong": "استغرق البحث وقتًا طويلًا. جرّب كلمة أطول أو مختلفة.",
 
   "agents.settings.description":
     "يجيبون عن أسئلة متجرك ولا يغيّرون أي سجل أبدًا. أوقف أحدهم فيختفي من صفحة المساعدين.",

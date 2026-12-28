@@ -28,7 +28,7 @@ Each shop has one payer, kept in `ai_settings.payer`:
 - Paying again while a plan runs starts the new term when that plan ends, after any terms that already join it without a gap; with no plan running it starts now. The operator may also start it at once.
 - At zero only AI answers stop. Nothing else in the shop changes.
 - Limits the owner may set: most questions one person asks in a period, and, with an own key, most questions the shop asks in a month. The period is the month of the running AI plan for `kawave`, and the calendar month in the shop's time zone for `own_key` and for a shop with only included questions.
-- A chat holds 200 messages, questions and answers together; a full one says to start a new chat. A person's searches through their chats are limited to 30 a minute and 3 seconds each.
+- A chat holds 200 messages, questions and answers together; a full one says to start a new chat. A person's searches through their chats are limited to 90 a minute (each page of results is one) and 3 seconds each.
 - Fixed protection: one question at a time in a chat, 2 at a time per person, 3 per shop, 8 on the server, 30 taken per person in 10 minutes whatever became of them, and a daily ceiling (UTC day) for all shops together on Kawave's key that the operator sets. Failed and stopped questions count towards the last two.
 
 ### Questions in the shop's plan

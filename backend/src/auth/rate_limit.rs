@@ -261,9 +261,10 @@ pub async fn reserve_ai_key_try(pool: &PgPool, business_id: &str) -> Result<(), 
 pub const ASK_MAX: u32 = 60;
 pub const ASK_WINDOW: StdDuration = StdDuration::from_secs(60);
 
-/// Searches of their own chats one person may run in the same window; typing
-/// sends one only when it rests.
-pub const CHAT_SEARCH_MAX: u32 = 30;
+/// Searches of their own chats one person may run in the same window, each
+/// page of results counting as one. The screen sends one when typing rests,
+/// and reads every loaded page again after a change.
+pub const CHAT_SEARCH_MAX: u32 = 90;
 
 /// A fixed-window count per person kept in memory, for a limit that must not
 /// cost a database write. The server is one process; a restart forgets it.

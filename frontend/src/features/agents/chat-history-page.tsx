@@ -25,7 +25,8 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { SectionTitle } from "@/components/workspace-heading"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { useT } from "@/lib/i18n/i18n"
+import { ApiRequestError } from "@/lib/http"
+import { useT, type MessageKey } from "@/lib/i18n/i18n"
 import { formatShopDay, formatShopTime, shopToday } from "@/lib/shop-time"
 
 import { FavouriteButton } from "./agent-chat"
@@ -46,7 +47,15 @@ import {
 } from "./agents-model"
 
 /** How long typing rests before the search is sent. */
-const SEARCH_PAUSE_MS = 300
+const SEARCH_PAUSE_MS = 500
+
+/** Why the list could not be read, in the person's language. */
+function failedKey(error: unknown): MessageKey {
+  const code = error instanceof ApiRequestError ? error.code : null
+  if (code === "rate_limited") return "agents.history.tooMany"
+  if (code === "statement_timeout") return "agents.history.tooLong"
+  return "agents.history.failed"
+}
 
 /**
  * Chat history: every saved chat the person can see, newest first, grouped
@@ -161,10 +170,10 @@ export function ChatHistoryPage({
               : t("agents.denied.text")
           }
         />
-      ) : agents.isError || chats.isError ? (
+      ) : agents.isError || (chats.isError && !chats.data) ? (
         <ErrorAlert
           error={agents.error ?? chats.error}
-          recovery={t("agents.history.failed")}
+          recovery={t(failedKey(agents.error ?? chats.error))}
           onRetry={() =>
             void (agents.isError ? agents.refetch() : chats.refetch())
           }
@@ -235,6 +244,12 @@ export function ChatHistoryPage({
               </ul>
             </section>
           ))}
+          {chats.isError ? (
+            // The chats already read stay on screen.
+            <p role="alert" className="text-center text-sm text-destructive">
+              {t(failedKey(chats.error))}
+            </p>
+          ) : null}
           {chats.hasNextPage ? (
             <Button
               type="button"

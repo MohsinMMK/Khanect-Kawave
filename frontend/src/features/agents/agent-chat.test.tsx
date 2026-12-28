@@ -49,7 +49,7 @@ const server = vi.hoisted(() => ({
   /** The message is saved, but the answer gets lost on the way back. */
   losesAnswer: false,
   /** Every send is refused with this. */
-  refusal: null as { status: number; message: string } | null,
+  refusal: null as { status: number; message: string; code?: string } | null,
   /** Reading a chat fails with this status; 0 reads it. */
   readFails: 0,
   posts: [] as Array<{ path: string; body: Record<string, unknown> }>,
@@ -121,7 +121,7 @@ vi.mock("@/lib/http", async (importOriginal) => {
             throw new actual.ApiRequestError(
               server.refusal.message,
               server.refusal.status,
-              "refused"
+              server.refusal.code ?? "refused"
             )
           if (server.failures > 0) {
             server.failures -= 1
@@ -488,6 +488,27 @@ describe("AgentConversation", () => {
     await user.keyboard("{Enter}")
     expect(await findBox()).toHaveTextContent(/^Who pays late\?$/)
     expect(screen.queryByText("Not sent")).toBeNull()
+  })
+
+  it("offers a new chat when this one is full, and takes the message along", async () => {
+    const user = userEvent.setup()
+    renderChat(null)
+    await user.type(await findBox(), "Hello{Enter}")
+    await screen.findByText(REPLY, SEEN)
+    server.refusal = {
+      status: 409,
+      message: "This chat is full. Start a new chat to go on.",
+      code: "chat_full",
+    }
+    await user.type(await findBox(), "Who pays late?{Enter}")
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This chat is full. Start a new chat to go on. Your message moves with you."
+    )
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+    server.refusal = null
+    await user.click(screen.getByRole("button", { name: "Start a new chat" }))
+    expect(await findBox()).toHaveTextContent(/^Who pays late\?$/)
+    expect(screen.queryByText("This chat is full")).toBeNull()
   })
 
   it("waits for the internet and says so", async () => {

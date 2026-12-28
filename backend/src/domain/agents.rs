@@ -1064,7 +1064,15 @@ pub(crate) async fn open_chat(
     let chat = own_chat(&mut *tx, person.id, id, false).await?;
     // A chat from before the limit may be longer: its newest messages.
     let from = (chat.message_count - CHAT_MESSAGES_MAX).max(0) + 1;
-    let messages = messages(&mut tx, id, from, None).await?;
+    let mut messages = messages(&mut tx, id, from, None).await?;
+    if from > 1
+        && messages
+            .first()
+            .is_some_and(|first| first.role == "assistant")
+    {
+        // An answer whose question is not shown says nothing.
+        messages.remove(0);
+    }
     let opened = with_answer(&mut tx, person, chat, messages).await?;
     tx.commit().await?;
     Ok(opened)
