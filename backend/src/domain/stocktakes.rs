@@ -1129,6 +1129,7 @@ async fn capture_expected(
     .bind(location_id)
     .fetch_all(&mut **tx)
     .await?;
+    let mut lines = ExpectedLines::default();
     for row in rows {
         let qty: Decimal = row.try_get("qty")?;
         let value: Decimal = row.try_get("value")?;
@@ -1140,20 +1141,7 @@ async fn capture_expected(
         } else {
             Decimal::ZERO
         };
-        sqlx::query(
-            "INSERT INTO stocktake_expected_lines (
-                id, session_id, variant_id, expected_quantity,
-                expected_unit_cost, expected_value
-             ) VALUES ($1,$2,$3,$4,$5,$6)",
-        )
-        .bind(new_id())
-        .bind(session_id)
-        .bind(row.try_get::<String, _>("variant_id")?)
-        .bind(qty)
-        .bind(avg)
-        .bind(value)
-        .execute(&mut **tx)
-        .await?;
+        lines.push(row.try_get("variant_id")?, None, qty, avg, value);
     }
     let snapshot_max_seq: Option<i64> =
         sqlx::query_scalar("SELECT MAX(event_seq) FROM stock_cost_events WHERE location_id = $1")
@@ -1175,21 +1163,73 @@ async fn capture_expected(
     .await?;
     for device in devices {
         let cost: Decimal = device.try_get("current_cost")?;
+        lines.push(
+            device.try_get("variant_id")?,
+            Some(device.try_get("id")?),
+            Decimal::ONE,
+            cost,
+            cost,
+        );
+    }
+    lines.save_tx(tx, session_id).await
+}
+
+/// What a count expects, a column each, saved in one statement: every sale
+/// waits on the location while a count is captured.
+#[derive(Default)]
+struct ExpectedLines {
+    ids: Vec<String>,
+    variant_ids: Vec<String>,
+    device_ids: Vec<Option<String>>,
+    quantities: Vec<Decimal>,
+    unit_costs: Vec<Decimal>,
+    values: Vec<Decimal>,
+}
+
+impl ExpectedLines {
+    fn push(
+        &mut self,
+        variant_id: String,
+        device_id: Option<String>,
+        quantity: Decimal,
+        unit_cost: Decimal,
+        value: Decimal,
+    ) {
+        self.ids.push(new_id());
+        self.variant_ids.push(variant_id);
+        self.device_ids.push(device_id);
+        self.quantities.push(quantity);
+        self.unit_costs.push(unit_cost);
+        self.values.push(value);
+    }
+
+    async fn save_tx(
+        self,
+        tx: &mut Transaction<'_, Postgres>,
+        session_id: &str,
+    ) -> Result<(), AppError> {
         sqlx::query(
             "INSERT INTO stocktake_expected_lines (
                 id, session_id, variant_id, device_id, expected_quantity,
                 expected_unit_cost, expected_value
-             ) VALUES ($1,$2,$3,$4,1,$5,$5)",
+             )
+             SELECT line.id, $1, line.variant_id, line.device_id, line.quantity,
+                    line.unit_cost, line.value
+             FROM UNNEST($2::text[], $3::text[], $4::text[], $5::numeric[],
+                         $6::numeric[], $7::numeric[])
+                  AS line(id, variant_id, device_id, quantity, unit_cost, value)",
         )
-        .bind(new_id())
         .bind(session_id)
-        .bind(device.try_get::<String, _>("variant_id")?)
-        .bind(device.try_get::<String, _>("id")?)
-        .bind(cost)
+        .bind(self.ids)
+        .bind(self.variant_ids)
+        .bind(self.device_ids)
+        .bind(self.quantities)
+        .bind(self.unit_costs)
+        .bind(self.values)
         .execute(&mut **tx)
         .await?;
+        Ok(())
     }
-    Ok(())
 }
 
 async fn compute_stale(
