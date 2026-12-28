@@ -11,6 +11,8 @@ with Python 3 and OpenSSL, without the server.
                file the Console reads
   check        proves the setup: the access key works, cannot change the
                bucket's rules, and cannot delete a stored object
+  after        (from the service, when it ends) marks the status failed when a
+               run was stopped before it could say so itself
   list         shows the snapshots in the bucket
   fetch NAME DIR
                downloads one snapshot into a new folder and verifies it
@@ -392,8 +394,29 @@ def write_status(path, finished_at, ok, size=None):
     os.replace(waiting, path)
 
 
+def last_copy(path):
+    """The time and size of the newest copy, as the last status said."""
+    try:
+        with open(path, encoding="utf-8") as file:
+            status = json.load(file)
+        return str(status["finished_at"]), int(status["size_bytes"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def write_failed(path):
+    """Failed, still with the time of the newest copy when one is known."""
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    at, size = last_copy(path) or (now, None)
+    write_status(path, at, False, size)
+
+
 def copy_all(settings, key_file, folder):
-    """Copy what is missing. Returns the newest snapshot in the bucket and its size."""
+    """Copy what is missing.
+
+    Returns the newest snapshot in the bucket with its size, or None, and what
+    went wrong with single snapshots.
+    """
     bucket, key = read_settings(settings), read_key(key_file)
     names = finished_snapshots(folder)
     if not names:
@@ -416,28 +439,41 @@ def copy_all(settings, key_file, folder):
             # One bad snapshot must not keep the others here.
             problems.append(str(problem))
             continue
+        except OSError as error:
+            problems.append(f"{name} cannot be read: {error.strerror}")
+            continue
         say(f"copied {name}")
-    if problems:
-        raise Problem("; ".join(problems))
     stored = copies(bucket)
     whole = [name for name, files in stored.items() if sealed(files)]
     if not whole:
-        raise Problem("the bucket holds no finished copy")
+        return None, [*problems, "the bucket holds no finished copy"]
     newest = max(whole)
-    return newest, sum(size for size, _ in stored[newest].values())
+    return (newest, sum(size for size, _ in stored[newest].values())), problems
 
 
 def run(options):
     try:
-        newest, size = copy_all(options.config, options.key, options.backups)
+        newest, problems = copy_all(options.config, options.key, options.backups)
     except Exception:
-        now = datetime.datetime.now(datetime.timezone.utc)
-        write_status(options.status, now.strftime("%Y-%m-%dT%H:%M:%SZ"), False)
+        write_failed(options.status)
         raise
-    # The time of the newest snapshot that is off the server, not of this run:
-    # when backups stop, the Console sees it grow old.
-    write_status(options.status, taken_at(newest), True, size)
-    say(f"newest copy: {newest}, {size} bytes")
+    if newest is None:
+        write_failed(options.status)
+    else:
+        # The time of the newest snapshot that is off the server, not of this
+        # run: when backups stop, the Console sees it grow old.
+        name, size = newest
+        write_status(options.status, taken_at(name), not problems, size)
+        say(f"newest copy: {name}, {size} bytes")
+    if problems:
+        raise Problem("; ".join(problems))
+
+
+def after(options):
+    # systemd tells how the service ended; a run it had to stop (too long, too
+    # much memory) could not write its own status.
+    if os.environ.get("SERVICE_RESULT", "success") != "success":
+        write_failed(options.status)
 
 
 def check(options):
@@ -522,6 +558,7 @@ def arguments(argv):
     parser.set_defaults(work=run)
     commands = parser.add_subparsers()
     commands.add_parser("run").set_defaults(work=run)
+    commands.add_parser("after").set_defaults(work=after)
     commands.add_parser("check").set_defaults(work=check)
     commands.add_parser("list").set_defaults(work=show)
     fetching = commands.add_parser("fetch")
@@ -537,6 +574,9 @@ def main(argv=None):
         options.work(options)
     except Problem as problem:
         complain(f"off-server backup: {problem}")
+        return 1
+    except OSError as error:
+        complain(f"off-server backup: {error}")
         return 1
     return 0
 

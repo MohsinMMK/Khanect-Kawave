@@ -11,6 +11,10 @@ backend/target/
 !.env.example
 backend/.env
 *.local
+offsite.env
+backup.key
+*.dump
+*.enc
 
 # Logs and OS
 logs/

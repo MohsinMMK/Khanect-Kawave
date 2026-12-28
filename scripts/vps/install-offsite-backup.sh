@@ -2,8 +2,9 @@
 # One-time install of the off-server backup copies on the production VPS.
 # First create the bucket, its rules and its access key: docs/operations.md,
 # "Off-server copies". Then, from the Mac repository root:
-#   scp -r scripts/vps khanect-vps:/tmp/kawave-offsite
-#   ssh -t khanect-vps 'sudo bash /tmp/kawave-offsite/install-offsite-backup.sh; sudo rm -rf /tmp/kawave-offsite'
+#   D=$(ssh khanect-vps mktemp -d)
+#   scp -r scripts/vps "khanect-vps:$D/"
+#   ssh -t khanect-vps "sudo bash $D/vps/install-offsite-backup.sh; sudo rm -rf $D"
 # Asks for the access key without echoing the secret, proves the setup and
 # makes the first copies before it enables the timer. Re-running updates the
 # program and units and keeps the saved settings.
@@ -36,13 +37,19 @@ else
 fi
 chmod 0600 "$CONFIG"; chown root:root "$CONFIG"
 
-install -m 0755 -o root -g root "$HERE/kawave-offsite-backup.py" "$PROGRAM"
-if ! "$PROGRAM" check; then
-  echo "Not enabled. Fix the reason above and run this again;" >&2
+# This version proves itself before it takes the installed one's place.
+if ! python3 "$HERE/kawave-offsite-backup.py" check; then
+  if systemctl is-enabled --quiet khanect-kawave-offsite.timer 2>/dev/null; then
+    echo "Nothing was changed; the version installed before still runs every hour." >&2
+  else
+    echo "Nothing was installed." >&2
+  fi
+  echo "Fix the reason above and run this again;" >&2
   echo "to enter the settings again, delete $CONFIG first." >&2
   exit 1
 fi
 
+install -m 0755 -o root -g root "$HERE/kawave-offsite-backup.py" "$PROGRAM"
 install -m 0644 -o root -g root "$HERE/khanect-kawave-offsite.service" /etc/systemd/system/
 install -m 0644 -o root -g root "$HERE/khanect-kawave-offsite.timer" /etc/systemd/system/
 systemctl daemon-reload

@@ -121,24 +121,29 @@ Beside these, the Console can pause Kawave AI for every shop at once, and its da
 **Install on the VPS** from the repository root:
 
 ```sh
-scp -r scripts/vps khanect-vps:/tmp/kawave-offsite
-ssh -t khanect-vps 'sudo bash /tmp/kawave-offsite/install-offsite-backup.sh; sudo rm -rf /tmp/kawave-offsite'
+D=$(ssh khanect-vps mktemp -d)
+scp -r scripts/vps "khanect-vps:$D/"
+ssh -t khanect-vps "sudo bash $D/vps/install-offsite-backup.sh; sudo rm -rf $D"
 ```
 
-It asks for the four values without echoing the secret (saved root-only in `/etc/khanect/kawave-offsite.env`) and enables the timer only after `check` proves that the access key works, cannot change the bucket's rules and cannot delete a stored object, and after the first copies are made. Running it again updates the program and keeps the settings.
+It asks for the four values without echoing the secret (saved root-only in `/etc/khanect/kawave-offsite.env`) and enables the timer only after `check` proves that the access key works, cannot change the bucket's rules and cannot delete a stored object, and after the first copies are made. Running it again updates the program and keeps the settings; a version that fails `check` is not installed.
 
 **Watch it.** Each run writes `/var/lib/khanect-kawave-offsite/status.json` for the Console's System page; add `KHANECT_BACKUP_STATUS_FILE=/var/lib/khanect-kawave-offsite/status.json` to `/etc/khanect/kawave.env` once and restart the API. The page then shows the time of the newest backup that is **off the server**: *failed* when the last run failed, *late* when that backup is over 36 hours old, which also happens when the backup job or this timer stops. No message is sent; `journalctl -u khanect-kawave-offsite.service` has the reason. `sudo khanect-kawave-offsite list` shows the copies.
 
-**Get a copy back**, on any computer with Python 3.9 and OpenSSL, also when the server is gone: make a new R2 token (Object Read only is enough), write the four `OFFSITE_…` lines of the settings file into `offsite.env`, put the saved key in `backup.key`, `chmod 600` both, then:
+**Get a copy back**, on any computer with Python 3.9 and OpenSSL, also when the server is gone. Work in a private folder outside this repository, because it will hold the key and the shops' data. Make a new R2 token (Object Read only is enough), then from the repository root:
 
 ```sh
-python3 scripts/vps/kawave-offsite-backup.py --config offsite.env --key backup.key list
-python3 scripts/vps/kawave-offsite-backup.py --config offsite.env --key backup.key fetch 20270101T040000Z restored
-openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:backup.key \
-  -in restored/database.dump.enc -out restored/database.dump
+D=$(mktemp -d)
+(umask 077; touch "$D/offsite.env" "$D/backup.key"); echo "$D"
+# Fill in both files now: offsite.env with OFFSITE_ENDPOINT=, OFFSITE_BUCKET=,
+# OFFSITE_ACCESS_KEY_ID= and OFFSITE_SECRET_ACCESS_KEY=; backup.key with the saved key.
+python3 scripts/vps/kawave-offsite-backup.py --config "$D/offsite.env" --key "$D/backup.key" list
+python3 scripts/vps/kawave-offsite-backup.py --config "$D/offsite.env" --key "$D/backup.key" fetch 20270101T040000Z "$D/restored"
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass "file:$D/backup.key" \
+  -in "$D/restored/database.dump.enc" -out "$D/restored/database.dump"
 ```
 
-`fetch` fails when a copy was changed, swapped or cut short, or when the key is not the right one. `database.dump` is a `pg_dump` custom-format file for `pg_restore`; `config-release.tar.gz.enc` opens the same way and holds the settings, units and release. Try this once after installing, and after any change to the backup job.
+`fetch` fails when a copy was changed, swapped or cut short, or when the key is not the right one. `database.dump` is a `pg_dump` custom-format file for `pg_restore`; `config-release.tar.gz.enc` opens the same way and holds the settings, units and release. The Caddy routes are not in it; [Topology](#production-topology) describes them. Delete the folder when done (`rm -rf "$D"`). Try this once after installing, and after any change to the backup job.
 
 ## Release procedure
 

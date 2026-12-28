@@ -304,6 +304,36 @@ class OffsiteTests(unittest.TestCase):
         code, text = self.call()
         self.assertEqual(code, 1)
         self.assertIn("InternalError", text)
+        # Failed, and still the time of the newest copy that is safe.
+        self.assertEqual(
+            {**self.said(), "size_bytes": None},
+            {"finished_at": "2027-01-02T04:00:00Z", "ok": False, "size_bytes": None},
+        )
+
+    def test_a_run_that_was_stopped_is_marked_failed(self):
+        self.snapshot(NEW)
+        self.assertEqual(self.call()[0], 0)
+        good = self.said()
+        for result, ok in (("success", True), ("timeout", False), ("oom-kill", False)):
+            with patch.dict(OFFSITE.os.environ, {"SERVICE_RESULT": result}):
+                self.assertEqual(self.call("after")[0], 0)
+            self.assertEqual(self.said(), {**good, "ok": ok})
+
+    def test_a_snapshot_the_disk_cannot_read_does_not_hold_back_the_others(self):
+        self.snapshot(OLD)
+        self.snapshot(NEW)
+        real = OFFSITE.checked
+
+        def failing(file, expected, label):
+            if label.startswith(NEW):
+                raise OSError(5, "Input/output error")
+            return real(file, expected, label)
+
+        with patch.object(OFFSITE, "checked", failing):
+            code, text = self.call()
+        self.assertEqual(code, 1)
+        self.assertIn(f"{NEW} cannot be read: Input/output error", text)
+        self.assertEqual(self.said()["finished_at"], "2027-01-01T04:00:00Z")
         self.assertFalse(self.said()["ok"])
 
     def test_never_leaves_other_contents_unnoticed(self):
