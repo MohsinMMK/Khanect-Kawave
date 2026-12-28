@@ -15,7 +15,9 @@ pub(crate) mod apps;
 pub(crate) mod caller;
 pub(crate) mod credentials;
 pub(crate) mod events;
+pub(crate) mod incoming;
 pub(crate) mod limits;
+pub(crate) mod mail;
 pub(crate) mod mcp;
 pub(crate) mod oauth;
 pub(crate) mod records;
@@ -44,6 +46,9 @@ const SEAL_KEY_ENV: &str = "KHANECT_INTEGRATIONS_SEAL_KEY";
 /// `on` once the web server sends the two `/.well-known/oauth-*` addresses
 /// here. Before that a tool looking there would read the app's own page.
 const DISCOVERY_ENV: &str = "KHANECT_INTEGRATIONS_DISCOVERY";
+/// The signing secret Resend shows for the webhook that tells whether an
+/// email arrived.
+const MAIL_SECRET_ENV: &str = "KHANECT_MAIL_WEBHOOK_SECRET";
 /// Tests only: the one receiver on this computer that may be used.
 const TEST_RECEIVER_ENV: &str = "KHANECT_WEBHOOK_TEST_RECEIVER";
 
@@ -57,10 +62,11 @@ pub(crate) enum Scope {
     PaymentsRead,
     PurchasesRead,
     WebhooksManage,
+    IncomingRead,
 }
 
 impl Scope {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::SalesRead,
         Self::StockRead,
         Self::CustomersRead,
@@ -68,6 +74,7 @@ impl Scope {
         Self::PaymentsRead,
         Self::PurchasesRead,
         Self::WebhooksManage,
+        Self::IncomingRead,
     ];
 
     pub(crate) const fn as_str(self) -> &'static str {
@@ -79,6 +86,7 @@ impl Scope {
             Self::PaymentsRead => "payments.read",
             Self::PurchasesRead => "purchases.read",
             Self::WebhooksManage => "webhooks.manage",
+            Self::IncomingRead => "incoming.read",
         }
     }
 
@@ -124,6 +132,10 @@ pub(crate) struct Integrations {
     pub(crate) requests: limits::Window,
     /// Refused keys from each network address in a minute.
     pub(crate) refusals: limits::Window,
+    /// Requests to each incoming address in a minute.
+    pub(crate) arrivals: limits::Window,
+    /// What Resend signs its delivery news with.
+    mail_secret: Option<String>,
 }
 
 impl fmt::Debug for Integrations {
@@ -160,6 +172,13 @@ impl Integrations {
                 "webhooks may also go to the test receiver {receiver}"
             ));
         }
+        let mail_secret = read(MAIL_SECRET_ENV).filter(|secret| !secret.trim().is_empty());
+        if mail_secret
+            .as_deref()
+            .is_some_and(|secret| signing::key_of(secret.trim()).is_none())
+        {
+            warnings.push(format!("{MAIL_SECRET_ENV} is not a signing secret"));
+        }
         Arc::new(Self {
             seal_key,
             discovery: origin.is_some() && read(DISCOVERY_ENV).as_deref() == Some("on"),
@@ -172,6 +191,8 @@ impl Integrations {
             known: caller::KnownApps::default(),
             requests: limits::Window::new(limits::REQUESTS_A_MINUTE),
             refusals: limits::Window::new(limits::REFUSALS_A_MINUTE),
+            arrivals: limits::Window::new(limits::ARRIVALS_A_MINUTE),
+            mail_secret,
         })
     }
 
@@ -192,6 +213,10 @@ impl Integrations {
     /// Whether a tool can find the sign-in by itself.
     pub(crate) fn discovery(&self) -> bool {
         self.discovery
+    }
+
+    pub(crate) fn mail_secret(&self) -> Option<&str> {
+        self.mail_secret.as_deref().map(str::trim)
     }
 
     /// Where webhooks may be sent.

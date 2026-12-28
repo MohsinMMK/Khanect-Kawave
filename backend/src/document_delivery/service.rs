@@ -312,6 +312,7 @@ pub async fn process_one(
         GuardDecision::Send(prepared) => prepared,
     };
     let message = DocumentMessage {
+        business_id: business_id.to_owned(),
         dedupe_key: claim.delivery.id.clone(),
         recipient: claim.delivery.recipient.clone(),
         subject: prepared.subject,

@@ -5,6 +5,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 pub(crate) const REQUESTS_A_MINUTE: u32 = 300;
+pub(crate) const ARRIVALS_A_MINUTE: u32 = 120;
 /// Far above a mistyped key, far below a search for one.
 pub(crate) const REFUSALS_A_MINUTE: u32 = 30;
 const MINUTE: Duration = Duration::from_secs(60);

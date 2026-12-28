@@ -1125,6 +1125,8 @@ pub(crate) fn router_with_document_dependencies(
         .merge(crate::integrations::api::routes())
         .merge(crate::integrations::mcp::routes(&state))
         .merge(crate::integrations::oauth::routes(&state))
+        .merge(crate::integrations::incoming::routes())
+        .merge(crate::integrations::mail::routes())
         .layer(axum::Extension(dependencies))
         .layer(middleware::map_response(safe_response_headers))
         // Each request keeps its shop's currency and minor units; sign-in fills them.
@@ -1149,7 +1151,7 @@ impl<B> MakeSpan<B> for PathOnlySpan {
         tracing::debug_span!(
             "request",
             method = %request.method(),
-            path = %request.uri().path(),
+            path = %crate::integrations::incoming::path_for_logs(request.uri().path()),
             version = ?request.version(),
         )
     }

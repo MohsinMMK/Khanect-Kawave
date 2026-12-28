@@ -193,11 +193,14 @@ CREATE TABLE kawave_control.incoming_hooks (
     last_received_at TIMESTAMPTZ,
     refused_count INTEGER NOT NULL DEFAULT 0,
     last_refused_at TIMESTAMPTZ,
+    last_refused_for TEXT,
     created_by_user_id TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    -- Empty until the owner pastes it: most senders show their secret only
+    -- once they know the address. Everything is refused meanwhile.
     CONSTRAINT incoming_hooks_secret_shape
-        CHECK ((check_kind = 'address') = (sealed_secret IS NULL))
+        CHECK (check_kind <> 'address' OR sealed_secret IS NULL)
 );
 
 CREATE INDEX incoming_hooks_shop_idx ON kawave_control.incoming_hooks (business_id);

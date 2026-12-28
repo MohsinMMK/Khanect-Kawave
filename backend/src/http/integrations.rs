@@ -16,6 +16,9 @@ use crate::error::AppError;
 use crate::integrations::apps::{self, AppKind, AppRow, NewApp};
 use crate::integrations::checked_scopes;
 use crate::integrations::events::{Event, checked_events};
+use crate::integrations::incoming::{
+    self, Check, HookRow, IncomingEvent, IncomingEventBody, Wanted,
+};
 use crate::integrations::oauth::{self, Asked, Question};
 use crate::integrations::webhooks::{
     self, By, Change, DeliveryDetail, DeliveryRow, EndpointRow, HeaderWrite, NewEndpoint,
@@ -53,6 +56,28 @@ pub fn routes() -> Router<AppState> {
             "/api/integrations/deliveries/{id}/send-again",
             post(send_again),
         )
+        .route("/api/integrations/incoming", post(create_incoming))
+        .route(
+            "/api/integrations/incoming/{id}/update",
+            post(update_incoming),
+        )
+        .route("/api/integrations/incoming/{id}/turn", post(turn_incoming))
+        .route(
+            "/api/integrations/incoming/{id}/new-address",
+            post(new_incoming_address),
+        )
+        .route(
+            "/api/integrations/incoming/{id}/remove",
+            post(remove_incoming),
+        )
+        .route(
+            "/api/integrations/incoming/{id}/events",
+            get(list_incoming_events),
+        )
+        .route(
+            "/api/integrations/incoming-events/{id}",
+            get(read_incoming_event),
+        )
 }
 
 fn owner_pool(state: &AppState, user: &AuthUser) -> Result<sqlx::PgPool, AppError> {
@@ -64,11 +89,12 @@ fn owner_pool(state: &AppState, user: &AuthUser) -> Result<sqlx::PgPool, AppErro
 struct Page {
     apps: Vec<AppRow>,
     webhooks: Vec<EndpointRow>,
+    incoming: Vec<HookRow>,
     /// What can be announced, in the order to show it.
     events: Vec<EventChoice>,
     /// Where an app finds the API.
     api_url: String,
-    /// Whether webhooks can be used on this Kawave.
+    /// Whether webhooks, both ways, can be used on this Kawave.
     webhooks_ready: bool,
 }
 
@@ -85,6 +111,7 @@ async fn page(state: &AppState, pool: &sqlx::PgPool) -> Result<Page, AppError> {
     Ok(Page {
         apps: apps::list(&mut conn, &business_id).await?,
         webhooks: webhooks::list(&mut conn, &business_id, None).await?,
+        incoming: incoming::list(&mut conn, &business_id).await?,
         events: Event::ALL
             .into_iter()
             .map(|event| EventChoice {
@@ -500,6 +527,182 @@ async fn send_again(
     tx.commit().await?;
     Ok(Json(sent))
 }
+
+// ---- incoming webhooks ----
+
+/// An incoming address, shown whole once.
+#[derive(Serialize)]
+struct MadeIncoming {
+    incoming: HookRow,
+    address: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IncomingWrite {
+    name: String,
+    check: Check,
+    /// Left out: added later, or kept as it is.
+    secret: Option<String>,
+    #[serde(default)]
+    proof: Proof,
+}
+
+impl IncomingWrite {
+    fn parts(self) -> Result<(Wanted, Proof), AppError> {
+        let wanted = Wanted {
+            name: self.name,
+            check: self.check.checked()?,
+            secret: self.secret.filter(|secret| !secret.trim().is_empty()),
+        };
+        Ok((wanted, self.proof))
+    }
+}
+
+async fn create_incoming(
+    State(state): State<AppState>,
+    user: AuthUser,
+    request: Sent<IncomingWrite>,
+) -> Result<(StatusCode, Json<MadeIncoming>), AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let (wanted, proof) = json_body(request)?.parts()?;
+    let authority = proof.prove(&user, &pool).await?;
+    let mut tx = pool.begin().await?;
+    authority.recheck_tx(&mut tx).await?;
+    let business_id = shop_of(&mut tx).await?;
+    let (incoming, address) = incoming::create(
+        &mut tx,
+        &state.integrations,
+        &business_id,
+        &user.id,
+        &wanted,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(MadeIncoming { incoming, address }),
+    ))
+}
+
+/// Renaming needs no proof; what is believed does.
+async fn update_incoming(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    request: Sent<IncomingWrite>,
+) -> Result<Json<HookRow>, AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let (wanted, proof) = json_body(request)?.parts()?;
+    let mut tx = pool.begin().await?;
+    let business_id = shop_of(&mut tx).await?;
+    let before = incoming::lock(&mut tx, &business_id, &id).await?;
+    let other = |row: &HookRow| row.believes_other(&wanted.check, wanted.secret.as_deref());
+    // Proving may ask Google, so nothing is held meanwhile.
+    let (mut tx, before) = if other(&before) {
+        tx.rollback().await?;
+        let authority = proof.prove(&user, &pool).await?;
+        let mut tx = pool.begin().await?;
+        authority.recheck_tx(&mut tx).await?;
+        let before = incoming::lock(&mut tx, &business_id, &id).await?;
+        (tx, before)
+    } else {
+        (tx, before)
+    };
+    let incoming = incoming::update(
+        &mut tx,
+        &state.integrations,
+        &business_id,
+        &user.id,
+        &before,
+        &wanted,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(incoming))
+}
+
+async fn turn_incoming(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    request: Sent<Turn>,
+) -> Result<Json<HookRow>, AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let write = json_body(request)?;
+    let mut tx = pool.begin().await?;
+    let business_id = shop_of(&mut tx).await?;
+    let incoming = incoming::switch(&mut tx, &business_id, &user.id, &id, write.on).await?;
+    tx.commit().await?;
+    Ok(Json(incoming))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AddressReplace {
+    #[serde(default)]
+    proof: Proof,
+}
+
+async fn new_incoming_address(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    request: Sent<AddressReplace>,
+) -> Result<Json<MadeIncoming>, AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let write = json_body(request)?;
+    let authority = write.proof.prove(&user, &pool).await?;
+    let mut tx = pool.begin().await?;
+    authority.recheck_tx(&mut tx).await?;
+    let business_id = shop_of(&mut tx).await?;
+    let (incoming, address) =
+        incoming::replace_address(&mut tx, &state.integrations, &business_id, &user.id, &id)
+            .await?;
+    tx.commit().await?;
+    Ok(Json(MadeIncoming { incoming, address }))
+}
+
+async fn remove_incoming(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<Page>, AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let mut tx = pool.begin().await?;
+    let business_id = shop_of(&mut tx).await?;
+    incoming::remove(&mut tx, &business_id, &user.id, &id).await?;
+    tx.commit().await?;
+    page(&state, &pool).await.map(Json)
+}
+
+async fn list_incoming_events(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<IncomingEvent>>, AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let mut conn = pool.acquire().await?;
+    let business_id = shop_of(&mut conn).await?;
+    incoming::newest(&mut conn, &business_id, &id)
+        .await
+        .map(Json)
+}
+
+async fn read_incoming_event(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<IncomingEventBody>, AppError> {
+    let pool = owner_pool(&state, &user)?;
+    let mut conn = pool.acquire().await?;
+    let business_id = shop_of(&mut conn).await?;
+    incoming::event(&mut conn, &business_id, &id)
+        .await
+        .map(Json)
+}
+
+// ---- signing in with the browser ----
 
 /// What an app that opened `/connect` asks this shop's owner for.
 async fn asked(

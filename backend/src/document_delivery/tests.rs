@@ -218,6 +218,7 @@ pub(super) fn message() -> DocumentMessage {
     let pdf = fake_pdf();
     let hash = checksum(&pdf);
     DocumentMessage {
+        business_id: "shop-1".into(),
         dedupe_key: "delivery_key_123".into(),
         recipient: RecipientSnapshot {
             email: "customer@example.invalid".into(),

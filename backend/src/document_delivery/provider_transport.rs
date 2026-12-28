@@ -86,7 +86,9 @@ impl ResendDocumentTransport {
         message.validate()?;
         Ok(
             serde_json::json!({"from":self.from,"to":[message.recipient.email],"subject":message.subject,"text":message.text,
-            "attachments":[{"filename":message.attachment.filename,"content":STANDARD.encode(&message.attachment.pdf)}]}),
+            "attachments":[{"filename":message.attachment.filename,"content":STANDARD.encode(&message.attachment.pdf)}],
+            // Sent back with "delivered" and "bounced" (integrations/mail.rs).
+            "tags":[{"name":"shop","value":message.business_id},{"name":"delivery","value":message.dedupe_key}]}),
         )
     }
     async fn send_inner(&self, message: &DocumentMessage) -> DeliveryResult<TransportOutcome> {
@@ -409,6 +411,10 @@ mod live_tests {
         let body: serde_json::Value = serde_json::from_slice(&request[split..]).unwrap();
         assert_eq!(body["to"][0], "customer@example.invalid");
         assert_eq!(body["attachments"][0]["filename"], "invoice.pdf");
+        assert_eq!(
+            body["tags"],
+            serde_json::json!([{"name": "shop", "value": "shop-1"}, {"name": "delivery", "value": "delivery_key_123"}])
+        );
         let pdf = STANDARD
             .decode(body["attachments"][0]["content"].as_str().unwrap())
             .unwrap();

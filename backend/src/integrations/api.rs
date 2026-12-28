@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use super::Scope;
 use super::caller::{ApiCaller, Needs, lacks};
 use super::events::{self, checked_events};
+use super::incoming::{self, IncomingEvent, IncomingEventBody};
 use super::records::{
     self, Customer, Document, Item, LowItem, Page, Payment, Quote, Span, Supplier,
 };
@@ -107,8 +108,8 @@ impl Endpoint {
 
 fn endpoints() -> Vec<Endpoint> {
     use Scope::{
-        CustomersRead, CustomersWrite, PaymentsRead, PurchasesRead, SalesRead, StockRead,
-        WebhooksManage,
+        CustomersRead, CustomersWrite, IncomingRead, PaymentsRead, PurchasesRead, SalesRead,
+        StockRead, WebhooksManage,
     };
     vec![
         Endpoint::get(
@@ -301,6 +302,23 @@ fn endpoints() -> Vec<Endpoint> {
             "A list with one made-up event of this type, every field filled.",
             schema::<Vec<serde_json::Map<String, Value>>>,
             get(webhook_sample),
+        ),
+        Endpoint::get(
+            "/incoming",
+            "listIncoming",
+            Some(IncomingRead),
+            "Events other apps sent to the shop's incoming addresses in the last 30 days, newest first, without their bodies.",
+            schema::<List<IncomingEvent>>,
+            get(list_incoming),
+        )
+        .query(&[LIMIT, CURSOR]),
+        Endpoint::get(
+            "/incoming/{id}",
+            "getIncoming",
+            Some(IncomingRead),
+            "One event with what was sent.",
+            schema::<IncomingEventBody>,
+            get(one_incoming),
         ),
     ]
 }
@@ -574,7 +592,31 @@ async fn list_low_stock(caller: ApiCaller) -> Listed<LowItem> {
     }))
 }
 
+async fn list_incoming(
+    State(state): State<AppState>,
+    caller: ApiCaller,
+    asked: Asked<ListQuery>,
+) -> Listed<IncomingEvent> {
+    let list = listing("/incoming", asked, false)?;
+    if list.span.search.is_some() {
+        return Err(AppError::validation("This list has no search."));
+    }
+    let mut conn = caller.pool().acquire().await?;
+    let page = incoming::events(&mut conn, &caller.app.business_id, None, &list.span).await?;
+    Ok(list.answer(&state, page))
+}
+
 // ---- one record ----
+
+async fn one_incoming(
+    caller: ApiCaller,
+    Path(id): Path<String>,
+) -> Result<Json<IncomingEventBody>, AppError> {
+    let mut conn = caller.pool().acquire().await?;
+    incoming::event(&mut conn, &caller.app.business_id, &id)
+        .await
+        .map(Json)
+}
 
 pub(super) fn only<T>(page: Page<T>) -> Result<T, AppError> {
     page.rows

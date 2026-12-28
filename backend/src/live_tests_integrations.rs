@@ -1828,3 +1828,374 @@ async fn a_client_id_and_secret_open_what_the_owner_allowed_until_it_ends() {
         "https://kawave.test/connect"
     );
 }
+
+/// A shop with something to seal secrets with, and Resend's own secret.
+const MAIL_SECRET: &str = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+
+fn with_secrets(state: &mut AppState) {
+    let key = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, [7u8; 32]);
+    state.integrations = crate::integrations::Integrations::from_lookup(move |name| match name {
+        "KHANECT_INTEGRATIONS_SEAL_KEY" => Some(key.clone()),
+        "KHANECT_PUBLIC_APP_URL" => Some(KAWAVE.to_string()),
+        "KHANECT_MAIL_WEBHOOK_SECRET" => Some(MAIL_SECRET.to_string()),
+        _ => None,
+    });
+}
+
+/// The headers a Standard Webhooks sender adds.
+fn svix(secret: &str, id: &str, body: &str) -> Vec<(&'static str, String)> {
+    let now = chrono::Utc::now().timestamp();
+    let signed =
+        crate::integrations::signing::signature(&[secret.to_string()], id, now, body.as_bytes());
+    vec![
+        ("svix-id", id.to_string()),
+        ("svix-timestamp", now.to_string()),
+        ("svix-signature", signed.unwrap()),
+    ]
+}
+
+impl Shop {
+    async fn incoming(&self, write: Value) -> (String, String) {
+        let mut write = write;
+        write["proof"] = json!({"current_password": PASSWORD});
+        let made = self
+            .staff(Method::POST, "/api/integrations/incoming", write)
+            .await
+            .ok();
+        let address = made["address"].as_str().unwrap();
+        let path = address.strip_prefix(KAWAVE).expect("the whole address");
+        (
+            made["incoming"]["hook_id"].as_str().unwrap().into(),
+            path.to_string(),
+        )
+    }
+
+    /// What an outside sender posts: no cookie and no key of ours.
+    async fn send_in(&self, path: &str, headers: &[(&'static str, String)], body: &str) -> Answer {
+        let mut request = Request::post(path).header("content-type", "application/json");
+        for (name, value) in headers {
+            request = request.header(*name, value);
+        }
+        let request = request.body(Body::from(body.to_string())).unwrap();
+        let response = send(self.router.clone(), request).await;
+        Answer {
+            status: response.status(),
+            headers: response.headers().clone(),
+            body: if response.status() == StatusCode::NO_CONTENT {
+                Value::Null
+            } else {
+                json_body(response).await
+            },
+        }
+    }
+
+    async fn incoming_row(&self, id: &str) -> Value {
+        let page = self
+            .staff(Method::GET, "/api/integrations", Value::Null)
+            .await
+            .ok();
+        let rows = page["incoming"].as_array().unwrap().clone();
+        rows.into_iter()
+            .find(|row| row["hook_id"] == id)
+            .unwrap_or(Value::Null)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn an_incoming_address_believes_only_its_sender_and_keeps_each_event_once() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, control) = console_state(&db).await;
+    with_secrets(&mut state);
+    let shop = Shop::open(&state, &control, "Corner Shop", "owner@example.com").await;
+    let other = Shop::open(&state, &control, "Other Shop", "other@example.com").await;
+
+    // The address comes first and the sender's secret later.
+    shop.staff(
+        Method::POST,
+        "/api/integrations/incoming",
+        json!({"name": "Resend", "check": {"kind": "standard"}}),
+    )
+    .await
+    .refused(401, "unauthenticated");
+    let (id, path) = shop
+        .incoming(json!({"name": "Resend", "check": {"kind": "standard"}}))
+        .await;
+    assert_eq!(shop.incoming_row(&id).await["ready"], false);
+    let secret = crate::integrations::signing::new_secret();
+    let body = r#"{"type":"email.opened","data":{"n":1}}"#;
+    let refused = shop
+        .send_in(&path, &svix(&secret, "msg_1", body), body)
+        .await;
+    refused.refused(401, "integration_not_believed");
+    let update = format!("/api/integrations/incoming/{id}/update");
+    let with = |secret: &str, proof: Value| json!({"name": "Resend", "check": {"kind": "standard"}, "secret": secret, "proof": proof});
+    let owner = json!({"current_password": PASSWORD});
+    shop.staff(Method::POST, &update, with(&secret, json!({})))
+        .await
+        .refused(401, "unauthenticated");
+    shop.staff(Method::POST, &update, with("not base64!", owner.clone()))
+        .await
+        .refused(400, "validation_failed");
+    let row = shop
+        .staff(Method::POST, &update, with(&secret, owner.clone()))
+        .await
+        .ok();
+    assert_eq!(
+        (&row["ready"], &row["refused_count"]),
+        (&json!(true), &json!(0))
+    );
+    // Renaming alone keeps the secret and asks for nothing.
+    shop.staff(
+        Method::POST,
+        &update,
+        json!({"name": "Resend mail", "check": {"kind": "standard"}}),
+    )
+    .await
+    .ok();
+
+    // The same event twice is one; a changed body is nobody's.
+    for _ in 0..2 {
+        let answer = shop
+            .send_in(&path, &svix(&secret, "msg_1", body), body)
+            .await;
+        assert_eq!(answer.ok(), json!({"received": true}));
+    }
+    shop.send_in(&path, &svix(&secret, "msg_2", body), "{}")
+        .await
+        .refused(401, "integration_not_believed");
+    let row = shop.incoming_row(&id).await;
+    assert_eq!(row["name"], "Resend mail");
+    assert_eq!(row["refused_count"], 1);
+    assert_eq!(row["last_refused_for"], "wrong_signature");
+    assert!(row["last_received_at"].is_string());
+    assert!(!row.to_string().contains(path.rsplit('/').next().unwrap()));
+
+    // Read by the owner and by an app that may, in this shop only.
+    let events = shop
+        .staff(
+            Method::GET,
+            &format!("/api/integrations/incoming/{id}/events"),
+            Value::Null,
+        )
+        .await
+        .ok();
+    assert_eq!(events.as_array().unwrap().len(), 1);
+    assert_eq!(events[0]["type"], "email.opened");
+    let event = events[0]["id"].as_str().unwrap().to_string();
+    let detail = shop
+        .staff(
+            Method::GET,
+            &format!("/api/integrations/incoming-events/{event}"),
+            Value::Null,
+        )
+        .await
+        .ok();
+    assert_eq!(
+        detail["body"],
+        json!({"type": "email.opened", "data": {"n": 1}})
+    );
+    let (_, key) = shop.key(&["incoming.read"]).await;
+    let list = shop.get("/api/v1/incoming", &key).await.ok();
+    assert_eq!(list["data"][0]["id"], event);
+    assert_eq!(list["data"][0]["address_name"], "Resend mail");
+    let one = shop
+        .get(&format!("/api/v1/incoming/{event}"), &key)
+        .await
+        .ok();
+    assert_eq!(one["body"]["data"]["n"], 1);
+    let (_, stranger) = other.key(&["incoming.read"]).await;
+    other
+        .get(&format!("/api/v1/incoming/{event}"), &stranger)
+        .await
+        .refused(404, "not_found");
+    let (_, narrow) = shop.key(&["sales.read"]).await;
+    shop.get("/api/v1/incoming", &narrow)
+        .await
+        .refused(403, "insufficient_access");
+
+    // Meta's question and WooCommerce's, before anything is sent.
+    let (_, signed) = shop
+        .incoming(json!({"name": "WhatsApp", "secret": "app-secret",
+            "check": {"kind": "signed_body", "header": "X-Hub-Signature-256", "encoding": "hex"}}))
+        .await;
+    let request = Request::get(format!(
+        "{signed}?hub.mode=subscribe&hub.verify_token=x&hub.challenge=1158201444"
+    ));
+    let answer = send(shop.router.clone(), request.body(Body::empty()).unwrap()).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    let said = axum::body::to_bytes(answer.into_body(), 1_000).await;
+    assert_eq!(said.unwrap(), "1158201444");
+    shop.send_in(&signed, &[], "webhook_id=7").await.ok();
+    shop.send_in(&signed, &[], "{}")
+        .await
+        .refused(401, "integration_not_believed");
+
+    // Without a name for its events every one is kept, up to the limit.
+    let (open, plain) = shop
+        .incoming(json!({"name": "Door", "check": {"kind": "address"}}))
+        .await;
+    shop.send_in(&plain, &[], "opened=1").await.ok();
+    shop.send_in(&plain, &[], "opened=1").await.ok();
+    sqlx::query(
+        "INSERT INTO kawave_control.incoming_events
+             (incoming_id, hook_id, business_id, sender_event_id, body, received_at)
+         SELECT 'old-' || n, hook_id, business_id, 'old-' || n, repeat('x', 20480),
+                clock_timestamp() - n * interval '1 minute'
+           FROM kawave_control.incoming_hooks, generate_series(1, 1100) n WHERE hook_id = $1",
+    )
+    .bind(&open)
+    .execute(&control)
+    .await
+    .unwrap();
+    shop.send_in(&plain, &[], "opened=1").await.ok();
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM kawave_control.incoming_events WHERE hook_id = $1",
+    )
+    .bind(&open)
+    .fetch_one(&control)
+    .await
+    .unwrap();
+    assert_eq!(kept, 1_000);
+    let binary = Request::post(&plain).body(Body::from(vec![0xff, 0x00]));
+    let answer = send(shop.router.clone(), binary.unwrap()).await;
+    assert_eq!(answer.status(), StatusCode::BAD_REQUEST);
+    let large = "x".repeat(256 * 1024 + 1);
+    let answer = Request::post(&plain).body(Body::from(large)).unwrap();
+    let answer = send(shop.router.clone(), answer).await;
+    assert_eq!(answer.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+    // Off, a new address and removal each stop it at once.
+    let turn = format!("/api/integrations/incoming/{open}/turn");
+    shop.staff(Method::POST, &turn, json!({"on": false}))
+        .await
+        .ok();
+    shop.send_in(&plain, &[], "x")
+        .await
+        .refused(404, "not_found");
+    shop.staff(Method::POST, &turn, json!({"on": true}))
+        .await
+        .ok();
+    let moved = shop
+        .staff(
+            Method::POST,
+            &format!("/api/integrations/incoming/{open}/new-address"),
+            json!({"proof": owner}),
+        )
+        .await
+        .ok();
+    shop.send_in(&plain, &[], "x")
+        .await
+        .refused(404, "not_found");
+    let moved = moved["address"].as_str().unwrap().replace(KAWAVE, "");
+    shop.send_in(&moved, &[], "x").await.ok();
+    other
+        .staff(
+            Method::POST,
+            &format!("/api/integrations/incoming/{open}/remove"),
+            json!({}),
+        )
+        .await
+        .refused(404, "not_found");
+    shop.staff(
+        Method::POST,
+        &format!("/api/integrations/incoming/{open}/remove"),
+        json!({}),
+    )
+    .await
+    .ok();
+    shop.send_in(&moved, &[], "x")
+        .await
+        .refused(404, "not_found");
+
+    // One address may be written to 120 times a minute.
+    let mut last = None;
+    for _ in 0..121 {
+        last = Some(shop.send_in(&signed, &[], "webhook_id=7").await);
+    }
+    let last = last.unwrap();
+    last.refused(429, "rate_limited");
+    assert!(last.headers.contains_key("retry-after"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn resend_tells_which_email_arrived_and_which_came_back() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, control) = console_state(&db).await;
+    with_secrets(&mut state);
+    let shop = Shop::open(&state, &control, "Corner Shop", "owner@example.com").await;
+    let business = shop.id.clone();
+    for (id, status) in [("one", "provider_accepted"), ("two", "dispatching")] {
+        sqlx::query(
+            "INSERT INTO document_deliveries (id, business_id, document_id, actor_id,
+                 idempotency_key, request_hash, snapshot_version, snapshot_checksum,
+                 render_snapshot, input_checksum, template, template_version, paper,
+                 recipient_email, purpose, status, provider_message_id, provider_accepted_at)
+             VALUES ($1, $2, 'doc-1', 'a', $1, repeat('0', 64), 1, repeat('0', 64), '{}',
+                 repeat('0', 64), 'simple', 1, 'a4', 'c@example.com', 'document', $3,
+                 'mail-' || $1, now())",
+        )
+        .bind(id)
+        .bind(&business)
+        .bind(status)
+        .execute(shop.lease.pool())
+        .await
+        .unwrap();
+    }
+    let news = |kind: &str, delivery: &str| {
+        json!({"type": kind, "created_at": chrono::Utc::now().to_rfc3339(),
+               "data": {"email_id": format!("mail-{delivery}"), "to": ["c@example.com"],
+                        "tags": {"shop": business, "delivery": delivery}}})
+        .to_string()
+    };
+    let tell = async |id: &str, body: &str| {
+        shop.send_in("/api/hooks/mail", &svix(MAIL_SECRET, id, body), body)
+            .await
+    };
+    let status = async |id: &str| -> String {
+        sqlx::query_scalar("SELECT status FROM document_deliveries WHERE id = $1")
+            .bind(id)
+            .fetch_one(shop.lease.pool())
+            .await
+            .unwrap()
+    };
+
+    // Anybody else's word changes nothing.
+    let delivered = news("email.delivered", "one");
+    let fake = svix("whsec_AAAA", "evt_0", &delivered);
+    shop.send_in("/api/hooks/mail", &fake, &delivered)
+        .await
+        .refused(401, "integration_not_believed");
+    assert_eq!(status("one").await, "provider_accepted");
+
+    let yes = StatusCode::NO_CONTENT;
+    for _ in 0..2 {
+        assert_eq!(tell("evt_1", &delivered).await.status, yes);
+        assert_eq!(status("one").await, "delivered_confirmed");
+    }
+    assert_eq!(
+        tell("evt_2", &news("email.bounced", "one")).await.status,
+        yes
+    );
+    assert_eq!(status("one").await, "bounced");
+    // Faster than our own note: sent again later.
+    tell("evt_3", &news("email.delivered", "two"))
+        .await
+        .refused(503, "integration_not_ready");
+    // Other mail and other news are taken without an effect.
+    let untagged = json!({"type": "email.delivered", "created_at": "2026-12-28T00:00:00Z",
+                          "data": {"email_id": "x"}});
+    for body in [
+        untagged.to_string(),
+        news("email.opened", "two"),
+        news("email.delivered", "missing"),
+        news("email.delivered", "one").replace(&business, "no-such-shop"),
+        "not json".to_string(),
+    ] {
+        assert_eq!(tell("evt_4", &body).await.status, yes, "{body}");
+    }
+    assert_eq!(status("two").await, "dispatching");
+}

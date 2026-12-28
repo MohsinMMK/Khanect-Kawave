@@ -38,6 +38,8 @@ impl VerifiedAttachment {
     }
 }
 pub struct DocumentMessage {
+    /// The shop it is from, so news about it finds its way back.
+    pub business_id: String,
     pub dedupe_key: String,
     pub recipient: RecipientSnapshot,
     pub subject: String,

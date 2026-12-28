@@ -20,7 +20,7 @@ pub(crate) fn key_of(secret: &str) -> Option<Vec<u8>> {
     STANDARD.decode(encoded).ok().filter(|key| !key.is_empty())
 }
 
-fn signed_content(id: &str, timestamp: i64, body: &[u8]) -> Vec<u8> {
+pub(super) fn signed_content(id: &str, timestamp: i64, body: &[u8]) -> Vec<u8> {
     let mut content = format!("{id}.{timestamp}.").into_bytes();
     content.extend_from_slice(body);
     content
