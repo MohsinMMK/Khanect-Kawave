@@ -111,6 +111,7 @@ impl Shop {
         let mut request = Request::builder()
             .method(method)
             .uri(path)
+            .header("host", "kawave.test")
             .header("authorization", format!("Bearer {key}"));
         for (name, value) in headers {
             request = request.header(*name, *value);
@@ -1264,4 +1265,185 @@ async fn an_app_subscribes_only_to_what_it_may_read() {
         .await
         .refused(400, "validation_failed");
     }
+}
+
+/// One question to the assistant address, in the protocol of `version`.
+async fn ask(shop: &Shop, key: &str, version: &str, method: &str, params: Value) -> Answer {
+    let mut params = params;
+    let name = params["name"].as_str().unwrap_or_default().to_string();
+    let mut headers = vec![
+        ("content-type", "application/json"),
+        ("accept", "application/json, text/event-stream"),
+        ("mcp-protocol-version", version),
+    ];
+    if version == "2026-07-28" {
+        params["_meta"] = json!({
+            "io.modelcontextprotocol/protocolVersion": version,
+            "io.modelcontextprotocol/clientCapabilities": {}
+        });
+        headers.push(("mcp-method", method));
+        if !name.is_empty() {
+            headers.push(("mcp-name", &name));
+        }
+    }
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+    shop.app_with(Method::POST, "/api/mcp", key, Some(body), &headers)
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn an_assistant_reads_what_its_key_may_in_the_shops_own_currency() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (state, control) = console_state(&db).await;
+    let shop = Shop::open(&state, &control, "Corner Shop", "owner@example.com").await;
+    sqlx::query(
+        "UPDATE shop_settings SET country_code = 'KW', time_zone = 'Asia/Kuwait',
+                base_currency = 'KWD', money_scale = 3 WHERE id = 1",
+    )
+    .execute(shop.pool())
+    .await
+    .unwrap();
+    let traded = shop.trade().await;
+    let (app_id, key) = shop.key(&EVERYTHING).await;
+    let (_, stock_key) = shop.key(&["stock.read"]).await;
+
+    let hello = ask(
+        &shop,
+        &key,
+        "2025-06-18",
+        "initialize",
+        json!({"protocolVersion": "2025-06-18", "capabilities": {},
+               "clientInfo": {"name": "test", "version": "1"}}),
+    )
+    .await
+    .ok();
+    assert_eq!(hello["result"]["protocolVersion"], "2025-06-18", "{hello}");
+    assert_eq!(hello["result"]["serverInfo"]["name"], "kawave");
+
+    let names = |list: &Value| -> Vec<String> {
+        list["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    for version in ["2025-06-18", "2026-07-28"] {
+        let all = ask(&shop, &key, version, "tools/list", json!({}))
+            .await
+            .ok();
+        assert_eq!(names(&all).len(), 13, "{all}");
+        let few = ask(&shop, &stock_key, version, "tools/list", json!({}))
+            .await
+            .ok();
+        assert_eq!(names(&few), ["get_shop", "list_items", "list_low_stock"]);
+
+        let sale = ask(
+            &shop,
+            &key,
+            version,
+            "tools/call",
+            json!({"name": "get_sale", "arguments": {"id": traded.sale}}),
+        )
+        .await
+        .ok();
+        let found = &sale["result"]["structuredContent"];
+        assert_eq!(
+            (&found["currency"], &found["total"]),
+            (&json!("KWD"), &json!("45.000")),
+            "{sale}"
+        );
+        assert_eq!(sale["result"]["isError"], false);
+        let said: Value =
+            serde_json::from_str(sale["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(&said, found);
+    }
+
+    // Every tool answers.
+    for (name, arguments) in [
+        ("get_shop", json!({})),
+        ("get_sales_summary", json!({})),
+        ("list_sales", json!({"search": "amina", "limit": 1})),
+        ("list_items", json!({"search": "CASE-1"})),
+        ("list_low_stock", json!({})),
+        ("list_customers", json!({})),
+        ("get_customer", json!({"id": "app-buyer"})),
+        ("list_payments", json!({})),
+        ("list_purchases", json!({})),
+        ("get_purchase", json!({"id": traded.bill})),
+        ("list_suppliers", json!({"search": "gulf"})),
+    ] {
+        let answer = ask(
+            &shop,
+            &key,
+            "2025-06-18",
+            "tools/call",
+            json!({"name": name, "arguments": arguments}),
+        )
+        .await
+        .ok();
+        assert_eq!(answer["result"]["isError"], false, "{name} {answer}");
+    }
+
+    // A mistake is told in words; access the key lacks stays closed even when
+    // the tool is named outright.
+    for (key, name, arguments, words) in [
+        (&key, "get_sale", json!({"id": "nothing"}), "Not found."),
+        (&key, "list_sales", json!({"limit": 500}), "limit must be"),
+        (&key, "get_sale", json!({}), "missing field `id`"),
+        (&stock_key, "list_customers", json!({}), "not allowed"),
+    ] {
+        let answer = ask(
+            &shop,
+            key,
+            "2026-07-28",
+            "tools/call",
+            json!({"name": name, "arguments": arguments}),
+        )
+        .await
+        .ok();
+        assert_eq!(answer["result"]["isError"], true, "{answer}");
+        let text = answer["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains(words), "{text}");
+    }
+
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}});
+    let headers = [
+        ("content-type", "application/json"),
+        ("accept", "application/json, text/event-stream"),
+    ];
+    let foreign = [headers[0], headers[1], ("origin", "https://evil.example")];
+    let answer = shop
+        .app_with(Method::POST, "/api/mcp", &key, Some(body.clone()), &foreign)
+        .await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    let stranger = shop
+        .app_with(
+            Method::POST,
+            "/api/mcp",
+            "kwv_x",
+            Some(body.clone()),
+            &headers,
+        )
+        .await;
+    assert_eq!(stranger.headers["www-authenticate"], "Bearer");
+    stranger.refused(401, "unauthenticated");
+    let get = shop
+        .app_with(Method::GET, "/api/mcp", &key, None, &headers[1..])
+        .await;
+    assert_eq!(get.status, StatusCode::METHOD_NOT_ALLOWED);
+
+    // Removing the key ends it at once.
+    shop.staff(
+        Method::POST,
+        &format!("/api/integrations/apps/{app_id}/remove"),
+        json!({}),
+    )
+    .await
+    .ok();
+    shop.app_with(Method::POST, "/api/mcp", &key, Some(body), &headers)
+        .await
+        .refused(401, "unauthenticated");
 }

@@ -119,7 +119,13 @@ pub async fn book_scope(
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
-    BOOK.scope(Cell::new(None), next.run(request)).await
+    own_book(next.run(request)).await
+}
+
+/// Runs work that starts without a shop and enters one on the way. A task
+/// started by a request does not share that request's book.
+pub async fn own_book<F: Future>(work: F) -> F::Output {
+    BOOK.scope(Cell::new(None), work).await
 }
 
 /// The smallest amount of the current currency (0.01 QAR, 0.001 KWD, 1 JPY).

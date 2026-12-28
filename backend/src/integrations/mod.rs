@@ -16,6 +16,7 @@ pub(crate) mod caller;
 pub(crate) mod credentials;
 pub(crate) mod events;
 pub(crate) mod limits;
+pub(crate) mod mcp;
 pub(crate) mod records;
 pub(crate) mod sender;
 pub(crate) mod signing;

@@ -303,10 +303,6 @@ impl ApiCaller {
         self.lease.pool()
     }
 
-    pub(crate) fn lease(&self) -> &RegisteredBusinessLease {
-        &self.lease
-    }
-
     /// Bind a recognised app to its shop; changes wait during maintenance.
     pub(crate) async fn enter(
         state: &AppState,

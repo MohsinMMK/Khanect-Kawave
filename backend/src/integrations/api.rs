@@ -332,7 +332,7 @@ pub(crate) fn routes() -> Router<AppState> {
     )
 }
 
-async fn private_headers(request: axum::extract::Request, next: Next) -> Response {
+pub(super) async fn private_headers(request: axum::extract::Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     response
         .headers_mut()
@@ -368,17 +368,17 @@ struct List<T> {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ListQuery {
-    limit: Option<String>,
-    cursor: Option<String>,
-    search: Option<String>,
-    date_from: Option<String>,
-    date_to: Option<String>,
+pub(super) struct ListQuery {
+    pub(super) limit: Option<String>,
+    pub(super) cursor: Option<String>,
+    pub(super) search: Option<String>,
+    pub(super) date_from: Option<String>,
+    pub(super) date_to: Option<String>,
 }
 
 type Asked<T> = Result<Query<T>, QueryRejection>;
 
-fn day(name: &str, value: Option<&str>) -> Result<Option<NaiveDate>, AppError> {
+pub(super) fn day(name: &str, value: Option<&str>) -> Result<Option<NaiveDate>, AppError> {
     value
         .map(|text| {
             NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").map_err(|_| {
@@ -404,16 +404,9 @@ fn decode_cursor(cursor: &str) -> Option<i64> {
     (0..=LAST_OFFSET).contains(&offset).then_some(offset)
 }
 
-/// What a list was asked for, checked. A filter this route does not have is
-/// refused: ignoring it would answer with records nobody asked for.
-struct Listing {
-    path: &'static str,
-    span: Span,
-    dates: (Option<String>, Option<String>),
-}
-
-fn listing(path: &'static str, asked: Asked<ListQuery>, dates: bool) -> Result<Listing, AppError> {
-    let Query(query) = asked.map_err(|error| AppError::validation(error.body_text()))?;
+/// Which records a list asks for, checked. A filter this list does not have
+/// is refused: ignoring it would answer with records nobody asked for.
+pub(super) fn span_of(query: ListQuery, dates: bool) -> Result<Span, AppError> {
     if !dates && (query.date_from.is_some() || query.date_to.is_some()) {
         return Err(AppError::validation("This list has no dates to filter by."));
     }
@@ -453,34 +446,47 @@ fn listing(path: &'static str, asked: Asked<ListQuery>, dates: bool) -> Result<L
             "date_from must be on or before date_to.",
         ));
     }
-    Ok(Listing {
-        path,
-        span: Span {
-            offset,
-            limit,
-            search,
-            date_from: from,
-            date_to: to,
-        },
-        dates: (query.date_from, query.date_to),
+    Ok(Span {
+        offset,
+        limit,
+        search,
+        date_from: from,
+        date_to: to,
     })
+}
+
+pub(super) fn next_cursor<T>(span: &Span, page: &Page<T>) -> Option<String> {
+    let next = span.offset + span.limit;
+    (page.has_more && next <= LAST_OFFSET).then(|| encode_cursor(next))
+}
+
+/// A checked request for a list and where that list is, for its next page.
+struct Listing {
+    path: &'static str,
+    span: Span,
+}
+
+fn listing(path: &'static str, asked: Asked<ListQuery>, dates: bool) -> Result<Listing, AppError> {
+    let Query(query) = asked.map_err(|error| AppError::validation(error.body_text()))?;
+    let span = span_of(query, dates)?;
+    Ok(Listing { path, span })
 }
 
 impl Listing {
     fn answer<T>(self, state: &AppState, page: Page<T>) -> Json<List<T>> {
-        let next = self.span.offset + self.span.limit;
-        let next_cursor = (page.has_more && next <= LAST_OFFSET).then(|| encode_cursor(next));
+        let next_cursor = next_cursor(&self.span, &page);
         let next_url = next_cursor.as_ref().map(|cursor| {
+            let day = |date: Option<NaiveDate>| date.map(|date| date.to_string());
             let mut query = url::form_urlencoded::Serializer::new(String::new());
             query.append_pair("limit", &self.span.limit.to_string());
             query.append_pair("cursor", cursor);
             for (name, value) in [
-                ("search", &self.span.search),
-                ("date_from", &self.dates.0),
-                ("date_to", &self.dates.1),
+                ("search", self.span.search.clone()),
+                ("date_from", day(self.span.date_from)),
+                ("date_to", day(self.span.date_to)),
             ] {
                 if let Some(value) = value {
-                    query.append_pair(name, value);
+                    query.append_pair(name, &value);
                 }
             }
             format!(
@@ -570,15 +576,14 @@ async fn list_low_stock(caller: ApiCaller) -> Listed<LowItem> {
 
 // ---- one record ----
 
-fn only<T>(page: Page<T>) -> Result<Json<T>, AppError> {
+pub(super) fn only<T>(page: Page<T>) -> Result<T, AppError> {
     page.rows
         .into_iter()
         .next()
-        .map(Json)
         .ok_or_else(|| AppError::not_found("Not found."))
 }
 
-fn one() -> Span {
+pub(super) fn one() -> Span {
     Span {
         limit: 1,
         ..Span::default()
@@ -601,11 +606,11 @@ async fn one_purchase(
 }
 
 async fn one_payment(caller: ApiCaller, Path(id): Path<String>) -> Result<Json<Payment>, AppError> {
-    only(records::payments(caller.pool(), &one(), Some(&id)).await?)
+    only(records::payments(caller.pool(), &one(), Some(&id)).await?).map(Json)
 }
 
 async fn one_item(caller: ApiCaller, Path(id): Path<String>) -> Result<Json<Item>, AppError> {
-    only(records::items(caller.pool(), &one(), Some(&id)).await?)
+    only(records::items(caller.pool(), &one(), Some(&id)).await?).map(Json)
 }
 
 async fn one_customer(
