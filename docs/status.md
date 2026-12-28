@@ -6,7 +6,7 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | release built from `9c4af9c` (28 December 2026), built by GitHub Actions "Verify and package main" on GitHub-hosted runners (run 52310772951). Installed by hand in `20261228-main-9c4af9c`; a later docs-only commit may be installed over it by automatic deploy |
+| Source | release built from `9c4af9c` (28 December 2026), built by GitHub Actions "Verify and package main" on GitHub-hosted runners (run 52310772951). Installed by hand in `20261228-main-9c4af9c` |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within a few minutes of CI finishing |
 | URL | <https://kawave.khanect.com> |
 | Latest business migration | `0138_integration_events` (control plane at `0028_integrations`) |
