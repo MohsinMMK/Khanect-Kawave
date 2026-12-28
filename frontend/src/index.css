@@ -7,9 +7,6 @@
 @import "@fontsource-variable/inter";
 /* Arabic glyphs; Latin text keeps Inter. */
 @import "@fontsource-variable/noto-sans-arabic";
-/* Printed paper only (invoices, shelf labels): it keeps the PDF's fonts. */
-@import "@fontsource-variable/dm-sans";
-@import "@fontsource-variable/montserrat";
 
 @custom-variant dark (&:is(.dark *));
 

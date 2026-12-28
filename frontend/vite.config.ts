@@ -357,6 +357,9 @@ export default defineConfig({
     contentPolicy(),
   ],
   build: {
+    // A font written into the stylesheet is refused by the page's content
+    // policy, so even the smallest one stays a file.
+    assetsInlineLimit: (file) => (file.endsWith(".woff2") ? false : undefined),
     rolldownOptions: {
       output: {
         // Everything the first page imports statically ships as two files

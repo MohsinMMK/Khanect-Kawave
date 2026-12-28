@@ -221,37 +221,6 @@ fn device_ids_filter(value: Option<&str>) -> Result<Option<Vec<String>>, AppErro
     Ok(Some(ids))
 }
 
-#[cfg(test)]
-mod device_filter_tests {
-    use super::{DEVICE_IDS_MAX, device_ids_filter, device_location_filter};
-
-    #[test]
-    fn device_ids_are_split_trimmed_and_kept_once() {
-        assert_eq!(device_ids_filter(None).unwrap(), None);
-        assert_eq!(
-            device_ids_filter(Some(" dev-1, dev-2,,dev-1 ")).unwrap(),
-            Some(vec!["dev-1".to_string(), "dev-2".to_string()])
-        );
-        assert!(device_ids_filter(Some(" , ")).is_err());
-        assert!(device_ids_filter(Some("dev-1,\u{7}")).is_err());
-        let too_many = (0..=DEVICE_IDS_MAX)
-            .map(|n| format!("dev-{n}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        assert!(device_ids_filter(Some(&too_many)).is_err());
-    }
-
-    #[test]
-    fn device_location_must_be_a_plain_id() {
-        assert_eq!(device_location_filter(None).unwrap(), None);
-        assert_eq!(
-            device_location_filter(Some("loc-main")).unwrap(),
-            Some("loc-main")
-        );
-        assert!(device_location_filter(Some("")).is_err());
-    }
-}
-
 /// Optional exact model filter for the editors' unit picker.
 fn device_variant_filter(value: Option<&str>) -> Result<Option<&str>, AppError> {
     match value {
@@ -1591,4 +1560,35 @@ pub async fn warranty_claims_patch(
     Ok(Json(
         serde_json::to_value(patch_claim(pool, &user.id, &id, body).await?).unwrap(),
     ))
+}
+
+#[cfg(test)]
+mod device_filter_tests {
+    use super::{DEVICE_IDS_MAX, device_ids_filter, device_location_filter};
+
+    #[test]
+    fn device_ids_are_split_trimmed_and_kept_once() {
+        assert_eq!(device_ids_filter(None).unwrap(), None);
+        assert_eq!(
+            device_ids_filter(Some(" dev-1, dev-2,,dev-1 ")).unwrap(),
+            Some(vec!["dev-1".to_string(), "dev-2".to_string()])
+        );
+        assert!(device_ids_filter(Some(" , ")).is_err());
+        assert!(device_ids_filter(Some("dev-1,\u{7}")).is_err());
+        let too_many = (0..=DEVICE_IDS_MAX)
+            .map(|n| format!("dev-{n}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert!(device_ids_filter(Some(&too_many)).is_err());
+    }
+
+    #[test]
+    fn device_location_must_be_a_plain_id() {
+        assert_eq!(device_location_filter(None).unwrap(), None);
+        assert_eq!(
+            device_location_filter(Some("loc-main")).unwrap(),
+            Some("loc-main")
+        );
+        assert!(device_location_filter(Some("")).is_err());
+    }
 }

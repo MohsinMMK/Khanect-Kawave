@@ -1,3 +1,7 @@
+/* Printed paper keeps the PDF's fonts; they load with it, not at start-up. */
+@import "@fontsource-variable/dm-sans";
+@import "@fontsource-variable/montserrat";
+
 .catalog-label-dialog[data-slot="dialog-content"] {
   display: flex;
   max-height: calc(100dvh - 2rem);

@@ -107,10 +107,10 @@ class HostedWorkflowTests(unittest.TestCase):
         for reference, rest in uses:
             self.assertRegex(reference, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$", reference)
             self.assertRegex(rest, r"^ # v?\d+(\.\d+)*$", reference)  # the version the SHA stands for
-        # dtolnay's versions are branches: the 1.100.1 branch's commit hardcodes the toolchain.
-        self.assertEqual(WORKFLOW.count("dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b # 1.100.1\n"),
+        # dtolnay's versions are branches: the 1.101.0 branch's commit hardcodes the toolchain.
+        self.assertEqual(WORKFLOW.count("dtolnay/rust-toolchain@4c1076c8ca0c844a9e464ff36e47574445b0b40a # 1.101.0\n"),
                          WORKFLOW.count("dtolnay/rust-toolchain@"))
-        self.assertNotIn("toolchain: 1.100.1", WORKFLOW)
+        self.assertNotIn("toolchain: 1.101.0", WORKFLOW)
 
     def test_dependabot_groups_action_updates_and_leaves_the_toolchain(self):
         self.assertIn("package-ecosystem: github-actions", DEPENDABOT)

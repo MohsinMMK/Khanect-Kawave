@@ -1,3 +1,6 @@
+/* Printed paper keeps the PDF's fonts; they load with it, not at start-up. */
+@import "@fontsource-variable/dm-sans";
+
 /*
  * Template v2: the paper of a document with its own look (layout, accent,
  * spacing, show switches). It sits inside `.invoice-paper` (white sheet,
