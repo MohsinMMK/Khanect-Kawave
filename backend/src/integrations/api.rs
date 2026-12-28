@@ -51,7 +51,8 @@ const LIMIT: Param = param("limit", "integer", "How many, 1 to 100. 50 when left
 const CURSOR: Param = param(
     "cursor",
     "string",
-    "The `next_cursor` of the page before this one.",
+    "The `next_cursor` of the page before this one. A record added or archived \
+     between two pages can come twice or be passed over.",
 );
 const FROM: Param = param("date_from", "date", "From this shop day, included.");
 const TO: Param = param("date_to", "date", "To this shop day, included.");

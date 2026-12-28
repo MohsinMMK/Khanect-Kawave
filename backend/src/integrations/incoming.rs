@@ -26,6 +26,7 @@ use super::records::{Page, Span};
 use super::{Integrations, signing};
 use crate::AppState;
 use crate::auth::extract::ClientIp;
+use crate::auth::rate_limit::address_bucket;
 use crate::auth::session::hash_token;
 use crate::error::AppError;
 
@@ -289,7 +290,10 @@ fn believed(
         CheckKind::SignedBody => {
             let encoding = check.encoding.as_deref().unwrap_or("hex");
             signed_body(secret, sent().ok_or(Doubt::NoSignature)?, encoding, body)?;
-            Ok(Some(body_hash(body)))
+            // Shopify sends one body as `orders/create` and as `orders/paid`:
+            // two events, told apart by the topic alone.
+            let event = [topic(headers).unwrap_or_default().as_bytes(), b"\n", body].concat();
+            Ok(Some(body_hash(&event)))
         }
         CheckKind::Header => {
             let name = check.header.as_deref().unwrap_or_default();
@@ -306,14 +310,19 @@ fn body_hash(body: &[u8]) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// What the sender calls this event.
-fn type_of(headers: &HeaderMap, body: &str) -> Option<String> {
-    let named = first(
+/// What GitHub, Shopify and WooCommerce call an event: beside the body, not
+/// in it.
+fn topic(headers: &HeaderMap) -> Option<&str> {
+    first(
         headers,
         &["x-github-event", "x-shopify-topic", "x-wc-webhook-topic"],
     )
-    .map(str::to_string);
-    named
+}
+
+/// What the sender calls this event.
+fn type_of(headers: &HeaderMap, body: &str) -> Option<String> {
+    topic(headers)
+        .map(str::to_string)
         .or_else(|| {
             let sent: Value = serde_json::from_str(body).ok()?;
             ["type", "event", "event_type"]
@@ -360,10 +369,6 @@ struct Hook {
 async fn find(state: &AppState, address: &str, from: ClientIp) -> Result<Hook, Refused> {
     let held = &state.integrations;
     let now = Instant::now();
-    let from = from.0.map(|ip| ip.to_string()).unwrap_or_default();
-    if let Some(seconds) = held.refusals.full(&from, now) {
-        return Err(Refused::slow_down(seconds));
-    }
     let hook = if kind_of(address) == Some(Kind::IncomingAddress) {
         sqlx::query_as::<_, Hook>(concat!(
             "SELECT h.hook_id, h.business_id, h.check_kind, h.check_header, h.check_encoding,
@@ -382,7 +387,11 @@ async fn find(state: &AppState, address: &str, from: ClientIp) -> Result<Hook, R
         None
     };
     let Some(hook) = hook else {
-        let _ = held.refusals.count(&from, now);
+        // Only a wrong address is slowed: big senders post for everybody from
+        // the same few network addresses.
+        held.refusals
+            .count(&address_bucket(from.0), now)
+            .map_err(Refused::slow_down)?;
         return Err(AppError::not_found("This address is wrong or no longer works.").into());
     };
     if hook.paused {
@@ -1083,7 +1092,13 @@ mod tests {
             let kind = check("signed_body", Some(header), Some(encoding));
             let sent = headers(&[(header, &value)]);
             let event = believed(&kind, secret, &sent, b"Hello, World!", 0).unwrap();
-            assert_eq!(event, Some(body_hash(b"Hello, World!")));
+            assert!(event.is_some());
+            let about = |topic: &str| {
+                let sent = headers(&[(header, &value), ("x-shopify-topic", topic)]);
+                believed(&kind, secret, &sent, b"Hello, World!", 0).unwrap()
+            };
+            assert_eq!(about("orders/paid"), about("orders/paid"));
+            assert_ne!(about("orders/paid"), about("orders/create"));
             assert_eq!(
                 doubt(&kind, secret, &sent, b"Hello, World", 0),
                 Some(Doubt::WrongSignature)

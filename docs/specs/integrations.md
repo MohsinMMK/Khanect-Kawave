@@ -48,8 +48,8 @@ Default is none. A route or event names the one access it needs; one without a n
 ## Public API, version 1
 
 - Base `/api/v1`. Send `Authorization: Bearer <key>`; `X-API-Key: <key>` and Basic with the key as the user name also work. Never in the address.
-- `401 unauthenticated` for a missing, wrong, expired or removed key (`WWW-Authenticate: Bearer`), `403 insufficient_access` naming the access needed, `429 rate_limited` with `Retry-After`. A bad value is `400`. Errors use the [shared envelope](platform.md). 30 refused keys a minute from one network address answer `429`.
-- 300 requests a minute for each key or app. Lists take `limit` (1–100, default 50) and `cursor`; the answer is `{data, next_cursor, next_url}`, the last two null on the last page.
+- `401 unauthenticated` for a missing, wrong, expired or removed key (`WWW-Authenticate: Bearer`), `403 insufficient_access` naming the access needed, `429 rate_limited` with `Retry-After`. A bad value is `400`. Errors use the [shared envelope](platform.md). More than 30 refused keys a minute from one network address (IPv6 by /64) answer `429` instead of `401`; a right key is never refused for a neighbour's wrong ones.
+- 300 requests a minute for each key or app. Lists take `limit` (1–100, default 50) and `cursor`; the answer is `{data, next_cursor, next_url}`, the last two null on the last page. A cursor is a place in the list, not a saved copy of it: when a record is added or archived between two pages, one can come twice or be passed over. Treat cursors as opaque.
 - Money and quantities are decimal strings. Dates are the shop's own days. Times are UTC.
 
 | Route | Access |
@@ -92,14 +92,14 @@ Default is none. A route or event names the one access it needs; one without a n
 | `payment.received`, `payment.cancelled` | `payments.read` | A receipt or deposit is saved or cancelled |
 | `purchase.created`, `purchase.cancelled` | `purchases.read` | A bill is saved or cancelled |
 | `customer.created`, `customer.updated` | `customers.read` | A customer is added, edited, archived or restored. Imports send none |
-| `item.created`, `item.updated` | `stock.read` | An item is added or edited. A change to its product alone sends none |
+| `item.created`, `item.updated` | `stock.read` | An item is added or edited. A change to its product (name, brand, category, sold out, archived) sends one for each of its items. Imports send none |
 
 - Taken from the change log by a database trigger in the same transaction, so a saved record is never missed; it holds ids only, can never stop the save, and does nothing for a shop without a matching address.
 - The body is written once, from the record as it is seconds after the save, and never changes between tries. Each try is signed afresh.
 - At least once, in no fixed order: receivers use `webhook-id` to skip repeats.
 - 2xx is success. Redirects are not followed. Tries: at once, then after 5 seconds, 5 and 30 minutes, 2, 5, 10, 14, 20 and 24 hours, with a little spread. `Retry-After` is honoured up to 24 hours. `410` stops the address at once; 5 days of only failures stop it and email the owner.
-- An address that is off or stopped gets nothing: what was waiting is dropped and what happens meanwhile is not sent later.
-- At most 12 are sent at once, 4 for a shop and 2 to an address, so a slow receiver holds up nobody else.
+- An address that is off or stopped gets nothing: what was waiting is dropped, one that was on its way is not tried again, and what happens meanwhile is not sent later. An app that loses its access to a kind of record also loses what still waited for its addresses; while an app is expired its deliveries wait.
+- At most 12 are sent at once, 4 for a shop and 2 to an address, and shops and their addresses take turns, so a slow receiver or a long queue holds up nobody else.
 - The page lists each delivery with its result and offers Send again and Send test. Deliveries and bodies are kept 30 days.
 - Address rules, checked when saved and at every connection: `https`, port 443, no user name in the address, a public address after look-up (the address checked is the one connected to), never Kawave itself. Answers are read to 4 KB and time out after 15 seconds. `KHANECT_WEBHOOK_TEST_RECEIVER` allows one loopback address in development.
 
@@ -107,7 +107,7 @@ Default is none. A route or event names the one access it needs; one without a n
 
 - One secret address for each sender, at most 10 a shop: `POST /api/hooks/in/<secret>`, shown once; a new address ends the old one. The owner also picks how the sender proves itself: Standard Webhooks (Resend, Svix), Stripe, a signed body (HMAC-SHA256 in a named header, hex or base64: GitHub, Shopify, WooCommerce, Typeform, Meta), a key in a named header, or the secret address alone.
 - The sender's signing secret may be added later, since many show it only after they have the address; until then everything is refused.
-- Checked over the exact bytes received, stored, answered `200`, up to 256 KB of text, 120 a minute for each address. A signed time may be 5 minutes off. The same event twice is stored once: by the sender's own id where it signs one, else by the body when that is signed.
+- Checked over the exact bytes received, stored, answered `200`, up to 256 KB of text, 120 a minute for each address. A signed time may be 5 minutes off. The same event twice is stored once: by the sender's own id where it signs one, else by the body when that is signed, together with the topic GitHub, Shopify or WooCommerce name beside it.
 - What is refused is counted with the last reason (`no_secret`, `no_signature`, `wrong_signature`, `wrong_time`, `not_text`), never stored.
 - Greetings are answered: Meta's `hub.challenge` and WooCommerce's unsigned `webhook_id=` try.
 - Received events are kept 30 days, at most 1,000 or 20 MB for each address, listed for the owner and at `GET /api/v1/incoming`. They change nothing in the shop by themselves.

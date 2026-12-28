@@ -31,6 +31,8 @@ RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     kind TEXT;
     shop TEXT;
+    -- What the event is about: a product's change is one for each of its items.
+    records TEXT[] := ARRAY[NEW.entity_id];
 BEGIN
     kind := CASE NEW.action
         WHEN 'sale.post' THEN 'sale.created'
@@ -49,6 +51,7 @@ BEGIN
         WHEN 'party.restore' THEN 'customer.updated'
         WHEN 'variant.create' THEN 'item.created'
         WHEN 'variant.update' THEN 'item.updated'
+        WHEN 'product.update' THEN 'item.updated'
         ELSE NULL
     END;
     IF NEW.action = 'item_pricing.replace' AND NEW.entity_type = 'variant' THEN
@@ -78,6 +81,10 @@ BEGIN
                 RETURN NULL;
             END IF;
         END IF;
+        IF NEW.action = 'product.update' THEN
+            SELECT array_agg(id ORDER BY created_at, id) INTO records
+              FROM variants WHERE product_id = NEW.entity_id;
+        END IF;
         IF TG_TABLE_SCHEMA = 'public' THEN
             SELECT business_id INTO shop FROM kawave_control.legacy_business
              WHERE schema_name = 'public';
@@ -87,8 +94,9 @@ BEGIN
         END IF;
         INSERT INTO kawave_control.integration_events
             (event_id, business_id, event_type, record_id, record_part, app_id, occurred_at)
-        SELECT 'evt_' || replace(gen_random_uuid()::text, '-', ''), shop, kind, NEW.entity_id,
+        SELECT 'evt_' || replace(gen_random_uuid()::text, '-', ''), shop, kind, record,
                NEW.payload ->> 'revision_id', NEW.actor_snapshot ->> 'app_id', NEW.occurred_at
+          FROM unnest(records) AS record
          WHERE EXISTS (
                SELECT 1 FROM kawave_control.webhook_endpoints e
                 WHERE e.business_id = shop AND e.status = 'on' AND kind = ANY (e.events));

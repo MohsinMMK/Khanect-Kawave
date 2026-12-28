@@ -26,6 +26,7 @@ const leaveFor = (address: string) => window.location.assign(address)
 export function ConnectPage({ asked }: { asked: ConnectRequest }) {
   const t = useT()
   const { user } = useAuth()
+  const navigate = useNavigate()
   const isOwner = user?.role === "owner"
   const complete = Boolean(asked.client_id)
   const question = useQuery({
@@ -43,6 +44,14 @@ export function ConnectPage({ asked }: { asked: ConnectRequest }) {
     if (refused) leaveFor(refused)
   }, [refused])
 
+  // The session ended while this was open: sign in and come back to it.
+  const signedOut = user === null
+  useEffect(() => {
+    if (!signedOut) return
+    rememberConnect(asked)
+    void navigate({ to: "/login", replace: true })
+  }, [signedOut, asked, navigate])
+
   async function reply(allow: boolean) {
     if (lock.current) return
     lock.current = true
@@ -59,7 +68,7 @@ export function ConnectPage({ asked }: { asked: ConnectRequest }) {
     }
   }
 
-  if (!complete || !isOwner || question.isError)
+  if (!signedOut && (!complete || !isOwner || question.isError))
     return (
       <AccountPage title={t("connect.title")}>
         <AccountStep
@@ -87,7 +96,7 @@ export function ConnectPage({ asked }: { asked: ConnectRequest }) {
       </AccountPage>
     )
 
-  if (!question.data || refused)
+  if (signedOut || !question.data || refused)
     return (
       <AccountPage title={t("connect.title")}>
         <div className="flex flex-1 items-center justify-center py-6">

@@ -583,6 +583,9 @@ async fn the_owner_lets_apps_in_and_stops_them_at_once() {
     }
     let slowed = slowed.expect("guessing was never slowed");
     assert!(slowed.headers.contains_key("retry-after"));
+    // A right key from the same place never pays for it, seen before or not.
+    let (_, fresh) = shop.key(&["sales.read"]).await;
+    shop.get("/api/v1/me", &fresh).await.ok();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -740,6 +743,26 @@ async fn what_happens_is_announced_only_to_who_asked_and_never_stops_a_save() {
             made["id"].as_str().unwrap().to_string(),
             Some(app_id)
         )
+    );
+
+    // A product's change is told for each of its items.
+    shop.listen_for(&["item.updated"]).await;
+    let renamed = shop
+        .staff(
+            Method::PATCH,
+            "/api/products/app-product",
+            json!({"name": "Clear cover"}),
+        )
+        .await;
+    renamed.ok();
+    let events = shop.events().await;
+    let about_items: Vec<_> = events
+        .iter()
+        .filter(|one| one.0 == "item.updated")
+        .collect();
+    assert_eq!(
+        about_items,
+        [&("item.updated".to_string(), "app-variant".to_string(), None)]
     );
 
     // A save that is undone announces nothing.
@@ -1178,6 +1201,87 @@ async fn a_failing_receiver_is_tried_again_then_stopped() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn a_long_queue_holds_up_nobody_else() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, control) = console_state(&db).await;
+    let (receiver, origin) = Receiver::listen(&mut state).await;
+    let shop = Shop::open(&state, &control, "Corner Shop", "owner@example.com").await;
+    let other = Shop::open(&state, &control, "Other Shop", "other@example.com").await;
+    let events = ["sale.created"];
+    let (slow, _) = shop.webhook(&origin, &events, json!([])).await;
+    let (stuck, _) = shop.webhook(&origin, &events, json!([])).await;
+    let (quick, _) = shop.webhook(&origin, &events, json!([])).await;
+    let (far, _) = other.webhook(&origin, &events, json!([])).await;
+    // How many wait for each address, and since when.
+    for (of, address, many, minutes) in [
+        (&shop, &slow, 50, 60),
+        (&shop, &stuck, 50, 50),
+        (&shop, &quick, 1, 2),
+        (&other, &far, 1, 1),
+    ] {
+        sqlx::query(
+            "WITH made AS (
+                 INSERT INTO kawave_control.integration_events
+                     (event_id, business_id, event_type, record_id, occurred_at, body, state)
+                 SELECT $2 || '-' || n, $1, 'sale.created', 'x', now(), '{}', 'ready'
+                   FROM generate_series(1, $3::int) n RETURNING event_id)
+             INSERT INTO kawave_control.webhook_deliveries
+                 (delivery_id, event_id, endpoint_id, business_id, next_try_at)
+             SELECT 'dlv-' || event_id, event_id, $2, $1, now() - make_interval(mins => $4)
+               FROM made",
+        )
+        .bind(&of.id)
+        .bind(address)
+        .bind(many)
+        .bind(minutes)
+        .execute(&control)
+        .await
+        .unwrap();
+    }
+    let in_state = async |address: &str, status: &str| -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM kawave_control.webhook_deliveries
+              WHERE endpoint_id = $1 AND status = $2",
+        )
+        .bind(address)
+        .bind(status)
+        .fetch_one(&control)
+        .await
+        .unwrap()
+    };
+    let sender = crate::integrations::sender::Sender::new(&state.integrations).unwrap();
+
+    // One place is free at a time: the shops take turns, then the addresses.
+    let mut held = Vec::new();
+    for _ in 0..5 {
+        held.extend(sender.claim(&state, 1).await.unwrap());
+    }
+    assert_eq!(held.len(), 5);
+    assert_eq!(in_state(&far, "sending").await, 1);
+    assert_eq!(in_state(&quick, "sending").await, 1);
+    // A shop has four at once, however many wait.
+    assert_eq!(sender.claim(&state, 12).await.unwrap().len(), 0);
+
+    // One on its way when its address is turned off is not tried again.
+    shop.staff(
+        Method::POST,
+        &format!("/api/integrations/webhooks/{quick}/turn"),
+        json!({"on": false}),
+    )
+    .await
+    .ok();
+    receiver.answer(500, "");
+    for one in held {
+        sender.deliver(&state, one).await;
+    }
+    assert_eq!(in_state(&quick, "failed").await, 1);
+    assert_eq!(in_state(&far, "waiting").await, 1);
+    assert_eq!(in_state(&slow, "waiting").await, 50);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
 async fn an_app_subscribes_only_to_what_it_may_read() {
     let _guard = LIVE_DB.lock().await;
     let db = OwnedTestPostgres::spawn();
@@ -1227,7 +1331,13 @@ async fn an_app_subscribes_only_to_what_it_may_read() {
     assert_eq!(fields(&got), fields(&sample[0]));
     assert!(fields(&sample[0]["data"]).is_superset(&fields(&got["data"])));
 
-    // Taking the access away ends what it was told by it.
+    // Taking the access away ends what it was told by it, and what still
+    // waits for its address.
+    shop.run(
+        "UPDATE kawave_control.webhook_deliveries
+            SET status = 'waiting', next_try_at = clock_timestamp()",
+    )
+    .await;
     shop.staff(
         Method::POST,
         &format!("/api/integrations/apps/{app_id}/update"),
@@ -1783,6 +1893,36 @@ async fn a_client_id_and_secret_open_what_the_owner_allowed_until_it_ends() {
         .await
         .refused(401, "unauthenticated");
 
+    // A secret replaced while a request waits for the app opens nothing.
+    let leaked = shop.client(&["sales.read"]).await;
+    let mut replacing = control.begin().await.unwrap();
+    for change in [
+        "SELECT 1 FROM kawave_control.integration_apps WHERE app_id = $1 FOR UPDATE",
+        "DELETE FROM kawave_control.integration_secrets WHERE app_id = $1",
+    ] {
+        sqlx::query(change)
+            .bind(&leaked.id)
+            .execute(&mut *replacing)
+            .await
+            .unwrap();
+    }
+    let asked = [grant];
+    let late = shop.token(&leaked, &asked);
+    let replaced = async {
+        let waits = "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                      WHERE wait_event_type = 'Lock' AND query LIKE '%integration_apps%FOR SHARE%')";
+        while !sqlx::query_scalar::<_, bool>(waits)
+            .fetch_one(shop.pool())
+            .await
+            .unwrap()
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        replacing.commit().await.unwrap();
+    };
+    let (late, ()) = tokio::join!(late, replaced);
+    no(&late, 401, "invalid_client");
+
     // Less access, a new secret and removal each end what was given.
     shop.get("/api/v1/sales", &own).await.ok();
     shop.staff(
@@ -2112,6 +2252,15 @@ async fn an_incoming_address_believes_only_its_sender_and_keeps_each_event_once(
     shop.send_in(&moved, &[], "x")
         .await
         .refused(404, "not_found");
+
+    // Somebody's wrong addresses do not close a right one.
+    let mut slowed = false;
+    for _ in 0..40 {
+        let wrong = shop.send_in("/api/hooks/in/not-an-address", &[], "x").await;
+        slowed |= wrong.status == StatusCode::TOO_MANY_REQUESTS;
+    }
+    assert!(slowed);
+    shop.send_in(&signed, &[], "webhook_id=7").await.ok();
 
     // One address may be written to 120 times a minute.
     let mut last = None;

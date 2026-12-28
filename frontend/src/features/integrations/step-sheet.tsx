@@ -29,6 +29,7 @@ import { useBusinessAction } from "@/lib/use-business-action"
 
 import type { Proof } from "./integrations-api"
 import { CopyField } from "./integration-parts"
+import { ShownOnceGuard } from "./shown-once-guard"
 
 /** What the person has to copy before the sheet closes. */
 export type ShownOnce = {
@@ -251,6 +252,7 @@ export function StepSheet({
         ) : null}
         {step === "shown" && shown ? (
           <>
+            {open ? <ShownOnceGuard /> : null}
             <Alert variant="warning" id={`${id}-shown`} tabIndex={-1}>
               <AlertTitle>{t("settings.integrations.shownOnce")}</AlertTitle>
             </Alert>

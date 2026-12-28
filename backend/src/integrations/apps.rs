@@ -8,6 +8,7 @@ use sqlx::PgConnection;
 
 use super::Scope;
 use super::credentials::{Fresh, Kind, new_app_id};
+use super::events::Event;
 use crate::error::AppError;
 
 /// Live apps in one shop: far above any real use, so a mistake cannot fill
@@ -317,6 +318,23 @@ pub(crate) async fn update(
     )
     .bind(app_id)
     .bind(&opened)
+    .execute(&mut *conn)
+    .await?;
+    // Nor does what still waits to be sent to it.
+    let closed: Vec<&str> = Event::ALL
+        .into_iter()
+        .filter(|event| !opened.contains(&event.needs().as_str()))
+        .map(Event::as_str)
+        .collect();
+    sqlx::query(
+        "UPDATE kawave_control.webhook_deliveries d
+            SET status = 'failed', problem = 'no_access'
+           FROM kawave_control.webhook_endpoints e, kawave_control.integration_events v
+          WHERE e.app_id = $1 AND d.endpoint_id = e.endpoint_id AND d.status = 'waiting'
+            AND v.event_id = d.event_id AND v.event_type = ANY ($2)",
+    )
+    .bind(app_id)
+    .bind(&closed)
     .execute(&mut *conn)
     .await?;
     crate::ai::settings::audit(

@@ -18,7 +18,7 @@ import {
   fetchVariants,
   fetchWarrantyPolicies,
 } from "@/lib/api"
-import { keys } from "@/lib/query-keys"
+import { keys, postingsSoFar } from "@/lib/query-keys"
 import { STALE } from "@/lib/query-policy"
 import { isShopSettings, settingsQueryOptions } from "@/lib/settings-query"
 import type { PosBootstrap } from "@/lib/types"
@@ -119,14 +119,15 @@ async function warmSell(queryClient: QueryClient) {
     queryFn: fetchPosQuickKeys,
     staleTime: STALE.reference,
   })
-  const ready = [
+  const lists = [
     keys.sellCustomers,
     keys.sellVariants,
     keys.sellServices,
     keys.openPeriods,
     keys.sellCash,
-  ].every((key) => isFresh(queryClient, key))
-  if (ready) return quickKeys
+  ]
+  if (lists.every((key) => isFresh(queryClient, key))) return quickKeys
+  const before = postingsSoFar()
   try {
     const boot = await fetchSellBootstrap()
     queryClient.setQueryData(keys.sellCustomers, boot.customers)
@@ -134,8 +135,23 @@ async function warmSell(queryClient: QueryClient) {
     queryClient.setQueryData(keys.sellServices, boot.services)
     queryClient.setQueryData(keys.openPeriods, boot.open_periods)
     queryClient.setQueryData(keys.sellCash, boot.cash_sessions)
+    // Something was posted meanwhile: this answer may not have it yet.
+    if (postingsSoFar() !== before)
+      for (const queryKey of [
+        keys.sellCustomers,
+        keys.sellVariants,
+        keys.sellCash,
+      ])
+        void queryClient.invalidateQueries({ queryKey })
   } catch {
-    // The sell screen falls back to the existing list endpoints.
+    // The sell screen falls back to the existing list endpoints. A sale that
+    // is already open reads the marked ones there now, and shows any error.
+    for (const queryKey of lists)
+      void queryClient.refetchQueries({
+        queryKey,
+        type: "active",
+        predicate: (query) => query.state.isInvalidated,
+      })
   }
   await quickKeys
 }

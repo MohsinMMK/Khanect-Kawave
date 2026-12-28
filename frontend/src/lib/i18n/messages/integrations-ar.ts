@@ -34,6 +34,9 @@ export const integrationsAr: Record<keyof typeof integrationsEn, string> = {
   "settings.integrations.removeTitle": "إزالة {name}؟",
   "settings.integrations.keep": "إبقاء",
   "settings.integrations.shownOnce": "انسخه الآن. لن يعرضه Kawave مرة أخرى.",
+  "settings.integrations.leave.title": "المغادرة قبل النسخ؟",
+  "settings.integrations.leave.stay": "البقاء",
+  "settings.integrations.leave.go": "المغادرة",
   "settings.integrations.keepEarlier": "إبقاء السابق يعمل لمدة 24 ساعة",
   "settings.integrations.earlierUntil": "السابق يعمل حتى {date}",
   "settings.integrations.notReady": "الإشعارات غير متاحة الآن.",
@@ -52,7 +55,7 @@ export const integrationsAr: Record<keyof typeof integrationsEn, string> = {
   "settings.integrations.access.customers.write": "إضافة العملاء وتعديلهم",
   "settings.integrations.access.payments.read": "رؤية المدفوعات",
   "settings.integrations.access.purchases.read":
-    "رؤية الفواتير والموردين مع التكاليف",
+    "رؤية فواتير الشراء والموردين مع التكاليف",
   "settings.integrations.access.webhooks.manage": "إعداد إشعاراته الخاصة",
   "settings.integrations.access.incoming.read": "رؤية الإشعارات الواردة",
 

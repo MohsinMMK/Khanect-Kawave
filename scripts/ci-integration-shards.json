@@ -212,6 +212,18 @@
           "estimated_seconds": 4.0
         },
         {
+          "name": "live_tests_integrations::a_key_reads_its_own_shop_and_only_what_it_was_given",
+          "estimated_seconds": 7.2
+        },
+        {
+          "name": "live_tests_integrations::a_long_queue_holds_up_nobody_else",
+          "estimated_seconds": 5.3
+        },
+        {
+          "name": "live_tests_integrations::an_app_subscribes_only_to_what_it_may_read",
+          "estimated_seconds": 4.4
+        },
+        {
           "name": "live_tests_invoice_drafts::live_tests_invoice_drafts_concurrent_posting_and_sql_guard",
           "estimated_seconds": 1.3
         },
@@ -430,18 +442,6 @@
         {
           "name": "live_tests_warranty_claim_paging::claim_pages_keep_context_and_find_older_identifiers",
           "estimated_seconds": 2.1
-        },
-        {
-          "name": "live_tests_integrations::a_key_reads_its_own_shop_and_only_what_it_was_given",
-          "estimated_seconds": 5.0
-        },
-        {
-          "name": "live_tests_integrations::an_assistant_reads_what_its_key_may_in_the_shops_own_currency",
-          "estimated_seconds": 5.0
-        },
-        {
-          "name": "live_tests_integrations::what_happens_is_announced_only_to_who_asked_and_never_stops_a_save",
-          "estimated_seconds": 5.0
         }
       ]
     },
@@ -694,6 +694,18 @@
           "estimated_seconds": 9.3
         },
         {
+          "name": "live_tests_integrations::a_client_id_and_secret_open_what_the_owner_allowed_until_it_ends",
+          "estimated_seconds": 7.4
+        },
+        {
+          "name": "live_tests_integrations::a_failing_receiver_is_tried_again_then_stopped",
+          "estimated_seconds": 3.8
+        },
+        {
+          "name": "live_tests_integrations::what_happens_is_announced_only_to_who_asked_and_never_stops_a_save",
+          "estimated_seconds": 6.3
+        },
+        {
           "name": "live_tests_invoice_corrections::legacy_owner_corrects_posted_invoice_with_sealed_revision",
           "estimated_seconds": 14.3
         },
@@ -748,6 +760,10 @@
         {
           "name": "live_tests_lots_expiry::balances_show_legacy_residual_and_attribution_shrinks_it",
           "estimated_seconds": 2.5
+        },
+        {
+          "name": "live_tests_lots_expiry::concurrent_attributions_cannot_double_claim_legacy",
+          "estimated_seconds": 2.2
         },
         {
           "name": "live_tests_lots_expiry::explicit_shortage_cannot_use_unselected_expired_lots_to_cover_holds",
@@ -916,22 +932,6 @@
         {
           "name": "local_business_upgrade::tests::known_71_74_gap_retries_pending_72_73_without_rewriting_history",
           "estimated_seconds": 4.2
-        },
-        {
-          "name": "live_tests_lots_expiry::concurrent_attributions_cannot_double_claim_legacy",
-          "estimated_seconds": 2.2
-        },
-        {
-          "name": "live_tests_integrations::a_failing_receiver_is_tried_again_then_stopped",
-          "estimated_seconds": 5.0
-        },
-        {
-          "name": "live_tests_integrations::an_app_subscribes_only_to_what_it_may_read",
-          "estimated_seconds": 5.0
-        },
-        {
-          "name": "live_tests_integrations::the_owner_lets_apps_in_and_stops_them_at_once",
-          "estimated_seconds": 5.0
         }
       ]
     },
@@ -1040,11 +1040,11 @@
           "estimated_seconds": 0.6
         },
         {
-          "name": "live_tests_ai::an_own_key_has_its_own_limits_and_its_trouble_marks_it",
+          "name": "live_tests_ai::a_reversal_tells_nobody_that_an_older_plan_ended",
           "estimated_seconds": 4.3
         },
         {
-          "name": "live_tests_ai::a_reversal_tells_nobody_that_an_older_plan_ended",
+          "name": "live_tests_ai::an_own_key_has_its_own_limits_and_its_trouble_marks_it",
           "estimated_seconds": 4.3
         },
         {
@@ -1186,6 +1186,18 @@
         {
           "name": "live_tests_google::google_only_admin_counts_for_last_admin_and_confirms_team_changes",
           "estimated_seconds": 4.1
+        },
+        {
+          "name": "live_tests_integrations::an_assistant_reads_what_its_key_may_in_the_shops_own_currency",
+          "estimated_seconds": 4.6
+        },
+        {
+          "name": "live_tests_integrations::an_incoming_address_believes_only_its_sender_and_keeps_each_event_once",
+          "estimated_seconds": 10.8
+        },
+        {
+          "name": "live_tests_integrations::resend_tells_which_email_arrived_and_which_came_back",
+          "estimated_seconds": 2.7
         },
         {
           "name": "live_tests_invoice_corrections::managed_admin_alone_corrects_posted_invoice",
@@ -1394,18 +1406,6 @@
         {
           "name": "product_lookup::tests::keeps_answers_in_the_control_table",
           "estimated_seconds": 0.5
-        },
-        {
-          "name": "live_tests_integrations::a_client_id_and_secret_open_what_the_owner_allowed_until_it_ends",
-          "estimated_seconds": 5.0
-        },
-        {
-          "name": "live_tests_integrations::an_app_adds_a_customer_once_and_the_log_names_it",
-          "estimated_seconds": 5.0
-        },
-        {
-          "name": "live_tests_integrations::resend_tells_which_email_arrived_and_which_came_back",
-          "estimated_seconds": 5.0
         }
       ]
     },
@@ -1612,6 +1612,18 @@
         {
           "name": "live_tests_google::signup_provisions_once_and_flows_cannot_be_replayed",
           "estimated_seconds": 2.0
+        },
+        {
+          "name": "live_tests_integrations::a_sale_reaches_the_receiver_signed_whole_and_once",
+          "estimated_seconds": 5.1
+        },
+        {
+          "name": "live_tests_integrations::an_app_adds_a_customer_once_and_the_log_names_it",
+          "estimated_seconds": 3.6
+        },
+        {
+          "name": "live_tests_integrations::the_owner_lets_apps_in_and_stops_them_at_once",
+          "estimated_seconds": 7.0
         },
         {
           "name": "live_tests_invoice_corrections::owner_moves_invoice_date_inside_its_window",
@@ -1860,14 +1872,6 @@
         {
           "name": "local_business_upgrade::tests::invalid_applied_version_or_checksum_rejects_without_database_mutation",
           "estimated_seconds": 2.3
-        },
-        {
-          "name": "live_tests_integrations::a_sale_reaches_the_receiver_signed_whole_and_once",
-          "estimated_seconds": 5.0
-        },
-        {
-          "name": "live_tests_integrations::an_incoming_address_believes_only_its_sender_and_keeps_each_event_once",
-          "estimated_seconds": 5.0
         }
       ]
     }

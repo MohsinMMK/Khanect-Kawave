@@ -16,6 +16,7 @@ use super::Scope;
 use super::credentials::{Kind, kind_of};
 use crate::AppState;
 use crate::auth::extract::ClientIp;
+use crate::auth::rate_limit::address_bucket;
 use crate::auth::session::hash_token;
 use crate::error::AppError;
 use crate::tenancy::{RegisteredBusinessLease, resolve_registered_business};
@@ -262,12 +263,13 @@ pub(crate) async fn recognise(
 ) -> Result<Arc<KnownApp>, Refused> {
     let held = &state.integrations;
     let now = Instant::now();
-    if let Some(seconds) = held.refusals.full(from, now) {
-        return Err(Refused::slow_down(seconds));
-    }
+    // Counted after the look: many shops' tools share one network address,
+    // and a right key never pays for a neighbour's wrong one.
     let refuse = |error: AppError| {
-        if error.status == StatusCode::UNAUTHORIZED {
-            let _ = held.refusals.count(from, now);
+        if error.status == StatusCode::UNAUTHORIZED
+            && let Err(seconds) = held.refusals.count(from, now)
+        {
+            return Refused::slow_down(seconds);
         }
         Refused::from(error)
     };
@@ -346,7 +348,7 @@ impl FromRequestParts<AppState> for ApiCaller {
 /// Who refused keys are counted against.
 pub(crate) async fn network_address(parts: &mut Parts, state: &AppState) -> String {
     let Ok(ClientIp(ip)) = ClientIp::from_request_parts(parts, state).await;
-    ip.map(|ip| ip.to_string()).unwrap_or_default()
+    address_bucket(ip)
 }
 
 #[cfg(test)]

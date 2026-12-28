@@ -35,6 +35,9 @@ export const integrationsEn = {
   "settings.integrations.keep": "Keep",
   "settings.integrations.shownOnce":
     "Copy this now. Kawave does not show it again.",
+  "settings.integrations.leave.title": "Leave before you copy this?",
+  "settings.integrations.leave.stay": "Stay",
+  "settings.integrations.leave.go": "Leave",
   "settings.integrations.keepEarlier":
     "Keep the earlier one working for 24 hours",
   "settings.integrations.earlierUntil": "The earlier one works until {date}",

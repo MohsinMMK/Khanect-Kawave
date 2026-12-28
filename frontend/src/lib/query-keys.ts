@@ -366,6 +366,14 @@ function listsWaitingForSell(): QueryKey[] {
     : [keys.sellVariants, keys.sellCustomers, keys.sellCash]
 }
 
+let postings = 0
+
+/**
+ * How often a posting has marked the lists. A read that started before the
+ * latest one may answer with what was there before it.
+ */
+export const postingsSoFar = () => postings
+
 /**
  * Invalidates every `postingRefreshKeys()` entry. Settles all of them even if
  * some fail, and resolves true only when every refresh succeeded so the
@@ -374,6 +382,7 @@ function listsWaitingForSell(): QueryKey[] {
 export async function refreshAfterPosting(
   queryClient: QueryClient
 ): Promise<boolean> {
+  postings += 1
   const waiting = listsWaitingForSell()
   const waits = new Set(waiting.map((queryKey) => JSON.stringify(queryKey)))
   const results = await Promise.allSettled([

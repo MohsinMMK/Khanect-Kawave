@@ -13,6 +13,9 @@ import {
 import type { LeaveGuard } from "@/hooks/use-leave-guard"
 import { useT } from "@/lib/i18n/i18n"
 
+/** The question's own words, where nothing is being edited. */
+export type LeaveWords = { title: string; stay: string; leave: string }
+
 /**
  * The question a sheet or page asks before dropping unsaved changes: Keep
  * editing (focused, and what Escape does) or Discard. A closing sheet
@@ -24,12 +27,14 @@ export function DiscardChangesDialog({
   onKeepEditing,
   onDiscard,
   description,
+  words,
   finalFocus,
 }: {
   open: boolean
   onKeepEditing: () => void
   onDiscard: () => void
   description: string
+  words?: LeaveWords
   /** Where the keyboard goes once the question closes. */
   finalFocus?: ComponentProps<typeof AlertDialogContent>["finalFocus"]
 }) {
@@ -43,19 +48,21 @@ export function DiscardChangesDialog({
     >
       <AlertDialogContent size="sm" finalFocus={finalFocus}>
         <AlertDialogHeader>
-          <AlertDialogTitle>{t("shell.discard.title")}</AlertDialogTitle>
+          <AlertDialogTitle>
+            {words?.title ?? t("shell.discard.title")}
+          </AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel autoFocus>
-            {t("shell.discard.keepEditing")}
+            {words?.stay ?? t("shell.discard.keepEditing")}
           </AlertDialogCancel>
           <AlertDialogAction
             type="button"
             variant="outline"
             onClick={onDiscard}
           >
-            {t("shell.discard.confirm")}
+            {words?.leave ?? t("shell.discard.confirm")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -90,9 +97,11 @@ function openSheet(): HTMLElement | null {
 export function LeaveGuardDialog({
   guard,
   description,
+  words,
 }: {
   guard: LeaveGuard
   description?: string
+  words?: LeaveWords
 }) {
   const t = useT()
   // Read while the question is first drawn, before it takes the focus.
@@ -119,6 +128,7 @@ export function LeaveGuardDialog({
         leaving ? undefined : () => focusable(from) ?? openSheet() ?? true
       }
       description={description ?? t("shell.discard.leaveDescription")}
+      words={words}
     />
   )
 }

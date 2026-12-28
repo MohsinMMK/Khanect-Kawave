@@ -314,7 +314,7 @@ impl Sender {
         })
     }
 
-    /// Take up to `free` deliveries that are due, the oldest first.
+    /// Take up to `free` deliveries that are due, the shops in turn.
     pub(crate) async fn claim(
         &self,
         state: &AppState,
@@ -331,24 +331,31 @@ impl Sender {
                    FROM kawave_control.webhook_deliveries d
                    JOIN kawave_control.webhook_endpoints e
                      ON e.endpoint_id = d.endpoint_id AND e.status = 'on'
+                   LEFT JOIN kawave_control.integration_apps a ON a.app_id = e.app_id
                    LEFT JOIN kawave_control.businesses b ON b.business_id = d.business_id
-                  WHERE d.status IN ('waiting', 'sending') AND d.next_try_at <= clock_timestamp()
+                  WHERE (e.app_id IS NULL OR (a.revoked_at IS NULL
+                         AND (a.expires_at IS NULL OR a.expires_at > clock_timestamp())))
+                    AND d.status IN ('waiting', 'sending') AND d.next_try_at <= clock_timestamp()
                     AND (",
             shop_open_sql!("d.business_id"),
             ") AND b.suspended_at IS NULL),
              placed AS (
-                 SELECT delivery_id, next_try_at, busy,
-                        row_number() OVER (PARTITION BY endpoint_id
-                                           ORDER BY busy DESC, next_try_at, delivery_id) AS here,
-                        row_number() OVER (PARTITION BY business_id
-                                           ORDER BY busy DESC, next_try_at, delivery_id) AS in_shop
+                 SELECT *, row_number() OVER (PARTITION BY endpoint_id
+                                              ORDER BY busy DESC, next_try_at, delivery_id) AS here
                    FROM open),
+             -- Each address of a shop in turn, and below each shop in turn, so
+             -- a long queue for one leaves room for the others.
+             turns AS (
+                 SELECT *, row_number() OVER (PARTITION BY business_id
+                                              ORDER BY busy DESC, here, next_try_at, delivery_id)
+                               AS in_shop
+                   FROM placed WHERE here <= $1),
              due AS (
                  SELECT d.delivery_id
-                   FROM placed p
+                   FROM turns p
                    JOIN kawave_control.webhook_deliveries d ON d.delivery_id = p.delivery_id
-                  WHERE NOT p.busy AND p.here <= $1 AND p.in_shop <= $2
-                  ORDER BY p.next_try_at LIMIT $3
+                  WHERE NOT p.busy AND p.in_shop <= $2
+                  ORDER BY p.in_shop, p.next_try_at LIMIT $3
                   FOR UPDATE OF d SKIP LOCKED)
              UPDATE kawave_control.webhook_deliveries d
                 SET status = 'sending', leased_by = $4, claim_version = d.claim_version + 1,
@@ -439,7 +446,17 @@ impl Sender {
     ) -> Result<(), AppError> {
         let control = crate::db::require_pool(&state.control)?;
         let attempts = one.attempts + 1;
-        let wait = if one.is_test {
+        let mut tx = control.begin().await?;
+        // The address before the delivery, in the order its removal takes them.
+        let on: Option<bool> = sqlx::query_scalar(
+            "SELECT status = 'on' FROM kawave_control.webhook_endpoints
+              WHERE endpoint_id = $1 FOR NO KEY UPDATE",
+        )
+        .bind(&one.endpoint_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        // Turned off or stopped while this was on its way: there is no next try.
+        let wait = if one.is_test || on != Some(true) {
             None
         } else {
             next_wait(attempts, outcome.retry_after)
@@ -449,7 +466,6 @@ impl Sender {
             (Some("gone"), _) | (Some(_), None) => "failed",
             (Some(_), Some(_)) => "waiting",
         };
-        let mut tx = control.begin().await?;
         let kept = sqlx::query(
             "UPDATE kawave_control.webhook_deliveries
                 SET status = $4, attempts = $5, response_status = $6, problem = $7,

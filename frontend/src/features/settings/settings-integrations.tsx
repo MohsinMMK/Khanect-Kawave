@@ -74,7 +74,9 @@ export function SettingsIntegrationsSection() {
       />
       <SettingsDataGate
         isPending={page.isPending}
-        error={page.error}
+        // A later read that fails keeps the page: a sheet may be showing a
+        // secret nobody can read again.
+        error={page.data ? null : page.error}
         onRetry={() => void page.refetch()}
         isRetrying={page.isFetching}
       >

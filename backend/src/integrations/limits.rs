@@ -43,14 +43,6 @@ impl Window {
         counts.insert(key.to_owned(), (now, 1));
         Ok(())
     }
-
-    /// Whether the key is already over, without counting.
-    pub(crate) fn full(&self, key: &str, now: Instant) -> Option<u64> {
-        let counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
-        let (began, count) = counts.get(key)?;
-        let passed = now.saturating_duration_since(*began);
-        (passed < MINUTE && *count >= self.most).then(|| wait(passed))
-    }
 }
 
 fn wait(passed: Duration) -> u64 {
@@ -66,9 +58,7 @@ mod tests {
         let window = Window::new(2);
         let start = Instant::now();
         assert_eq!(window.count("a", start), Ok(()));
-        assert_eq!(window.full("a", start), None);
         assert_eq!(window.count("a", start), Ok(()));
-        assert!(window.full("a", start).is_some());
         let later = start + Duration::from_secs(20);
         assert_eq!(window.count("a", later), Err(40));
         assert_eq!(window.count("b", later), Ok(()));

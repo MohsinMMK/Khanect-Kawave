@@ -433,8 +433,8 @@ pub(crate) async fn update(
     read(conn, business_id, endpoint_id).await
 }
 
-/// Turn an address on or off. Off drops what is still waiting: turning it on
-/// again next month must not send this month's news.
+/// Turn an address on or off. Either way what was still waiting is dropped:
+/// turning it on again next month must not send this month's news.
 pub(crate) async fn switch(
     conn: &mut PgConnection,
     business_id: &str,
@@ -457,9 +457,7 @@ pub(crate) async fn switch(
     .bind(if on { "on" } else { "off" })
     .execute(&mut *conn)
     .await?;
-    if !on {
-        drop_waiting(conn, endpoint_id, "turned_off").await?;
-    }
+    drop_waiting(conn, endpoint_id, "turned_off").await?;
     audit(
         conn,
         &By::Owner(user_id),
@@ -475,6 +473,7 @@ pub(crate) async fn switch(
     read(conn, business_id, endpoint_id).await
 }
 
+/// End what waits for an address, and what a server that stopped left behind.
 pub(crate) async fn drop_waiting(
     conn: &mut PgConnection,
     endpoint_id: &str,
@@ -483,7 +482,9 @@ pub(crate) async fn drop_waiting(
     sqlx::query(
         "UPDATE kawave_control.webhook_deliveries
             SET status = 'failed', problem = $2, leased_until = NULL, leased_by = NULL
-          WHERE endpoint_id = $1 AND status = 'waiting'",
+          WHERE endpoint_id = $1
+            AND (status = 'waiting'
+                 OR (status = 'sending' AND leased_until <= clock_timestamp()))",
     )
     .bind(endpoint_id)
     .bind(problem)

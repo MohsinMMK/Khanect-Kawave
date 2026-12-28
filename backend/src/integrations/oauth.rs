@@ -186,6 +186,7 @@ fn client_of(headers: &HeaderMap, form: &Form) -> Result<(String, String), Refus
 #[derive(sqlx::FromRow)]
 struct Client {
     app_id: String,
+    secret_hash: String,
     scopes: Vec<String>,
     paused: bool,
 }
@@ -196,7 +197,7 @@ async fn sign_in(control: &PgPool, id: &str, secret: &str) -> Result<Client, Ref
         return Err(NOT_THIS_CLIENT);
     }
     let client: Client = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT a.app_id, a.scopes, b.suspended_at IS NOT NULL AS paused
+        "SELECT a.app_id, s.secret_hash, a.scopes, b.suspended_at IS NOT NULL AS paused
            FROM kawave_control.integration_secrets s
            JOIN kawave_control.integration_apps a ON a.app_id = s.app_id AND a.kind = 'client'
            LEFT JOIN kawave_control.businesses b ON b.business_id = a.business_id
@@ -220,7 +221,7 @@ async fn sign_in(control: &PgPool, id: &str, secret: &str) -> Result<Client, Ref
     Ok(client)
 }
 
-/// The network address and headers, then the form: the limits come first.
+/// The app a form comes from, counted against its minute.
 async fn known_client(
     state: &AppState,
     request: Request,
@@ -234,9 +235,6 @@ async fn known_client(
         retry_after: Some(seconds),
         ..refusal("slow_down", "Too many requests. Wait, then try again.")
     };
-    if let Some(seconds) = held.refusals.full(&from, now) {
-        return Err(slow_down(seconds));
-    }
     let body: Bytes = axum::body::to_bytes(body, MAX_FORM_BYTES)
         .await
         .map_err(|_| refusal("invalid_request", "The form could not be read."))?;
@@ -247,10 +245,13 @@ async fn known_client(
         sign_in(&control, &id, &secret).await
     }
     .await;
-    let client = signed_in.inspect_err(|refused| {
-        if refused.status == StatusCode::UNAUTHORIZED {
-            let _ = held.refusals.count(&from, now);
+    let client = signed_in.map_err(|refused| {
+        if refused.status == StatusCode::UNAUTHORIZED
+            && let Err(seconds) = held.refusals.count(&from, now)
+        {
+            return slow_down(seconds);
         }
+        refused
     })?;
     held.requests
         .count(&client.app_id, now)
@@ -382,6 +383,19 @@ async fn token(State(state): State<AppState>, request: Request) -> Result<Respon
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(NOT_THIS_CLIENT)?;
+    // The secret may have been replaced while this waited for the app.
+    let still: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM kawave_control.integration_secrets
+          WHERE secret_hash = $1 AND app_id = $2
+            AND (ends_at IS NULL OR ends_at > clock_timestamp()))",
+    )
+    .bind(&client.secret_hash)
+    .bind(&client.app_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !still {
+        return Err(NOT_THIS_CLIENT);
+    }
     let client = Client { scopes, ..client };
     let given = match form.need("grant_type")? {
         "client_credentials" => {

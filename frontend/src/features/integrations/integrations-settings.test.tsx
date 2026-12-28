@@ -47,6 +47,8 @@ const webhook = {
 let page: IntegrationsPage
 let calls: Call[]
 let next: ((call: Call) => Reply) | null
+/** Reads of the page fail while this is set. */
+let unreadable = false
 
 const refusal = (status: number, code: string): Reply => ({
   status,
@@ -68,6 +70,7 @@ beforeEach(() => {
   }
   calls = []
   next = null
+  unreadable = false
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -87,7 +90,11 @@ beforeEach(() => {
       }
       calls.push(call)
       const reply: Reply =
-        next && method !== "GET" ? next(call) : { body: page }
+        method === "GET"
+          ? unreadable
+            ? refusal(403, "forbidden")
+            : { body: page }
+          : (next?.(call) ?? { body: page })
       return new Response(JSON.stringify(reply.body), {
         status: reply.status ?? 200,
         headers: { "Content-Type": "application/json" },
@@ -155,6 +162,27 @@ describe("Settings › Integrations", () => {
     await waitFor(() =>
       expect(screen.queryByDisplayValue(SECRET)).not.toBeInTheDocument()
     )
+  })
+
+  it("keeps a secret on screen when the page cannot be read again", async () => {
+    const user = await open()
+    await user.click(screen.getByRole("button", { name: "Create key" }))
+    const sheet = await screen.findByRole("dialog")
+    await user.type(within(sheet).getByLabelText("Name"), "n8n")
+    await user.click(
+      within(sheet).getByRole("checkbox", { name: "Add and edit customers" })
+    )
+    await user.click(within(sheet).getByRole("button", { name: "Continue" }))
+    const reads = () => calls.filter((call) => call.method === "GET").length
+    const before = reads()
+    unreadable = true
+    next = () => ({ status: 201, body: { app, secret: SECRET } })
+    await user.type(await passwordField(), PASSWORD)
+    await user.click(within(sheet).getByRole("button", { name: "Create key" }))
+    await within(sheet).findByDisplayValue(SECRET)
+    await waitFor(() => expect(reads()).toBeGreaterThan(before))
+    await new Promise((settle) => setTimeout(settle, 50))
+    expect(screen.getByDisplayValue(SECRET)).toBeVisible()
   })
 
   it("renames without the password", async () => {
