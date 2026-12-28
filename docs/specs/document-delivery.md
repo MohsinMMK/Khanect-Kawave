@@ -46,7 +46,7 @@ Related: [documents](documents.md), [quotes](quotes.md), [API](../api.md), [deve
 | `rendering` / `ready` | Claimed; PDF being produced / PDF stored. `ready` with `local_captured_at` means local spool capture |
 | `dispatching` | Durable send marker committed; transport call in progress |
 | `provider_accepted` | Provider returned a message ID. Not inbox receipt |
-| `delivered_confirmed` / `bounced` | Verified provider event recorded (internal `record_confirmation` only; no public webhook is mounted) |
+| `delivered_confirmed` / `bounced` | Verified provider event recorded (`record_confirmation`), told by Resend at `POST /api/hooks/mail` when `KHANECT_MAIL_WEBHOOK_SECRET` is set ([integrations](integrations.md#incoming-webhooks)) |
 | `retry` | Known pre-acceptance failure; waiting for backoff |
 | `failed` | Terminal: rejected by provider or attempts exhausted (dead-lettered) |
 | `uncertain` | Send may have happened (timeout, disconnect, ambiguous response, expired dispatch lease). Never resent automatically |

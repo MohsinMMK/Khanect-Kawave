@@ -963,7 +963,7 @@ One name per concept, identical in the sidebar, page title, button, field label,
 | Throw away a draft | Discard draft | Cancel draft |
 | Why a record uses an earlier date | Reason for earlier date | Historical reason |
 | Accounting period | Accounting period (label); "period" in short hints | |
-| Settings sections | You, Shop, Customise, Data, Help; General, Features, Preferences, Notifications, Sign-in & security, Printers & scanners, Imports & exports, Setup checklist, About & checks | Business, Shop profile, Capabilities, Appearance, Communication, Security, Devices, Readiness, System, and Data as a page's name (it names only the group) |
+| Settings sections | You, Shop, Customise, Data, Help; General, Features, Preferences, Notifications, Sign-in & security, Printers & scanners, Imports & exports, Integrations, Setup checklist, About & checks | Business, Shop profile, Capabilities, Appearance, Communication, Security, Devices, Readiness, System, and Data as a page's name (it names only the group) |
 | Warranty | Warranty, Warranty terms, Warranty claim | Warranty policy, Warranty snapshot |
 | Locations | Location, All locations | Current shop, Source location (use From location / To location) |
 | Command palette | Search & actions | Command palette |

@@ -195,7 +195,9 @@ export function MarketingHero({
             className="pointer-events-none absolute -inset-x-16 -inset-y-12 -z-10 bg-radial from-primary/90 from-30% to-transparent to-70% sm:-inset-x-32"
           />
           <div className="relative">
+            {/* Each word is its own box, so the line follows its own language. */}
             <MarketingDisplay
+              dir="auto"
               onPointerOver={(event) => selectWord(event.target)}
               onPointerLeave={hideSelection}
             >
@@ -216,6 +218,7 @@ export function MarketingHero({
             <SelectionFrame ref={frameRef} />
           </div>
           <MarketingLead
+            dir="auto"
             data-hero-rise
             style={{ "--hero-step": words.length } as CSSProperties}
           >

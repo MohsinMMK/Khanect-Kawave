@@ -89,6 +89,15 @@ Type it on the server in an editor, not on a command line, so it stays out of th
 
 Beside these, the Console can pause Kawave AI for every shop at once, and its daily ceiling stops answers when all shops together ask more than expected.
 
+### Connected apps
+
+[Integrations](specs/integrations.md) work for API keys and typed addresses as soon as the release is installed. The rest is turned on in `/etc/khanect/kawave.env` (root-only, mode 0600), typed in an editor, then a restart of `khanect-kawave-api.service`:
+
+1. `KHANECT_INTEGRATIONS_SEAL_KEY` (base64 of 32 new random bytes, for example from `openssl rand -base64 32`) turns webhooks on. Keep a copy with the other secrets: if it is lost or changed, every webhook and incoming signing secret must be made again.
+2. Delivered and bounced document emails: in Resend, add a webhook to `https://kawave.khanect.com/api/hooks/mail` for `email.delivered` and `email.bounced`, and put its signing secret in `KHANECT_MAIL_WEBHOOK_SECRET`.
+3. Assistants that sign in by themselves: Caddy must send `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource/*` to the API like `/api/*`. Check both answer JSON, then set `KHANECT_INTEGRATIONS_DISCOVERY=on`.
+4. Cloudflare must not show a challenge page on `/api/v1/*`, `/api/mcp`, `/api/oauth/*`, `/api/hooks/*` and `/.well-known/oauth-*`: programs cannot answer one.
+
 ### Production backups
 
 - `khanect-kawave-backup.timer`: daily at 04:00 UTC with up to 5 minutes random delay. Keeps the latest 14 completed snapshots under `/srv/khanect/backups/khanect-kawave`.

@@ -27,6 +27,7 @@ Khanect Kawave is a browser-based staff POS and accounting product for independe
 | [payments-credits.md](docs/specs/payments-credits.md) | Credit notes, document balances, allocation |
 | [transaction-dates.md](docs/specs/transaction-dates.md) | Backdated posting, the shop's business date |
 | [parties.md](docs/specs/parties.md) | Customer/supplier profile, entity type and contact fields |
+| [integrations.md](docs/specs/integrations.md) | API keys, connected apps (OAuth 2), the public API, webhooks sent and received, the assistant address (MCP) |
 | [ai.md](docs/specs/ai.md) | AI answers: who pays, plans and questions, own keys, look-ups, what leaves the server, the answer stream |
 
 `README.md` is the short human overview.

@@ -894,6 +894,19 @@ Owner only. Payloads, the page and the refusals are in the [AI contract](specs/a
 | PUT | `/api/ai/key` | Try, seal and save the shop's own key; needs the password or a Google confirmation |
 | POST | `/api/ai/key/check`, `/api/ai/key/remove` | Try the saved key again; remove it (password or Google confirmation) |
 
+### Integrations
+
+Owner (admin) only; anyone else `403`. The public API other applications call (`/api/v1`, `/api/oauth/*`, `/api/mcp`, `/api/hooks/*`) is in the [contract](specs/integrations.md) and describes itself at `GET /api/v1/openapi.json`. Routes marked **proof** take `proof: {current_password}` or a Google confirmation when they open more; a missing or wrong one is `401`.
+
+| Route | Does |
+| --- | --- |
+| `GET /api/integrations` | Apps and keys, webhooks, incoming addresses, the events and access to choose from, and the public address |
+| `POST /api/integrations/apps` **proof**, `…/apps/{id}/update` **proof** for more access or a new return address, `…/new-secret` **proof**, `…/remove` | API keys (`kind: "key"`) and connected apps; a new secret is answered once |
+| `GET`, `POST /api/integrations/connect` | What an app asks for, and the owner's answer (`allow`); answers where to go back to |
+| `POST /api/integrations/webhooks` **proof**, `…/webhooks/{id}/update` **proof** for a new address or more events, `…/turn`, `…/new-secret` **proof**, `…/test`, `…/remove`; `GET …/deliveries` | Outgoing webhooks |
+| `GET /api/integrations/deliveries/{id}`, `POST …/send-again` | One delivery with its body and answer |
+| `POST /api/integrations/incoming` **proof**, `…/incoming/{id}/update` **proof** for another check or secret, `…/turn`, `…/new-address` **proof**, `…/remove`; `GET …/events`, `GET /api/integrations/incoming-events/{id}` | Incoming addresses and what arrived |
+
 ### Unit conversion
 
 Quantity variants only; serialized variants cannot use packs. Reads are staff; writes are owner/accountant.

@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 470.1,
+      "estimated_seconds": 485.1,
       "tests": [
         {
           "name": "document_delivery::live_tests::admission_defers_without_attempt_and_source_lock_survives_dispatch_ack",
@@ -430,12 +430,24 @@
         {
           "name": "live_tests_warranty_claim_paging::claim_pages_keep_context_and_find_older_identifiers",
           "estimated_seconds": 2.1
+        },
+        {
+          "name": "live_tests_integrations::a_key_reads_its_own_shop_and_only_what_it_was_given",
+          "estimated_seconds": 5.0
+        },
+        {
+          "name": "live_tests_integrations::an_assistant_reads_what_its_key_may_in_the_shops_own_currency",
+          "estimated_seconds": 5.0
+        },
+        {
+          "name": "live_tests_integrations::what_happens_is_announced_only_to_who_asked_and_never_stops_a_save",
+          "estimated_seconds": 5.0
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 469.5,
+      "estimated_seconds": 484.5,
       "tests": [
         {
           "name": "document_delivery::live_tests::snapshot_history_filters_revision_hash_business_and_document_before_limit",
@@ -908,12 +920,24 @@
         {
           "name": "live_tests_lots_expiry::concurrent_attributions_cannot_double_claim_legacy",
           "estimated_seconds": 2.2
+        },
+        {
+          "name": "live_tests_integrations::a_failing_receiver_is_tried_again_then_stopped",
+          "estimated_seconds": 5.0
+        },
+        {
+          "name": "live_tests_integrations::an_app_subscribes_only_to_what_it_may_read",
+          "estimated_seconds": 5.0
+        },
+        {
+          "name": "live_tests_integrations::the_owner_lets_apps_in_and_stops_them_at_once",
+          "estimated_seconds": 5.0
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 469.3,
+      "estimated_seconds": 484.3,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -1370,12 +1394,24 @@
         {
           "name": "product_lookup::tests::keeps_answers_in_the_control_table",
           "estimated_seconds": 0.5
+        },
+        {
+          "name": "live_tests_integrations::a_client_id_and_secret_open_what_the_owner_allowed_until_it_ends",
+          "estimated_seconds": 5.0
+        },
+        {
+          "name": "live_tests_integrations::an_app_adds_a_customer_once_and_the_log_names_it",
+          "estimated_seconds": 5.0
+        },
+        {
+          "name": "live_tests_integrations::resend_tells_which_email_arrived_and_which_came_back",
+          "estimated_seconds": 5.0
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 471.5,
+      "estimated_seconds": 481.5,
       "tests": [
         {
           "name": "document_delivery::line_discount_tests::chrome_renders_line_discount_pdf",
@@ -1824,6 +1860,14 @@
         {
           "name": "local_business_upgrade::tests::invalid_applied_version_or_checksum_rejects_without_database_mutation",
           "estimated_seconds": 2.3
+        },
+        {
+          "name": "live_tests_integrations::a_sale_reaches_the_receiver_signed_whole_and_once",
+          "estimated_seconds": 5.0
+        },
+        {
+          "name": "live_tests_integrations::an_incoming_address_believes_only_its_sender_and_keeps_each_event_once",
+          "estimated_seconds": 5.0
         }
       ]
     }

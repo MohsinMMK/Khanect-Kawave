@@ -8,7 +8,7 @@
 export const LEGAL_CONTACT_EMAIL = "connect@khanect.com"
 
 /** Shown as "Last updated"; change it whenever either document changes. */
-export const LEGAL_UPDATED = "17 October 2026"
+export const LEGAL_UPDATED = "28 December 2026"
 
 type LegalSection = {
   id: string
@@ -94,6 +94,7 @@ export const PRIVACY_POLICY: LegalDocument = {
       items: [
         "The companies that host Kawave and its encrypted backups, and the email provider that delivers Kawave’s emails, only so they can run the service for us.",
         "Google, when you choose to sign in with Google.",
+        "Applications the shop’s owner connects in Settings › Integrations. They receive only the kinds of records the owner chose, which can include customers’ names, phone numbers and purchases, until the owner removes them.",
         "Authorities, when the law requires it.",
       ],
       after: [
@@ -212,6 +213,7 @@ export const TERMS_OF_SERVICE: LegalDocument = {
       heading: "Other companies’ services",
       paragraphs: [
         "Sign in with Google and email delivery are provided by other companies under their own terms. We are not responsible for their outages or changes.",
+        "If you connect another application to your shop, you decide what it receives, and its own terms and privacy policy cover what it does with it. Keep its keys private and remove what you no longer use.",
       ],
     },
     {

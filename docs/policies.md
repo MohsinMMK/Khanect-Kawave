@@ -191,7 +191,7 @@ Owner decision of 18 October 2026:
 
 ## Delivery channels
 
-- Café step P6 (3 Dec 2026, approved with the build plan): a delivery app (Talabat, Snoonu, Keeta…) is a customer of the shop. A delivery sale through it is sold to that customer, normally on account; the app's payout is a customer receipt, and the commission it keeps is an expense (6150 Delivery app commission), never a cut of sales. There are no app integrations.
+- Café step P6 (3 Dec 2026, approved with the build plan): a delivery app (Talabat, Snoonu, Keeta…) is a customer of the shop. A delivery sale through it is sold to that customer, normally on account; the app's payout is a customer receipt, and the commission it keeps is an expense (6150 Delivery app commission), never a cut of sales. Kawave has no link of its own to these apps; what a shop connects itself ([integrations](specs/integrations.md)) can read sales but never posts one.
 - A channel without a customer is the shop's own riders: the customer pays the shop as on any sale.
 - A channel belongs to delivery orders only, must be on when the sale posts, and an app's sale must be to its customer. The channel's name and commission percent freeze on the sale when it posts; later changes to the channel touch only later sales.
 - A payout may carry the commission the app kept, only from a channel's customer (on or off): the receipt clears the payout plus the commission from what the app owes. A receipt never carries a negative commission.

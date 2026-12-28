@@ -551,9 +551,9 @@ pub async fn retry(
     row_view(&row)
 }
 
-/// Internal verified-provider boundary only. No public webhook route is
-/// mounted here: S1 must verify provider signatures and resolve the registered
-/// business before calling. Confirmation never means a human read the inbox.
+/// What the email provider says became of a delivery. The caller has checked
+/// the provider's signature and found the shop (`integrations/mail.rs`).
+/// Confirmation never means a person read the email.
 pub struct ProviderConfirmation<'a> {
     pub business_id: &'a str,
     pub document_id: &'a str,

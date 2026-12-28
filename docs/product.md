@@ -148,6 +148,7 @@ Settled; do not re-ask. New decisions are added here.
 | 18 Dec 2026 | Confirmed: shops are charged for Kawave AI, and customer and supplier names reach the AI only as codes. The original shop does not buy Kawave AI; it can use its own key |
 | 18 Dec 2026 | Design rules settled where they disagreed: registers end in **Load more**; Settings pages keep their own in-page title; a record opens as a side page; the sale is the one task with steps; register rows are 32px, 36px on phones |
 | 23 Dec 2026 | Handheld scanner and camera are both offered wherever a code is taken: a USB or Bluetooth scanner types into the field, and any phone, laptop or PC camera reads the same code. Neither replaces the other |
+| 28 Dec 2026 | Other applications connect to a shop: API keys, a client ID and secret (OAuth 2), webhooks sent and received, and an address for assistants (MCP), all under Settings › Integrations ([contract](specs/integrations.md)). Chosen while building, for the owner to confirm: outside apps only read, and add or edit customers; assistants only read; no app posts a sale, payment or stock change or messages a customer; real names leave only to what the owner connected; every shop has it, on any plan |
 
 Anything that changes a financial or stock invariant, a migration contract or a DESIGN.md rule not listed here needs an owner decision first.
 
