@@ -128,10 +128,9 @@ export default defineConfig({
           "typescript/triple-slash-reference": "error",
           "react/rules-of-hooks": "error",
           "react/exhaustive-deps": "warn",
-          // oxlint 1.91 (vite-plus 1.5.0) widened this rule to flag local
-          // cancellation flags reassigned in effect cleanups and calls to
-          // hoisted functions, none of which touch React state. Back on once
-          // it narrows again (docs/status.md, DEP-1).
+          // Off until its 26 findings are cleared: refs passed under names
+          // that do not end in Ref, and values changed in place
+          // (docs/status.md, DEP-1).
           "react/immutability": "off",
           "react/only-export-components": [
             "error",
