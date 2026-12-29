@@ -21,7 +21,7 @@ Production topology, releases, backups, managed-business upgrades, hardware and 
 | Database | PostgreSQL 18.6 in its own Docker Compose project and bridge network, published on `127.0.0.1:55432`, data bind-mounted under `/srv/khanect/data/khanect-kawave/postgres`. Limits: 0.5 CPU, 1 GB. Started with `shared_preload_libraries=pg_stat_statements` and `pg_stat_statements.track=top` (extension created in the `postgres` database), so the admin role can read the busiest statements; the compose file is `/srv/khanect/stacks/khanect-kawave/compose.yml`. The app role owns only its database: no superuser, database/role creation, replication or RLS bypass. The API opens at most 40 connections, so `max_connections` must stay well above that; it is 100. |
 | Releases | Root-owned immutable directories `/opt/khanect-kawave/releases/<YYYYMMDD>-main-<shortsha>`; `/opt/khanect-kawave/current` selects the active one. Keep the previous release installed. |
 | Secrets | Passwords and the backup encryption key exist only on the VPS in root-only mode-0600 files. Never print them or copy them into Git or chat. |
-| Backups | `khanect-kawave-backup.timer`; off-server copies are built but not installed ([Production backups](#production-backups)) |
+| Backups | `khanect-kawave-backup.timer`; `khanect-kawave-offsite.timer` copies them to Cloudflare R2 every hour ([Production backups](#production-backups)) |
 | Local persistent runtime | A separate local shop runtime (MOBITRON, `http://localhost:15330`) holds real local data. Treat it as protected; it is not a development target. |
 
 ### First owner
@@ -104,11 +104,13 @@ Beside these, the Console can pause Kawave AI for every shop at once, and its da
 - Each snapshot encrypts the database dump plus release/config archives and the recovery unit/helper definitions (never the key) with a VPS-local root-only key.
 - Cleanup removes only marked, unpublished scratch files with validated names, root ownership, private modes and known contents. Completed backups, unknown content and symlinks are preserved.
 - Failure visibility is local only: systemd `OnFailure`, the journal and `/var/lib/khanect-kawave-backup`. No external alert is delivered.
-- This supports roughly 24 hours between good backups; it is not a guaranteed recovery objective. Backups on the same VPS do not protect against losing the server, so each one is meant to be copied off it (below). **Not installed yet**: the bucket and its access key are the owner's to make. Provider VPS backups are not set up.
+- This supports roughly 24 hours between good backups; it is not a guaranteed recovery objective. Backups on the same VPS do not protect against losing the server, so each one is also copied off it (below). Provider VPS backups are not set up.
 
 #### Off-server copies
 
 `scripts/vps/kawave-offsite-backup.py` copies every finished snapshot to a Cloudflare R2 bucket each hour (`khanect-kawave-offsite.timer`), so the backup before a release is copied too. Only the two encrypted files, their `SHA256SUMS` and a seal made with the backup key leave the server; the key never does. The program has no way to delete a copy, and the bucket's lock refuses it even to someone who took over the server.
+
+Installed on 29 Dec 2026. The steps below set it up again, for example on a new server.
 
 **Set up once, by the owner, in the Cloudflare dashboard** (R2 Object Storage):
 
@@ -128,7 +130,7 @@ ssh -t khanect-vps "sudo bash $D/vps/install-offsite-backup.sh; sudo rm -rf $D"
 
 It asks for the four values without echoing the secret (saved root-only in `/etc/khanect/kawave-offsite.env`) and enables the timer only after `check` proves that the access key works, cannot change the bucket's rules and cannot delete a stored object, and after the first copies are made. Running it again updates the program and keeps the settings; `--new-settings` after the script's name asks for them again. Nothing is replaced unless `check` passes.
 
-**Watch it.** Each run writes `/var/lib/khanect-kawave-offsite/status.json` for the Console's System page; add `KHANECT_BACKUP_STATUS_FILE=/var/lib/khanect-kawave-offsite/status.json` to `/etc/khanect/kawave.env` once and restart the API. The page then shows the time of the newest backup that is **off the server**: *failed* when the last run failed, *late* when that backup is over 36 hours old, which also happens when the backup job or this timer stops. No message is sent; `journalctl -u khanect-kawave-offsite.service` has the reason. `sudo khanect-kawave-offsite list` shows the copies.
+**Watch it.** Each run writes `/var/lib/khanect-kawave-offsite/status.json` for the Console's System page; `/etc/khanect/kawave.env` names it in `KHANECT_BACKUP_STATUS_FILE` (on a new server, add the line once and restart the API). The page then shows the time of the newest backup that is **off the server**: *failed* when the last run failed, *late* when that backup is over 36 hours old, which also happens when the backup job or this timer stops. No message is sent; `journalctl -u khanect-kawave-offsite.service` has the reason. `sudo khanect-kawave-offsite list` shows the copies.
 
 **Get a copy back**, on any computer with Python 3.9 and OpenSSL, also when the server is gone. Work in a private folder outside this repository, because it will hold the key and the shops' data. Make a new R2 token (Object Read only is enough), then from the repository root:
 
@@ -464,7 +466,8 @@ Save a linked-run record before calling the rehearsal accepted:
 - [ ] Real opening balances and accounting validated with the owner's accountant.
 - [ ] Arabic/statutory receipt wording, tax obligations and warranty terms reviewed.
 - [ ] Mail provider verified before enabling signup or email; production renderer isolation accepted before enabling PDF export or document delivery.
-- [ ] [Off-server copies](#off-server-copies) installed, the backup key kept elsewhere, a restore from a copy, and external alerting for backup failure and service health.
+- [x] [Off-server copies](#off-server-copies) installed, and one restored into a temporary database with every table's row count matching.
+- [ ] The backup key kept in a password manager, away from the VPS and Cloudflare, and external alerting for backup failure and service health.
 - [ ] Network and power-loss procedures for the shop; a clean-business rehearsal record accepted.
 
 Notification previews do not send messages. See [status](status.md) for what has actually been verified.
