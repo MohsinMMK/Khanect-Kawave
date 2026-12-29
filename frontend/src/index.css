@@ -1001,3 +1001,25 @@ body {
   ):hover {
   background-color: var(--accent);
 }
+
+/*
+ * The ready-made public page (qa/prerender.ts) shows until the live one behind
+ * it is complete (lib/prerendered-page.ts). The live page is laid out in place
+ * but unseen, so what it measures is right when they swap. The start script
+ * sets "off" where the app will show something else.
+ */
+#prerendered ~ #root {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  visibility: hidden;
+}
+
+html[data-prerendered="off"] #prerendered {
+  display: none;
+}
+
+html[data-prerendered="off"] #prerendered ~ #root {
+  position: static;
+  visibility: visible;
+}

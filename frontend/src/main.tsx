@@ -9,6 +9,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { AuthProvider } from "@/lib/auth"
 import { SessionWorkspaceBoundary } from "@/lib/session-workspace"
 import { AppDirectionProvider } from "@/lib/direction-context"
+import { PRERENDERED_ID } from "@/lib/prerendered-page"
 import { createAppQueryClient } from "@/lib/query-client"
 import { STALE } from "@/lib/query-policy"
 import { parseRouteSearch } from "@/lib/route-search-parse"
@@ -51,6 +52,11 @@ declare module "@tanstack/react-router" {
 const rootElement = document.getElementById("root")
 if (!rootElement) {
   throw new Error("Root element #root not found")
+}
+
+// Unseen, but its copy of each id would still be found first.
+if (document.documentElement.dataset.prerendered === "off") {
+  document.getElementById(PRERENDERED_ID)?.remove()
 }
 
 createRoot(rootElement).render(

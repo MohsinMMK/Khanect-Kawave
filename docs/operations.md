@@ -24,6 +24,24 @@ Production topology, releases, backups, managed-business upgrades, hardware and 
 | Backups | `khanect-kawave-backup.timer`; `khanect-kawave-offsite.timer` copies them to Cloudflare R2 every hour ([Production backups](#production-backups)) |
 | Local persistent runtime | A separate local shop runtime (MOBITRON, `http://localhost:15330`) holds real local data. Treat it as protected; it is not a development target. |
 
+### Public pages and the app shell
+
+`pnpm run build` ends with `qa/prerender.ts`, which writes these into `dist/` beside the app:
+
+| File | What it is |
+| --- | --- |
+| `index.html`, `privacy.html`, `terms.html` | The public pages, complete without JavaScript, each with its own title, description, canonical address, link preview and structured data |
+| `app-shell.html` | The empty app page for every other address, marked `noindex` |
+| `robots.txt`, `sitemap.xml`, `llms.txt` | For search engines and AI assistants. `/api/` is not disallowed: the landing page asks it whether someone is signed in, and Google renders the page |
+
+Caddy should answer an address with its own file, then its `.html` file, then the app shell:
+
+```caddyfile
+try_files {path} {path}.html /app-shell.html /index.html
+```
+
+With the earlier rule (`try_files {path} /index.html`) every screen still works, but `/privacy`, `/terms` and app addresses are sent with the landing page's text and title until the app loads, so search engines see copies of `/`. The rule is safe to install before or after the release: a release without these files falls through to `index.html`.
+
 ### First owner
 
 No default owner or browser bootstrap exists. The owner provisions the first account privately from their own terminal:

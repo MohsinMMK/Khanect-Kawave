@@ -453,7 +453,8 @@ function Faq() {
                       <CollapsibleIndicator />
                     </CollapsibleTrigger>
                   </h4>
-                  <CollapsibleContent variant="faq">
+                  {/* Closed answers stay in the page for search engines. */}
+                  <CollapsibleContent variant="faq" keepMounted>
                     <p>{item.answer}</p>
                   </CollapsibleContent>
                 </Collapsible>

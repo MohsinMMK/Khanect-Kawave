@@ -39,8 +39,17 @@ for (const path of startUp) {
 
 const failures: string[] = []
 const policy = `http-equiv="Content-Security-Policy" content="${CONTENT_POLICY}"`
-if (!page.replaceAll("&#39;", "'").includes(policy)) {
-  failures.push("The built page does not carry the content policy.")
+// Every page `qa/prerender.ts` writes is a document of its own.
+for (const file of [
+  "index.html",
+  "privacy.html",
+  "terms.html",
+  "app-shell.html",
+]) {
+  const built = readFileSync(new URL(file, dist), "utf8")
+  if (!built.replaceAll("&#39;", "'").includes(policy)) {
+    failures.push(`${file} does not carry the content policy.`)
+  }
 }
 const named = new Set<string>()
 for (const [name, file, kilobytes] of limits) {
