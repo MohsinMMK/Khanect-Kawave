@@ -34,10 +34,10 @@ Production topology, releases, backups, managed-business upgrades, hardware and 
 | `app-shell.html` | The empty app page for every other address, marked `noindex` |
 | `robots.txt`, `sitemap.xml`, `llms.txt` | For search engines and AI assistants. `/api/` is not disallowed: the landing page asks it whether someone is signed in, and Google renders the page |
 
-Caddy should answer an address with its own file, then its `.html` file, then the app shell:
+Caddy answers an address with its own file, then its folder's `index.html` (this is what `/` needs: without it `/` gets the `noindex` app shell), then its `.html` file, then the app shell:
 
 ```caddyfile
-try_files {path} {path}.html /app-shell.html /index.html
+try_files {path} {path}/index.html {path}.html /app-shell.html /index.html
 ```
 
 With the earlier rule (`try_files {path} /index.html`) every screen still works, but `/privacy`, `/terms` and app addresses are sent with the landing page's text and title until the app loads, so search engines see copies of `/`. The rule is safe to install before or after the release: a release without these files falls through to `index.html`.
