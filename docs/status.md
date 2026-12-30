@@ -6,7 +6,7 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | release built from `92a6af5` (29 December 2026), built by GitHub Actions "Verify and package main" on GitHub-hosted runners (run 52523763251). Installed by automatic deploy in `20261229-main-92a6af5` |
+| Source | release built from `0c4c9e1` (30 December 2026), built by GitHub Actions "Verify and package main" on GitHub-hosted runners (run 52713535383). Installed by automatic deploy in `20261230-main-0c4c9e1` |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within a few minutes of CI finishing |
 | URL | <https://kawave.khanect.com> |
 | Latest business migration | `0138_integration_events` (control plane at `0028_integrations`) |
@@ -228,6 +228,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
+| 2026-12-30 | `0c4c9e1` | none | The sample screen on the landing page shows `emma@example.com`, an address reserved for examples, instead of one that could belong to a real shop. Installed by automatic deploy. |
 | 2026-12-29 | `92a6af5` | none | The landing page, privacy policy and terms are ready pages that search engines and AI assistants can read, with `robots.txt`, `sitemap.xml` and `llms.txt`; the app's own addresses say `noindex`. The Caddy rule that picks the page was installed the same day. Installed by automatic deploy. |
 | 2026-12-28 | `d584cd6` | none | A chat with an agent holds 200 messages; a full one offers a new chat and takes the message along. Chat searches are paced, and the chat history stays on screen when it cannot be read again. The activity log download uses the same safe CSV as the other lists. The off-server backup copy is in the repository, not yet installed (CON-7). Installed by automatic deploy. |
 | 2026-12-28 | `9c4af9c` | 0138 (control 0028) | A shop connects other applications in Settings › Integrations: API keys, apps with a client ID and secret (OAuth 2), signed webhooks sent and received, a public API and an address for assistants (MCP). Outside apps read, and add or edit customers only. Also closes the backlog items left by `0deb6f4`. Webhooks, Resend's delivered and bounced news, and assistant sign-in were turned on after the install. Manual release: both shops upgraded with `khanect-migrate-business` after a rehearsal on a restored copy; artifact SHA-256 `c849507d…cab37020`; pre- and post-release backups both restored, differing only by the two migrations and their empty tables. |
