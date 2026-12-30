@@ -549,7 +549,7 @@ export function MarketingAppPreview({
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate font-medium">Emma Stone</span>
-              <span className="truncate text-xs">emma@skymobile.shop</span>
+              <span className="truncate text-xs">emma@example.com</span>
             </span>
             <HugeiconsIcon icon={UnfoldMoreIcon} />
           </div>
